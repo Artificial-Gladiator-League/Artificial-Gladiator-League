@@ -6,6 +6,8 @@
 
 /* ── CSS Variables ────────────────────────────── */
 :root {
+  /* Same stack as Tailwind `font-sans` in base.html (Google Fonts: Inter) */
+  --font-heading:     'Inter', 'Roboto', ui-sans-serif, system-ui, sans-serif;
   --color-gold:       #FFD700;
   --color-gold-dim:   #B8860B;
   --color-purple:     #9F7AEA;
@@ -1403,6 +1405,67 @@ html:not(.dark) .legal-page .toc a { color: #6b7280; }
 :focus-visible {
   outline: 2px solid var(--color-purple);
   outline-offset: 2px;
+}
+
+/* ── "Artificial Gladiators, Assemble! Gladiate!" intro ── */
+.gl-intro {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(11, 14, 26, 0.82);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  perspective: 1200px;
+  pointer-events: none; /* never blocks clocks, moves or buttons */
+}
+.gl-intro.is-active { display: flex; }
+.gl-intro.is-visible { opacity: 1; }
+.gl-intro-card {
+  position: relative;
+  width: min(92vw, 640px);
+  height: clamp(120px, 24vw, 180px);
+  transform-style: preserve-3d;
+  transition: transform 0.8s cubic-bezier(0.4, 0.1, 0.2, 1);
+}
+.gl-intro.is-flipped .gl-intro-card { transform: rotateY(180deg); }
+.gl-intro-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 1rem;
+  text-align: center;
+  font-family: inherit;
+  font-weight: 500;
+  color: var(--lp-head);
+  letter-spacing: normal;
+  line-height: 1.2;
+  text-shadow: none;
+  border-radius: 1rem;
+  border: 2px solid var(--color-gold);
+  background: var(--color-surface);
+  box-shadow: 0 0 40px rgba(255, 215, 0, 0.25);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.gl-intro-front { font-size: clamp(1.4rem, 5vw, 2.4rem); }
+.gl-intro-back {
+  font-size: clamp(2.2rem, 8vw, 4rem);
+  transform: rotateY(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gl-intro-card,
+  .gl-intro.is-flipped .gl-intro-card { transform: none; transition: none !important; }
+  .gl-intro-back { transform: none; opacity: 0; transition: opacity 0.4s ease !important; }
+  .gl-intro-front { transition: opacity 0.4s ease !important; }
+  .gl-intro.is-flipped .gl-intro-front { opacity: 0; }
+  .gl-intro.is-flipped .gl-intro-back { opacity: 1; }
+  .gl-intro { transition: opacity 0.3s ease !important; }
 }
 
 /* ── Scrollbar ────────────────────────────────── */

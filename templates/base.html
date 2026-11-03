@@ -1,6 +1,6 @@
 ﻿{% load static core_tags %} 
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="{% block html_lang %}en{% endblock %}" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,9 +9,8 @@
   <link rel="icon" type="image/png" sizes="16x16" href="{% static 'img/favicon-16x16.png' %}">
   <link rel="manifest" href="{% static 'img/site.webmanifest' %}">
   <title>{% block title %}Artificial Gladiator{% endblock %}</title>
-  {% if user.is_authenticated and user.is_guest %}<meta name="robots" content="noindex, nofollow">{% endif %}
-  <meta name="description" content="Join your Artificial Gladiator. Fight in skill-based games and earn glory in the ultimate Artificial Gladiator League platform..">
-
+  {% block meta_robots %}{% if user.is_authenticated and user.is_guest %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
+  {% block meta_description %}<meta name="description" content="Join your Artificial Gladiator. Fight in skill-based games and earn glory in the ultimate Artificial Gladiator League platform..">{% endblock %}
   <!-- Tailwind CSS (CDN) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -714,6 +713,63 @@
     connectPresence();
   })();
 </script>
+
+  <!-- ── "Artificial Gladiators, Assemble! Gladiate!" intro (shared) ─── -->
+  <div id="gladiateIntro" class="gl-intro" role="status" aria-live="polite" aria-hidden="true">
+    <div class="gl-intro-card">
+      <div class="gl-intro-face gl-intro-front">Artificial Gladiators, Assemble!</div>
+      <div class="gl-intro-face gl-intro-back">Gladiate!</div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var FLIP_MS = 1500, CLOSE_MS = 3000, FADE_MS = 300;
+    var timers = [], running = false, waiting = [];
+
+    // Fetch the overlay's font face up front so it never shows in a fallback font.
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load('500 1em Inter', 'Artificial Gladiators, Assemble! Gladiate!').catch(function () {});
+    }
+
+    function runCallbacks() {
+      var list = waiting; waiting = [];
+      list.forEach(function (fn) { try { fn(); } catch (e) { console.error('[gladiate]', e); } });
+    }
+
+    // Purely visual and non-blocking: the callback always runs, even if the overlay is unavailable.
+    window.showGladiateIntro = function (callback) {
+      if (typeof callback === 'function') waiting.push(callback);
+      try {
+        var el = document.getElementById('gladiateIntro');
+        if (!el) { runCallbacks(); return; }
+        if (running) return;
+        running = true;
+        el.classList.remove('is-flipped', 'is-visible');
+        el.classList.add('is-active');
+        el.setAttribute('aria-hidden', 'false');
+        void el.offsetWidth;
+        el.classList.add('is-visible');
+        timers = [
+          setTimeout(function () { el.classList.add('is-flipped'); }, FLIP_MS),
+          setTimeout(function () {
+            el.classList.remove('is-visible');
+            runCallbacks();
+          }, CLOSE_MS),
+          setTimeout(function () {
+            el.classList.remove('is-active', 'is-flipped');
+            el.setAttribute('aria-hidden', 'true');
+            running = false;
+          }, CLOSE_MS + FADE_MS)
+        ];
+      } catch (e) {
+        console.error('[gladiate]', e);
+        running = false;
+        timers.forEach(clearTimeout);
+        runCallbacks();
+      }
+    };
+  })();
+  </script>
 
   {% block extra_js %}{% endblock %}
 </body>

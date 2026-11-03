@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from .forms import NewsPostForm
 from .models import NewsPost
+from .seo import build_seo
 
 POSTS_PER_PAGE = 10
 
@@ -64,11 +65,24 @@ def news_list(request):
 
 def news_detail(request, slug):
     """Full news post — drafts are visible to staff only (404 for everyone else)."""
-    post = get_object_or_404(NewsPost.objects.select_related("author"), slug=slug)
+    post = get_object_or_404(
+        NewsPost.objects.select_related("author").prefetch_related(
+            "categories", "faq_items", "sources",
+        ),
+        slug=slug,
+    )
     is_staff_viewer = request.user.is_authenticated and request.user.is_staff
     if post.status != NewsPost.Status.PUBLISHED and not is_staff_viewer:
         raise Http404("Blog post not found.")
-    return render(request, "news/detail.html", {"post": post})
+    related_posts = (
+        post.related_posts.filter(status=NewsPost.Status.PUBLISHED)
+        .exclude(pk=post.pk)
+    )
+    return render(request, "news/detail.html", {
+        "post": post,
+        "seo": build_seo(post),
+        "related_posts": related_posts,
+    })
 
 
 @staff_required

@@ -278,6 +278,10 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         self.clocks = {WHITE: base_seconds, BLACK: base_seconds}
         self.state = self.bot.rules.initial_state()
         self.status = "ongoing"
+        try:
+            await self._send_json({"type": "gladiate_intro"})
+        except Exception:
+            pass  # cosmetic only; the game must start regardless
         self.task = asyncio.ensure_future(self._game_loop(self.token))
 
     @staticmethod

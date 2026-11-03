@@ -741,6 +741,10 @@
       } else if (data.type === 'game_over') {
         showGameOver(data.result || '', data.winner || '', data.reason || '');
 
+      } else if (data.type === 'gladiate_intro') {
+        // Cosmetic only: never delays or alters game logic
+        try { window.showGladiateIntro(); } catch (err) { console.error(err); }
+
       } else if (data.type === 'player_ready') {
         // One player clicked Start Match — update UI accordingly
         var readyColor = data.color;  // 'white' or 'black'

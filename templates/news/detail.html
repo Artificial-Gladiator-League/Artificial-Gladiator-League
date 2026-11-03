@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% load news_tags %}
-{% block title %}{{ post.title }} — Blog — Artificial Gladiator{% endblock %}
+{% block title %}{{ seo.title }} — Blog — Artificial Gladiator{% endblock %}
+{% block html_lang %}{{ seo.language }}{% endblock %}
+{% block meta_description %}{% if seo.description %}<meta name="description" content="{{ seo.description }}">{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block meta_robots %}{% if user.is_authenticated and user.is_guest %}<meta name="robots" content="noindex, nofollow">{% elif post.robots == "noindex" %}<meta name="robots" content="noindex, follow">{% endif %}{% endblock %}
+{% block extra_head %}{% include "news/_seo_head.html" %}{% endblock %}
 
 {% block content %}
 <div class="lp-news animate-fade-in max-w-3xl mx-auto">
@@ -28,11 +32,31 @@
     <p class="text-xs text-gray-500 mt-2">
       by <span class="text-gray-400">{{ post.author.username|default:"deleted user" }}</span>
       &middot;
-      {% if post.published_at %}{{ post.published_at|timesince }} ago{% else %}unpublished{% endif %}
-      {% if post.updated_at and post.published_at and post.updated_at > post.published_at %}
-        &middot; updated {{ post.updated_at|timesince }} ago
+      {% if post.published_at %}
+        <time datetime="{{ post.published_at|date:'c' }}">{{ post.published_at|date:"M j, Y" }}</time>
+      {% else %}unpublished{% endif %}
+      {% if post.last_updated %}
+        &middot; updated <time datetime="{{ post.last_updated|date:'c' }}">{{ post.last_updated|date:"M j, Y" }}</time>
       {% endif %}
+      &middot; {{ post.reading_time }} min read
     </p>
+
+    {% for c in post.categories.all %}
+      {% if forloop.first %}<div class="flex flex-wrap gap-1.5 mt-3">{% endif %}
+        <span class="text-[0.7rem] px-2 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/30">{{ c.name }}</span>
+      {% if forloop.last %}</div>{% endif %}
+    {% endfor %}
+
+    {% if post.key_takeaway %}
+      <p class="mt-4 text-sm sm:text-base text-gray-200 border-l-4 border-gold pl-4 py-1">
+        <strong>Key takeaway:</strong> {{ post.key_takeaway }}
+      </p>
+    {% endif %}
+
+    {% if seo.featured_image_url %}
+      <img src="{{ seo.featured_image_url }}" alt="{{ post.featured_image_alt }}"
+           class="w-full rounded-lg mt-4" loading="eager">
+    {% endif %}
 
     {% if post.tag_list %}
       <div class="flex flex-wrap gap-1.5 mt-3">
@@ -47,6 +71,55 @@
 
     <div class="prose-news text-sm sm:text-base text-gray-300 mt-6 leading-relaxed">
       {{ post.body|render_markdown }}
+    </div>
+
+    {% if post.faq_items.all %}
+      <section class="mt-8">
+        <h2 class="font-bold text-xl mb-3">FAQ</h2>
+        <dl class="space-y-4">
+          {% for item in post.faq_items.all %}
+            <div>
+              <dt class="font-semibold text-gray-200">{{ item.question }}</dt>
+              <dd class="text-sm text-gray-300 mt-1">{{ item.answer|linebreaksbr }}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      </section>
+    {% endif %}
+
+    {% if post.sources.all or post.external_source_url %}
+      <section class="mt-8">
+        <h2 class="font-bold text-xl mb-3">Sources</h2>
+        <ul class="list-disc pl-5 space-y-1 text-sm">
+          {% for s in post.sources.all %}
+            <li><a href="{{ s.source_url }}" class="text-brand hover:text-gold underline transition" target="_blank" rel="noopener noreferrer">{{ s.source_name }}</a></li>
+          {% endfor %}
+          {% if post.external_source_url %}
+            <li>Originally published at <a href="{{ post.external_source_url }}" class="text-brand hover:text-gold underline transition" target="_blank" rel="noopener noreferrer">{{ post.external_source_url }}</a></li>
+          {% endif %}
+        </ul>
+      </section>
+    {% endif %}
+
+    {% if related_posts %}
+      <section class="mt-8">
+        <h2 class="font-bold text-xl mb-3">Related posts</h2>
+        <ul class="space-y-1 text-sm">
+          {% for rp in related_posts %}
+            <li><a href="{{ rp.get_absolute_url }}" class="text-brand hover:text-gold underline transition">{{ rp.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+
+    <div class="flex items-center gap-3 mt-8 pt-4 border-t border-borderDark text-xs text-gray-400">
+      <span>Share:</span>
+      <a href="https://twitter.com/intent/tweet?url={{ seo.canonical|urlencode:'' }}&amp;text={{ seo.social_title|urlencode:'' }}{% if seo.x_handle %}&amp;via={{ seo.x_handle|urlencode:'' }}{% endif %}"
+         class="hover:text-gold transition" target="_blank" rel="noopener noreferrer">X</a>
+      <a href="https://www.facebook.com/sharer/sharer.php?u={{ seo.canonical|urlencode:'' }}"
+         class="hover:text-gold transition" target="_blank" rel="noopener noreferrer">Facebook</a>
+      <a href="https://www.linkedin.com/sharing/share-offsite/?url={{ seo.canonical|urlencode:'' }}"
+         class="hover:text-gold transition" target="_blank" rel="noopener noreferrer">LinkedIn</a>
     </div>
 
     {% if user.is_authenticated and user.is_staff %}

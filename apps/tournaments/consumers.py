@@ -1,9 +1,16 @@
 import json
+import logging
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 
 from .models import Match, Tournament
+
+log = logging.getLogger(__name__)
+
+# "Gladiate!" intro bookkeeping (in-process, like the games app's ready tracking).
+_match_channels: dict = {}      # match_id -> {channel_name: user_id}
+_match_intro_done: set = set()  # match_ids whose intro was already sent or whose game is under way
 
 
 class TournamentConsumer(AsyncWebsocketConsumer):
@@ -151,9 +158,18 @@ class LiveMatchConsumer(AsyncWebsocketConsumer):
         # Push current match info on connect
         info = await self._get_match_info()
         await self.send(text_data=json.dumps(info))
+        try:
+            await self._maybe_gladiate_intro()
+        except Exception:
+            log.exception("[match %s] gladiate_intro trigger failed", self.match_id)
 
     async def disconnect(self, close_code):
         await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        channels = _match_channels.get(self.match_id)
+        if channels is not None:
+            channels.pop(self.channel_name, None)
+            if not channels:
+                _match_channels.pop(self.match_id, None)
         if self.user_group:
             await self.channel_layer.group_discard(self.user_group, self.channel_name)
 
@@ -197,7 +213,11 @@ class LiveMatchConsumer(AsyncWebsocketConsumer):
 
     # ── Group message handlers ─────────────────
     async def match_move(self, event):
+        _match_intro_done.add(self.match_id)  # game already under way: no intro
         await self.send(text_data=json.dumps(event["data"]))
+
+    async def gladiate_intro(self, event):
+        await self.send(text_data=json.dumps({"type": "gladiate_intro"}))
 
     async def clock_sync(self, event):
         await self.send(text_data=json.dumps(event["data"]))
@@ -219,7 +239,31 @@ class LiveMatchConsumer(AsyncWebsocketConsumer):
             "reason": event["reason"],
         }))
 
+    # ── "Gladiate!" intro ──────────────────────
+    async def _maybe_gladiate_intro(self):
+        """Once both players of a live match are connected (and no move was seen yet), tell the
+        whole match group to play the intro at the same moment. Cosmetic only."""
+        user = self.scope.get("user")
+        if not (user and user.is_authenticated) or self.match_id in _match_intro_done:
+            return
+        p1, p2, is_live, is_armageddon = await self._get_participants()
+        if user.id not in (p1, p2) or not is_live or is_armageddon:
+            return
+        channels = _match_channels.setdefault(self.match_id, {})
+        channels[self.channel_name] = user.id
+        if {p1, p2} <= set(channels.values()) and self.match_id not in _match_intro_done:
+            _match_intro_done.add(self.match_id)
+            await self.channel_layer.group_send(self.group_name, {"type": "gladiate_intro"})
+
     # ── DB helpers ─────────────────────────────
+    @database_sync_to_async
+    def _get_participants(self):
+        try:
+            m = Match.objects.get(pk=self.match_id)
+        except Match.DoesNotExist:
+            return None, None, False, False
+        return m.player1_id, m.player2_id, bool(m.is_live), bool(m.is_armageddon)
+
     @database_sync_to_async
     def _get_match_info(self):
         try:

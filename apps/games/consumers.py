@@ -726,6 +726,11 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             "type": "broadcast_state",
             "data": result["state"],
         })
+        # Catchphrase intro for both players; purely cosmetic, must never affect the start.
+        try:
+            await self.channel_layer.group_send(self.group_name, {"type": "broadcast_gladiate_intro"})
+        except Exception:
+            log.exception("[game %s] gladiate_intro broadcast failed", self.game_id)
         # Notify the lobby that a new live game has started.
         # Notify the lobby to remove from Open Tables and add to Ongoing Games.
         try:
@@ -792,6 +797,9 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             "type": "player_ready",
             "color": event["color"],
         }))
+
+    async def broadcast_gladiate_intro(self, event):
+        await self.send(text_data=json.dumps({"type": "gladiate_intro"}))
 
     async def broadcast_game_cancelled(self, event):
         """Notify all connected clients that the game was cancelled by the creator."""

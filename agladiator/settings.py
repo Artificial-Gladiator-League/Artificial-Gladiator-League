@@ -285,6 +285,10 @@ ADMINS = [
 ]
 SITE_URL = os.environ.get("SITE_URL", "https://artificialgladiator.com")
 
+# Global publisher identity used in news structured data (JSON-LD).
+PUBLISHER_NAME = os.environ.get("PUBLISHER_NAME", "Artificial Gladiator")
+PUBLISHER_LOGO_STATIC_PATH = "img/apple-touch-icon.png"
+
 # Countries blocked from registration (ISO 3166‑1 alpha‑2)
 PROHIBITED_COUNTRIES = ["KP", "IR", "SY", "CU", "SD"]
 

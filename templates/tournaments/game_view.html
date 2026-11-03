@@ -491,6 +491,7 @@ window.addEventListener('cg-ready', function () {
     if (fmtEl) fmtEl.textContent = 'Armageddon (W 2min / B 1min, draw=Black wins)';
     const resignBtn = document.getElementById('resignBtn');
     if (resignBtn) resignBtn.closest('form').style.display = '';
+    try { window.showGladiateIntro(); } catch (err) { console.error(err); }
   }
 
   function startArmageddonCountdown(data) {
@@ -616,6 +617,10 @@ window.addEventListener('cg-ready', function () {
         if (armageddonSwitched && data.result === '1/2-1/2') break;
         isGameOver = true;
         showGameOver(data.result || '', data.winner || '');
+        break;
+
+      case 'gladiate_intro':
+        try { window.showGladiateIntro(); } catch (err) { console.error(err); }
         break;
 
       case 'disqualified':
