@@ -1,4 +1,5 @@
 import json
+import time
 
 from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.layers import get_channel_layer
@@ -85,7 +86,27 @@ class LeaderboardConsumer(AsyncWebsocketConsumer):
 #  PresenceConsumer — online player tracking
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 _online_connections: dict[str, int] = {}   # channel_name → user_id
-_online_users: set[int] = set()            # unique user IDs currently connected
+_online_users: dict[int, float] = {}       # user_id → last_seen (time.monotonic())
+_PRESENCE_TTL = 60.0                       # seconds without a ping before a user is dropped
+
+
+def _count() -> int:
+    """Prune users whose sockets went silent (disconnect never fired) and return the count."""
+    cutoff = time.monotonic() - _PRESENCE_TTL
+    for uid in [uid for uid, seen in _online_users.items() if seen < cutoff]:
+        _online_users.pop(uid, None)
+        for ch in [ch for ch, u in _online_connections.items() if u == uid]:
+            _online_connections.pop(ch, None)
+    return len(_online_users)
+
+
+def _is_countable(user) -> bool:
+    """Registered users and guests count; anonymous visitors and the official bot don't."""
+    return bool(
+        user
+        and not user.is_anonymous
+        and not getattr(user, "is_official_bot", False)
+    )
 
 
 def presence_user_group(user_id: int) -> str:
@@ -96,13 +117,12 @@ async def _drop_local(user_id: int) -> None:
     """Remove the user from THIS process's presence state and broadcast the count."""
     for ch in [ch for ch, uid in _online_connections.items() if uid == user_id]:
         _online_connections.pop(ch, None)
-    if user_id not in _online_connections.values():
-        _online_users.discard(user_id)
+    _online_users.pop(user_id, None)
     channel_layer = get_channel_layer()
     if channel_layer is not None:
         await channel_layer.group_send("presence", {
             "type": "presence_update",
-            "data": {"type": "online_count", "count": len(_online_users)},
+            "data": {"type": "online_count", "count": _count()},
         })
 
 
@@ -127,9 +147,9 @@ class PresenceConsumer(AsyncWebsocketConsumer):
                 presence_user_group(self.user.id), self.channel_name)
         await self.accept()
 
-        if self.user and not self.user.is_anonymous:
+        if _is_countable(self.user):
             _online_connections[self.channel_name] = self.user.id
-            _online_users.add(self.user.id)
+            _online_users[self.user.id] = time.monotonic()
 
         await self._send_count()
         await self._broadcast_count()
@@ -137,7 +157,7 @@ class PresenceConsumer(AsyncWebsocketConsumer):
     async def disconnect(self, close_code):
         uid = _online_connections.pop(self.channel_name, None)
         if uid is not None and uid not in _online_connections.values():
-            _online_users.discard(uid)
+            _online_users.pop(uid, None)
         await self._broadcast_count()
         await self.channel_layer.group_discard(self.GROUP, self.channel_name)
         if self.user and not self.user.is_anonymous:
@@ -151,16 +171,19 @@ class PresenceConsumer(AsyncWebsocketConsumer):
         await self.close()
 
     async def receive(self, text_data=None, bytes_data=None):
-        pass
+        # Heartbeat: refresh last_seen; re-register if the entry was pruned.
+        if _is_countable(self.user):
+            _online_connections[self.channel_name] = self.user.id
+            _online_users[self.user.id] = time.monotonic()
 
     async def _send_count(self):
         await self.send(text_data=json.dumps(
-            {"type": "online_count", "count": len(_online_users)}))
+            {"type": "online_count", "count": _count()}))
 
     async def _broadcast_count(self):
         await self.channel_layer.group_send(self.GROUP, {
             "type": "presence_update",
-            "data": {"type": "online_count", "count": len(_online_users)},
+            "data": {"type": "online_count", "count": _count()},
         })
 
     async def presence_update(self, event):

@@ -661,6 +661,7 @@
     const labelEl  = document.getElementById('onlineLabel');
     let presenceWs = null;
     let reconnectTimer = null;
+    let presencePingTimer = null;
 
     function updateCount(count) {
       if (onlineEl) onlineEl.textContent = count;
@@ -685,6 +686,11 @@
       presenceWs.onopen = function () {
         console.debug('[presence] WebSocket connected');
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        if (presencePingTimer) clearInterval(presencePingTimer);
+        const ws = presenceWs;
+        presencePingTimer = setInterval(function () {
+          if (ws.readyState === WebSocket.OPEN) ws.send('ping');
+        }, 25000);
       };
 
       presenceWs.onmessage = function (e) {
@@ -700,6 +706,7 @@
 
       presenceWs.onclose = function (e) {
         console.debug('[presence] WebSocket closed, code=' + e.code);
+        if (presencePingTimer) { clearInterval(presencePingTimer); presencePingTimer = null; }
         if (e.code !== 1000) {
           reconnectTimer = setTimeout(connectPresence, 5000);
         }
