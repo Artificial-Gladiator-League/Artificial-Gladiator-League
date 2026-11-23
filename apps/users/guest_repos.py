@@ -30,7 +30,7 @@ _RESET_ON_REPO_CHANGE = {
 def handle_guest_post(request, game_type: str, repo_id: str, data_repo_id: str, action: str) -> None:
     """Connect (or re-check) a guest's repos. Reports through django messages; never raises."""
     user = request.user
-    label = {"chess": "Chess", "breakthrough": "Breakthrough"}.get(game_type, game_type)
+    label = {"chess": "Chess", "breakthrough": "Breakthrough", "israelis": "Israelis"}.get(game_type, game_type)
 
     if not rate_allowed("connect", str(user.pk), settings.GUEST_RATE_CONNECT_PER_USER):
         messages.error(request, "Too many repo checks. Please wait a while before trying again.")

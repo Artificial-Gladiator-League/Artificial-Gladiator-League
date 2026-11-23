@@ -51,7 +51,11 @@
         </div>
 
         <!-- Chessboard -->
+        {% if game.game_type == 'israelis' %}
+        <div id="israelisRoot" class="w-full"></div>
+        {% else %}
         <div id="spectateBoard" class="w-full aspect-square rounded-lg overflow-hidden bg-gray-900" style="min-height:300px;"></div>
+        {% endif %}
 
         <div class="mt-3 grid grid-cols-3 sm:grid-cols-6 gap-2">
           <button id="tbStart" type="button" class="btn-outline text-xs py-2">|&lt;</button>
@@ -104,6 +108,9 @@
 {% endblock %}
 
 {% block extra_js %}
+{% if game.game_type == 'israelis' %}
+{% include "games/partials/israelis_board.html" %}
+{% endif %}
 <script>
 (function () {
   const gameId = {{ game.pk }};
@@ -134,6 +141,85 @@
   let displayedMoveCount = 0;
   let toolPlayTimer = null;
   let replayMode = false;
+
+  /* ── Israelis: read-only backgammon board, live state + snapshot replay ── */
+  if (gameType === 'israelis' && window.IsraelisUI) {
+    const names = {w: '{{ game.white.username|default:"White"|escapejs }}', b: '{{ game.black.username|default:"Black"|escapejs }}'};
+    const ui = IsraelisUI.create(document.getElementById('israelisRoot'), {readOnly: true, names: names});
+    let snaps = null, snapIdx = 0, liveView = null;
+    let times = {white: null, black: null}, running = null, lastTick = Date.now();
+
+    const renderIsrMoveList = (events) => {
+      const lines = IsraelisUI.formatEvents(events, names);
+      moveListEl.innerHTML = lines.length
+        ? lines.map((l) => '<div class="' + (l.sys ? 'text-gray-500' : '') + '">' + l.text + '</div>').join('')
+        : '<span class="text-gray-600 text-xs">Waiting for moves…</span>';
+      moveListEl.scrollTop = moveListEl.scrollHeight;
+    };
+    setInterval(() => {
+      const now = Date.now();
+      if (running && times[running] != null) times[running] = Math.max(0, times[running] - (now - lastTick) / 1000);
+      lastTick = now;
+      clockWhiteEl.textContent = formatClock(times.white);
+      clockBlackEl.textContent = formatClock(times.black);
+    }, 200);
+
+    const loadSnaps = () => (snaps ? Promise.resolve(snaps) :
+      fetch('{% url "games:israelis_replay" game.pk %}').then((r) => r.json()).then((d) => { snaps = d.snapshots || []; return snaps; }));
+    const showSnap = (i) => loadSnaps().then((s) => {
+      if (!s.length) return;
+      snapIdx = Math.max(0, Math.min(i, s.length - 1));
+      ui.render(s[snapIdx]);
+    });
+    const stopIsrPlay = () => { if (toolPlayTimer) { clearTimeout(toolPlayTimer); toolPlayTimer = null; } };
+    const enterReplay = () => { replayMode = true; snaps = null; };
+    tbStart?.addEventListener('click', () => { stopIsrPlay(); enterReplay(); showSnap(0); });
+    tbPrev?.addEventListener('click', () => { stopIsrPlay(); if (!replayMode) { enterReplay(); loadSnaps().then((s) => showSnap(s.length - 2)); } else showSnap(snapIdx - 1); });
+    tbNext?.addEventListener('click', () => { stopIsrPlay(); if (replayMode) showSnap(snapIdx + 1); });
+    tbEnd?.addEventListener('click', () => {
+      stopIsrPlay();
+      if (liveView && !{{ game.is_finished|yesno:"true,false" }}) { replayMode = false; ui.render(liveView); } else loadSnaps().then((s) => showSnap(s.length - 1));
+    });
+    tbPause?.addEventListener('click', stopIsrPlay);
+    tbPlay?.addEventListener('click', () => {
+      stopIsrPlay();
+      if (!replayMode) { enterReplay(); snapIdx = -1; }
+      const tick = () => loadSnaps().then((s) => {
+        showSnap(snapIdx + 1 >= s.length ? 0 : snapIdx + 1);
+        toolPlayTimer = setTimeout(tick, 700);
+      });
+      tick();
+    });
+
+    const connectIsrWS = () => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${location.host}/ws/games/${gameId}/`);
+      ws.onmessage = (e) => {
+        const data = JSON.parse(e.data);
+        if (data.type === 'game_state') {
+          running = data.clock_active || null;
+          times.white = data.white_time - (running === 'white' ? (data.turn_elapsed || 0) : 0);
+          times.black = data.black_time - (running === 'black' ? (data.turn_elapsed || 0) : 0);
+          lastTick = Date.now();
+          renderIsrMoveList(data.move_list || []);
+          liveView = data.israelis;
+          if (!replayMode && liveView) ui.render(liveView);
+        } else if (data.type === 'game_over') {
+          running = null;
+          showGameOver(data);
+          snaps = null;
+        }
+      };
+      ws.onclose = () => setTimeout(connectIsrWS, 3000);
+    };
+    connectIsrWS();
+    connectSpectateWS();
+    {% if game.is_finished %}
+      showGameOver({result: '{{ game.result|escapejs }}', reason: '{{ game.result_reason|escapejs }}'});
+      showSnap(1e9);
+    {% endif %}
+    return;
+  }
 
   /* ── Breakthrough board renderer ──────────── */
   const BT_FILES = 'abcdefgh';
@@ -211,6 +297,8 @@
       repetition: 'draw by repetition',
       armageddon_draw_odds: 'black wins on Armageddon draw odds',
       bot_error: 'bot error',
+      bear_off: 'bearing off all 15 checkers',
+      no_legal_move: 'draw — no legal move with the tile played',
     };
     return labels[reason] || (reason ? reason.replace(/_/g, ' ') : 'game over');
   }

@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
@@ -113,6 +115,11 @@ class CustomUser(AbstractUser):
         default=1200,
         db_default=1200,
         help_text="ELO rating for Breakthrough games only.",
+    )
+    elo_israelis = models.IntegerField(
+        default=1200,
+        db_default=1200,
+        help_text="ELO rating for Israelis games only.",
     )
     wins = models.IntegerField(default=0)
     losses = models.IntegerField(default=0)
@@ -368,21 +375,32 @@ class CustomUser(AbstractUser):
             return self.hf_model_repo_id
         return ""
 
+    # game_type -> per-game ELO field. Every rated game type must be listed here.
+    ELO_FIELDS = {
+        "chess": "elo_chess",
+        "breakthrough": "elo_breakthrough",
+        "israelis": "elo_israelis",
+    }
+
+    @classmethod
+    def elo_field_for_game(cls, game_type: str) -> str:
+        """Return the per-game ELO field name; unknown game types raise ValueError."""
+        try:
+            return cls.ELO_FIELDS[game_type]
+        except KeyError:
+            logging.getLogger(__name__).error("No per-game ELO field for game_type=%r", game_type)
+            raise ValueError(f"No per-game ELO field for game type {game_type!r}") from None
+
     def get_elo_for_game(self, game_type: str) -> int:
         """Return the per-game ELO for the given game type."""
-        if game_type == "breakthrough":
-            return self.elo_breakthrough
-        return self.elo_chess  # chess and any unknown type
+        return getattr(self, self.elo_field_for_game(game_type))
 
     def set_elo_for_game(self, game_type: str, value: int) -> None:
         """Set the per-game ELO field for the given game type (does NOT save)."""
-        if game_type == "breakthrough":
-            self.elo_breakthrough = value
-        else:
-            self.elo_chess = value
-        # Keep the legacy elo field as the best-of-both so category/title
+        setattr(self, self.elo_field_for_game(game_type), value)
+        # Keep the legacy elo field as the best of all games so category/title
         # calculations and any code still using user.elo stay meaningful.
-        self.elo = max(self.elo_chess, self.elo_breakthrough)
+        self.elo = max(getattr(self, f) for f in self.ELO_FIELDS.values())
 
     @property
     def country_flag(self) -> str:
@@ -489,6 +507,7 @@ class UserGameModel(models.Model):
     class GameType(models.TextChoices):
         CHESS = "chess", "Chess"
         BREAKTHROUGH = "breakthrough", "Breakthrough"
+        ISRAELIS = "israelis", "Israelis"
 
     user = models.ForeignKey(
         CustomUser,

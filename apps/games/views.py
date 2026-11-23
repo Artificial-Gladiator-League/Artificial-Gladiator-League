@@ -41,6 +41,20 @@ TIME_CONTROLS = [
     {"value": "60+5", "label": "60+5", "desc": "Classical"},
 ]
 
+# Game types whose featured lobby boards / "next live AI game" are AI-vs-AI chess boards.
+AI_GAME_TYPES = (Game.GameType.CHESS, Game.GameType.BREAKTHROUGH)
+
+
+def _starting_fen(game_type: str, ai: bool = True) -> str:
+    from . import breakthrough_engine as bt
+    from . import israelis_engine as isr
+
+    if game_type == Game.GameType.BREAKTHROUGH:
+        return bt.STARTING_FEN
+    if game_type == Game.GameType.ISRAELIS:
+        return isr.AI_STARTING_FEN if ai else isr.STARTING_FEN
+    return chess.STARTING_FEN
+
 
 def _classify_time_control(tc: str) -> str:
     """Classify a time control string into bullet, blitz, rapid, or classical."""
@@ -53,6 +67,19 @@ def _classify_time_control(tc: str) -> str:
     elif base_min < 30:
         return "rapid"
     return "classical"
+
+
+def _isr_uses_models(game) -> bool:
+    from . import israelis_engine as isr
+    return isr.uses_models(game)
+
+
+def _player_name(user, game) -> str:
+    """Name shown for a player: the AI's name, or the username at Israelis human tables."""
+    from . import israelis_engine as isr
+    if not isr.uses_models(game):
+        return user.username
+    return user.ai_name or user.username
 
 
 def _build_waiting_game_data(game, user=None) -> dict | None:
@@ -69,7 +96,7 @@ def _build_waiting_game_data(game, user=None) -> dict | None:
     data: dict = {
         "pk": game.pk,
         "host_color": host_color,
-        "white_name": host.ai_name or host.username,
+        "white_name": _player_name(host, game),
         "host_name": host.username,
         "white_elo": host.elo,
         "fide_abbr": fide["abbr"],
@@ -79,6 +106,7 @@ def _build_waiting_game_data(game, user=None) -> dict | None:
         "variant": _classify_time_control(game.time_control).capitalize(),
         "game_type": game.game_type,
         "game_type_label": Game.GameType(game.game_type).label,
+        "israelis_human": game.game_type == Game.GameType.ISRAELIS and not _isr_uses_models(game),
         "table_full": table_full,
         "is_host": user is not None and host.pk == user.pk,
         "join_url": reverse("games:join_game", args=[game.pk]),
@@ -86,7 +114,7 @@ def _build_waiting_game_data(game, user=None) -> dict | None:
     }
     if joiner:
         joiner_fide = joiner.get_fide_title()
-        data["joiner_name"] = joiner.ai_name or joiner.username
+        data["joiner_name"] = _player_name(joiner, game)
         data["joiner_elo"] = joiner.elo
         data["joiner_fide_abbr"] = joiner_fide["abbr"]
         data["joiner_fide_title"] = joiner_fide["title"]
@@ -167,6 +195,7 @@ def _live_ai_games_queryset(*, exclude_game_id: int | None = None, guest: bool =
             white__isnull=False,
             black__isnull=False,
             is_guest_game=guest,
+            game_type__in=AI_GAME_TYPES,
         )
         .select_related("white", "black", "winner")
     )
@@ -322,6 +351,7 @@ def _build_display_games(guest: bool = False):
             white__isnull=False,
             black__isnull=False,
             is_guest_game=guest,
+            game_type__in=AI_GAME_TYPES,
         )
         .select_related("white", "black")
         .order_by("-last_move_at", "-timestamp")[:10]
@@ -332,6 +362,7 @@ def _build_display_games(guest: bool = False):
             white__isnull=False,
             black__isnull=False,
             is_guest_game=guest,
+            game_type__in=AI_GAME_TYPES,
         )
         .select_related("white", "black")
         .order_by("-last_move_at", "-timestamp")[:10]
@@ -443,12 +474,12 @@ def _build_ongoing_games(guest: bool = False):
                 host_color = "black"
         items.append({
             "pk": game.pk,
-            "white_name": game.white.ai_name or game.white.username,
+            "white_name": _player_name(game.white, game),
             "white_elo": game.white.elo,
             "white_fide_abbr": white_fide["abbr"],
             "white_fide_title": white_fide["title"],
             "white_fide_css": white_fide["css"],
-            "black_name": game.black.ai_name or game.black.username,
+            "black_name": _player_name(game.black, game),
             "black_elo": game.black.elo,
             "black_fide_abbr": black_fide["abbr"],
             "black_fide_title": black_fide["title"],
@@ -506,17 +537,53 @@ def lobby(request):
 
 
 def shiri_page(request):
-    """Dedicated page for watching your model play ShiRi. Moves flow over /ws/shiri/."""
+    """Dedicated page for playing ShiRi: your model vs ShiRi (chess / Breakthrough) or you vs
+    ShiRi (Israelis). Moves flow over /ws/shiri/."""
     from apps.shiri.constants import (
         BASE_MINUTES_CHOICES, DEFAULT_BASE_MINUTES, DEFAULT_INCREMENT, INCREMENT_CHOICES, THINKING_CHOICES,
+        SUPPORTED_GAMES,
     )
+    initial_game = request.GET.get("game", "chess")
+    from . import israelis_engine as isr
     return render(request, "games/shiri.html", {
         "thinking_choices": THINKING_CHOICES,
         "base_minutes_choices": BASE_MINUTES_CHOICES,
         "increment_choices": INCREMENT_CHOICES,
         "default_base_minutes": DEFAULT_BASE_MINUTES,
         "default_increment": DEFAULT_INCREMENT,
+        "initial_game": initial_game if initial_game in SUPPORTED_GAMES else "chess",
+        "israelis_preview": isr.client_view(isr.new_state()),
     })
+
+
+def israelis_replay(request, game_id):
+    """Board snapshots of an Israelis game for the replay toolbar (the client has no rules engine).
+
+    One snapshot per tile played / checker moved / Done; a whole tile draft is one snapshot.
+    """
+    from . import israelis_engine as isr
+
+    game = get_object_or_404(Game, pk=game_id, game_type=Game.GameType.ISRAELIS)
+    if not can_view_game(request.user, game):
+        raise Http404
+    keep = ("phase", "turn", "points", "bar", "off", "hands", "played", "pending", "turns", "result", "pool")
+    state = isr.new_state()
+
+    def snap():
+        s = json.loads(json.dumps({k: state[k] for k in keep}))
+        s["pips"] = {c: isr.pip_count(state, c) for c in isr.COLORS}
+        return s
+
+    snapshots, labels = [snap()], ["Start"]
+    for event in game.move_list or []:
+        ok, _ = isr.apply_event(state, event)
+        if not ok:
+            break
+        if event.startswith("d:") and state["phase"] == "selection":
+            continue  # show the finished draft only
+        snapshots.append(snap())
+        labels.append(event)
+    return JsonResponse({"snapshots": snapshots, "events": labels})
 
 
 @login_required
@@ -527,10 +594,19 @@ def create_lobby_game(request):
     ajax = _wants_json(request)
     from .consumers import has_repo_for_game_type
     game_type = request.POST.get("game_type", Game.GameType.CHESS)
-    if game_type not in {Game.GameType.CHESS, Game.GameType.BREAKTHROUGH}:
+    if game_type not in {Game.GameType.CHESS, Game.GameType.BREAKTHROUGH, Game.GameType.ISRAELIS}:
         game_type = Game.GameType.CHESS
+    # Israelis modes: Human vs Human (human table), Human vs ShiRi (ShiRi page) or AI vs AI.
+    israelis_mode = request.POST.get("israelis_mode")
+    if game_type == Game.GameType.ISRAELIS and israelis_mode == "shiri":
+        dest = reverse("games:shiri") + "?game=israelis"
+        if ajax:
+            return JsonResponse({"redirect": dest})
+        return redirect(dest)
+    # Israelis human tables need no model, so the model gates below do not apply.
+    human_table = game_type == Game.GameType.ISRAELIS and israelis_mode != "ai"
     # Primary gate: user must have a repo for this specific game type
-    if not has_repo_for_game_type(request.user, game_type):
+    if not human_table and not has_repo_for_game_type(request.user, game_type):
         _game_label = Game.GameType(game_type).label
         _no_repo_msg = f"You can not create or join a game of {_game_label}. Please submit your Artificial Gladiator first."
         if ajax:
@@ -538,7 +614,7 @@ def create_lobby_game(request):
         messages.error(request, _no_repo_msg)
         return redirect("games:lobby")
     # Proof-of-Ownership gate: repo must be verified
-    _gm = request.user.get_game_model(game_type)
+    _gm = None if human_table else request.user.get_game_model(game_type)
     if _gm and not _gm.is_verified:
         _msg = (
             "Your model repository must be verified before creating games. "
@@ -548,7 +624,7 @@ def create_lobby_game(request):
             return JsonResponse({"error": _msg}, status=403)
         messages.error(request, _msg)
         return redirect("games:lobby")
-    blocked = _guest_not_ready_response(request, game_type, ajax)
+    blocked = None if human_table else _guest_not_ready_response(request, game_type, ajax)
     if blocked is not None:
         return blocked
     base_minutes = request.POST.get("base_minutes", "3")
@@ -564,8 +640,7 @@ def create_lobby_game(request):
     tc = f"{base_min}+{inc}"
     base_sec = base_min * 60
     thinking_seconds = _parse_thinking_seconds(request)
-    from . import breakthrough_engine as bt
-    starting_fen = bt.STARTING_FEN if game_type == Game.GameType.BREAKTHROUGH else chess.STARTING_FEN
+    starting_fen = _starting_fen(game_type, ai=not human_table)
     # Determine color assignment
     color = request.POST.get("color", "random")
     if color == "black":
@@ -610,7 +685,7 @@ def create_game(request):
     ajax = _wants_json(request)
     from .consumers import has_repo_for_game_type
     game_type = request.POST.get("game_type", Game.GameType.CHESS)
-    if game_type not in {Game.GameType.CHESS, Game.GameType.BREAKTHROUGH}:
+    if game_type not in {Game.GameType.CHESS, Game.GameType.BREAKTHROUGH, Game.GameType.ISRAELIS}:
         game_type = Game.GameType.CHESS
     # Primary gate: user must have a repo for this specific game type
     if not has_repo_for_game_type(request.user, game_type):
@@ -639,8 +714,7 @@ def create_game(request):
     base_sec = int(parts[0]) * 60 if parts else 180
     inc = int(parts[1]) if len(parts) > 1 else 0
     thinking_seconds = _parse_thinking_seconds(request)
-    from . import breakthrough_engine as bt
-    starting_fen = bt.STARTING_FEN if game_type == Game.GameType.BREAKTHROUGH else chess.STARTING_FEN
+    starting_fen = _starting_fen(game_type)
     game = Game.objects.create(
         white=request.user,
         host=request.user,
@@ -678,8 +752,11 @@ def join_game(request, game_id):
             return JsonResponse({"redirect": dest})
         return redirect(dest)
     # Primary gate: user must have a repo for this specific game type
+    # (not for Israelis human tables: no model plays there)
     from .consumers import has_repo_for_game_type
-    if not has_repo_for_game_type(request.user, game.game_type):
+    from . import israelis_engine as isr
+    human_table = not isr.uses_models(game)
+    if not human_table and not has_repo_for_game_type(request.user, game.game_type):
         _game_label = Game.GameType(game.game_type).label
         _no_repo_msg = f"You can not create or join a game of {_game_label}. Please submit your Artificial Gladiator first."
         if ajax:
@@ -687,7 +764,7 @@ def join_game(request, game_id):
         messages.error(request, _no_repo_msg)
         return redirect("games:lobby")
     # Proof-of-Ownership gate: repo must be verified
-    _gm = request.user.get_game_model(game.game_type)
+    _gm = None if human_table else request.user.get_game_model(game.game_type)
     if _gm and not _gm.is_verified:
         _msg = (
             "Your model repository must be verified before joining games. "
@@ -697,7 +774,7 @@ def join_game(request, game_id):
             return JsonResponse({"error": _msg}, status=403)
         messages.error(request, _msg)
         return redirect("games:lobby")
-    blocked = _guest_not_ready_response(request, game.game_type, ajax)
+    blocked = None if human_table else _guest_not_ready_response(request, game.game_type, ajax)
     if blocked is not None:
         return blocked
     if game.black is None:
@@ -815,10 +892,18 @@ def game_detail(request, game_id):
     paginator = Paginator(top_comments, 20)
     page_obj = paginator.get_page(request.GET.get("page", 1))
 
+    from . import israelis_engine as isr
+
     def _ai_name(user):
         if not user:
             return ""
+        if not isr.uses_models(game):
+            return user.username  # Israelis human table: people play, not AI models
         return user.ai_name or user.username
+
+    israelis_view = None
+    if game.game_type == Game.GameType.ISRAELIS:
+        israelis_view = isr.client_view(isr.load(game))
 
     return render(request, "games/game_view.html", {
         "game": game,
@@ -828,6 +913,8 @@ def game_detail(request, game_id):
         "comment_count": comment_count,
         "white_ai_name": _ai_name(game.white),
         "black_ai_name": _ai_name(game.black),
+        "israelis_view": israelis_view,
+        "israelis_ai": game.game_type == Game.GameType.ISRAELIS and isr.uses_models(game),
     })
 
 

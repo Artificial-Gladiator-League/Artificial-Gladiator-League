@@ -9,7 +9,7 @@
     <div>
       <a href="{% url 'core:home' %}" class="text-xs text-gray-500 hover:text-brand transition">← Back to Home</a>
       <h1 class="text-xl font-bold mt-">Gladiating against ShiRi</h1>
-      <p class="text-xs text-gray-500 mt-2">Your own model gladiates against ShiRi. Unrated, nothing is saved</p>
+      <p class="text-xs text-gray-500 mt-2" id="shiriSubtitle">Your own model gladiates against ShiRi. Unrated, nothing is saved</p>
     </div>
     <div class="flex items-center gap-2">
       <span class="flex items-center gap-1.5 text-xs">
@@ -45,6 +45,7 @@
 
       <div class="game-board-wrap relative" id="boardContainer">
         <div id="gameBoard" class="cg-wrap w-full h-full chessground-container"></div>
+        <div id="israelisRoot" class="w-full hidden"></div>
         <div id="gameOverOverlay" class="game-over-overlay hidden">
           <div class="text-center">
             <p class="result-text" id="resultText"></p>
@@ -79,6 +80,15 @@
           <div class="flex flex-wrap gap-2">
             <button type="button" class="shiri-type-btn tc-btn active" data-val="chess">♟ Chess</button>
             <button type="button" class="shiri-type-btn tc-btn" data-val="breakthrough">♙<span style="display:inline-block;transform:rotate(180deg);line-height:1;">♟</span> Breakthrough</button>
+            <button type="button" class="shiri-type-btn tc-btn" data-val="israelis">🁣 Israelis</button>
+          </div>
+          <p id="israelisModeHint" class="hidden text-xs text-gray-500 mt-2">Israelis: <strong>you</strong> play ShiRi in person (Human vs ShiRi). No AI model is used.</p>
+          <div id="israelisPlayerWrap" class="hidden mt-3">
+            <label class="text-xs uppercase tracking-widest text-gray-500 font-semibold mb-2 block">Israelis played by</label>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="shiri-player-btn tc-btn active" data-val="human">👤 You</button>
+              <button type="button" class="shiri-player-btn tc-btn" data-val="model">🤖 Your model</button>
+            </div>
           </div>
         </div>
         <div>
@@ -97,7 +107,7 @@
             {% endfor %}
           </div>
         </div>
-        <div>
+        <div id="modelThinkingWrap">
           <label class="text-xs uppercase tracking-widest text-gray-500 font-semibold mb-2 block">Time per move (your AI thinking)</label>
           <div class="flex flex-wrap gap-2">
             {% for s in thinking_choices %}
@@ -136,7 +146,7 @@
         <table class="text-xs w-full">
           <tbody>
             <tr>
-              <td class="text-gray-500 py-0.5 pr-3">Your model</td>
+              <td class="text-gray-500 py-0.5 pr-3" id="infoModelLabel">Your model</td>
               <td class="font-medium" id="infoModel">—</td>
             </tr>
             <tr>
@@ -151,7 +161,7 @@
               <td class="text-gray-500 py-0.5 pr-3">Time Control</td>
               <td class="font-medium" id="infoTc">{{ default_base_minutes }}+{{ default_increment }}</td>
             </tr>
-            <tr>
+            <tr id="infoModelThinkingRow">
               <td class="text-gray-500 py-0.5 pr-3">Your AI time per move</td>
               <td class="font-medium" id="infoModelThinking">5s</td>
             </tr>
@@ -184,6 +194,8 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include "games/partials/israelis_board.html" %}
+{{ israelis_preview|json_script:"israelisPreview" }}
 <script>
 (function () {
   var authed = {{ user.is_authenticated|yesno:"true,false" }};
@@ -209,11 +221,12 @@
     checkmate: 'checkmate', stalemate: 'stalemate', insufficient_material: 'insufficient material',
     fifty_moves: 'fifty-move rule', repetition: 'repetition', breakthrough: 'breakthrough',
     elimination: 'all pieces captured', no_moves: 'no legal moves', max_length: 'maximum game length',
-    timeout: 'time out'
+    timeout: 'time out', bear_off: 'bore off all 15 checkers', no_legal_move: 'no legal move with the tile played'
   };
 
   // ── Setup selections (same tc-btn pattern as the lobby modal) ──
-  var sel = { type: 'chess', color: 'random', thinking: '5', modelThinking: '5', base: '{{ default_base_minutes }}', inc: '{{ default_increment }}' };
+  var sel = { type: '{{ initial_game|escapejs }}', player: 'human', color: 'random', thinking: '5', modelThinking: '5', base: '{{ default_base_minutes }}', inc: '{{ default_increment }}' };
+  document.querySelectorAll('.shiri-type-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.val === sel.type); });
   function wireGroup(cls, key, onChange) {
     var btns = document.querySelectorAll('.' + cls);
     btns.forEach(function (b) {
@@ -245,7 +258,15 @@
     badge.className = 'ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ' + v.css;
     if (!lastState) showClocks(Number(sel.base) * 60, Number(sel.base) * 60);
   }
-  wireGroup('shiri-type-btn', 'type', function () { if (!lastState) showPreview(); });
+  function syncTypeControls() {
+    var on = sel.type === 'israelis', human = on && sel.player !== 'model';
+    document.getElementById('modelThinkingWrap').classList.toggle('hidden', human);
+    document.getElementById('israelisModeHint').classList.toggle('hidden', !human);
+    document.getElementById('israelisPlayerWrap').classList.toggle('hidden', !on);
+  }
+  wireGroup('shiri-type-btn', 'type', function () { syncTypeControls(); if (!lastState) showPreview(); });
+  wireGroup('shiri-player-btn', 'player', syncTypeControls);
+  syncTypeControls();
   wireGroup('shiri-color-btn', 'color');
   wireGroup('shiri-base-btn', 'base', function () { updatePreview(); updateInfoPanel(); });
   wireGroup('shiri-inc-btn', 'inc', function () { updatePreview(); updateInfoPanel(); });
@@ -374,11 +395,45 @@
     boardEl.innerHTML = '';
   }
 
+  // ── Israelis (human vs ShiRi): shared board component, actions go over this socket ──
+  var isrRoot = document.getElementById('israelisRoot');
+  var isrUi = null, isrColor = null, isrNames = null;
+  var GAME_LABELS = { chess: 'Chess', breakthrough: 'Breakthrough', israelis: 'Israelis' };
+  function isrSend(msg) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
+  function setIsraelisMode(on, modelPlays) {
+    var human = on && !modelPlays;  // Israelis played by the user in person
+    document.getElementById('boardContainer').classList.toggle('isr-board-wrap', on);
+    boardEl.classList.toggle('hidden', on);
+    isrRoot.classList.toggle('hidden', !on);
+    document.getElementById('infoModelThinkingRow').classList.toggle('hidden', human);
+    document.getElementById('infoModelLabel').textContent = human ? 'You' : 'Your model';
+    document.getElementById('shiriSubtitle').textContent = human
+      ? 'You play ShiRi in person (Human vs ShiRi). Unrated, nothing is saved'
+      : 'Your own model gladiates against ShiRi. Unrated, nothing is saved';
+    if (!on && isrUi) { isrUi.destroy(); isrUi = null; isrColor = null; }
+  }
+  function ensureIsr(color, names, playable) {
+    var key = (playable ? color : '-') + '|' + names.w + '|' + names.b;
+    if (isrUi && isrColor === key) return isrUi;
+    if (isrUi) isrUi.destroy();
+    isrUi = IsraelisUI.create(isrRoot, playable ? { myColor: color, names: names, send: isrSend }
+                                                : { readOnly: true, orientation: color, names: names });
+    isrColor = key;
+    isrNames = names;
+    return isrUi;
+  }
+  overlayEl.addEventListener('click', function () { if (gameType === 'israelis') overlayEl.classList.add('hidden'); });
+
   function showPreview() {
     destroyGround();
     gameType = sel.type;
-    document.getElementById('infoType').textContent = gameType === 'chess' ? 'Chess' : 'Breakthrough';
-    if (gameType === 'breakthrough') renderBtBoard(BT_START, null, 'white');
+    document.getElementById('infoType').textContent = GAME_LABELS[gameType] || gameType;
+    setIsraelisMode(gameType === 'israelis', sel.player === 'model');
+    if (gameType === 'israelis') {
+      var preview = JSON.parse(document.getElementById('israelisPreview').textContent);
+      ensureIsr('w', { w: 'You', b: 'ShiRi' }, false).render(preview);
+    }
+    else if (gameType === 'breakthrough') renderBtBoard(BT_START, null, 'white');
     else if (window.Chessground) ensureGround('white', CHESS_START);
     document.getElementById('bottomColorChip').innerHTML = WHITE_CHIP;
     document.getElementById('topColorChip').innerHTML = BLACK_CHIP;
@@ -387,6 +442,16 @@
   // ── Move list ──
   function renderMoves(moves) {
     moveListEl.innerHTML = '';
+    if (gameType === 'israelis') {
+      var lines = IsraelisUI.formatEvents(moves, isrNames || { w: 'White', b: 'Black' });
+      moveListEl.innerHTML = lines.length ? lines.map(function (l, i) {
+        return '<div class="move-row' + (i === lines.length - 1 ? ' last-move' : '') + '" style="display:block;padding:2px 8px;">' +
+               (l.sys ? '<span class="text-gray-500">' + l.text + '</span>' : l.text) + '</div>';
+      }).join('') : '<div class="text-center text-xs text-gray-600 py-6">Waiting for moves…</div>';
+      moveCountEl.textContent = lines.filter(function (l) { return !l.sys; }).length;
+      moveListEl.scrollTop = moveListEl.scrollHeight;
+      return;
+    }
     if (!moves.length) {
       moveListEl.innerHTML = '<div class="text-center text-xs text-gray-600 py-6">Waiting for moves…</div>';
     }
@@ -434,13 +499,20 @@
     document.getElementById('topColorChip').innerHTML = chip(shiriColor);
     document.getElementById('topName').textContent = 'ShiRi';
     document.getElementById('infoModel').textContent = s.model_name;
-    document.getElementById('infoType').textContent = gameType === 'chess' ? 'Chess' : 'Breakthrough';
+    document.getElementById('infoType').textContent = GAME_LABELS[gameType] || gameType;
     document.getElementById('infoThinking').textContent = s.thinking + 's';
     document.getElementById('infoModelThinking').textContent = s.model_thinking + 's';
     document.getElementById('infoTc').textContent = s.base_minutes + '+' + s.increment;
     clock = { white: s.white_time, black: s.black_time, active: s.clock_active, at: Date.now() - (s.turn_elapsed || 0) * 1000 };
     renderClocks();
-    if (gameType === 'breakthrough') renderBtBoard(s.fen, s.last_move, modelColor);
+    setIsraelisMode(gameType === 'israelis', s.israelis_player === 'model');
+    if (gameType === 'israelis') {
+      var hc = s.human_color[0];
+      var nm = hc === 'w' ? { w: s.model_name, b: 'ShiRi' } : { w: 'ShiRi', b: s.model_name };
+      // Your model plays: the board is read-only (the platform presses Done for the model).
+      ensureIsr(hc, nm, s.israelis_player !== 'model').render(s.israelis);
+    }
+    else if (gameType === 'breakthrough') renderBtBoard(s.fen, s.last_move, modelColor);
     else renderChess(s);
     renderMoves(s.moves);
 
@@ -455,8 +527,12 @@
       setBanner('Loading ' + s.model_name + '\u2026', 'wait');
     } else if (s.thinking_side === 'model') {
       setBanner(s.model_name + ' is thinking\u2026', 'go');
+    } else if (s.thinking_side === 'human') {
+      setBanner('Your turn', 'go');
     } else if (s.thinking_side === 'shiri') {
       setBanner('ShiRi is thinking\u2026', 'wait');
+    } else if (gameType === 'israelis' && s.israelis && s.israelis.phase === 'selection') {
+      setBanner('Dealing tiles\u2026', 'wait');
     } else {
       setBanner(null);
     }
@@ -481,6 +557,7 @@
       var data;
       try { data = JSON.parse(e.data); } catch (err) { return; }
       if (data.type === 'game_state') applyState(data);
+      else if (data.type === 'error' && gameType === 'israelis') setBanner(data.message, 'error');
       else if (data.type === 'gladiate_intro') {
         try { window.showGladiateIntro(); } catch (err) { console.error(err); }
       }
@@ -497,10 +574,11 @@
       return;
     }
     lastState = null;
+    if (isrUi) { isrUi.destroy(); isrUi = null; isrColor = null; }
     overlayEl.classList.add('hidden');
     setBanner(null);
     ws.send(JSON.stringify({
-      type: 'new_game', game_type: sel.type, color: sel.color,
+      type: 'new_game', game_type: sel.type, color: sel.color, player: sel.player,
       base_minutes: parseInt(sel.base, 10), increment: parseInt(sel.inc, 10),
       thinking: parseInt(sel.thinking, 10), model_thinking: parseInt(sel.modelThinking, 10)
     }));

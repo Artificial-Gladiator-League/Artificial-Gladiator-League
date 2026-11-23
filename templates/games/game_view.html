@@ -42,15 +42,31 @@
       </div>
 
       <!-- Board -->
-      <div class="game-board-wrap relative" id="boardContainer">
+      <div class="game-board-wrap relative{% if game.game_type == 'israelis' %} isr-board-wrap{% endif %}" id="boardContainer">
+        {% if game.game_type == 'israelis' %}
+        <div id="israelisRoot" class="w-full"></div>
+        {% else %}
         <div id="gameBoard" class="cg-wrap w-full h-full chessground-container"></div>
+        {% endif %}
         <div id="gameOverOverlay" class="game-over-overlay hidden">
           <div class="text-center">
             <p class="result-text" id="resultText"></p>
             <p class="text-sm text-gray-300 mt-1" id="resultDetail"></p>
+            {% if game.game_type == 'israelis' %}<p class="text-xs text-gray-500 mt-2">Click to view the board</p>{% endif %}
           </div>
         </div>
       </div>
+
+      {% if game.game_type == 'israelis' %}
+      <!-- Replay toolbar (finished Israelis games) -->
+      <div id="isrReplayBar" class="hidden w-full max-w-[760px] flex items-center gap-2">
+        <button id="isrFirst" type="button" class="btn-outline text-xs py-1.5 px-3">|&lt;</button>
+        <button id="isrPrev" type="button" class="btn-outline text-xs py-1.5 px-3">&lt;</button>
+        <button id="isrNext" type="button" class="btn-outline text-xs py-1.5 px-3">&gt;</button>
+        <button id="isrLast" type="button" class="btn-outline text-xs py-1.5 px-3">&gt;|</button>
+        <span id="isrReplayLabel" class="text-xs text-gray-400"></span>
+      </div>
+      {% endif %}
 
       <!-- Bottom player (viewer's side) -->
       <div class="w-full max-w-[560px] flex items-center justify-between">
@@ -121,7 +137,7 @@
             <tr>
               <td class="text-gray-500 py-0.5 pr-3">Type</td>
               <td class="font-medium">
-                {% if game.game_type == 'breakthrough' %}Breakthrough{% else %}Chess{% endif %} · Casual Rated
+                {% if game.game_type == 'breakthrough' %}Breakthrough{% elif game.game_type == 'israelis' %}Israelis · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% else %}Chess{% endif %} · Casual Rated
               </td>
             </tr>
             {% if game.result != '*' %}
@@ -169,6 +185,11 @@
 {% endblock %}
 
 {% block extra_js %}
+{% if game.game_type == 'israelis' %}
+{% include "games/partials/israelis_board.html" %}
+{{ israelis_view|json_script:"israelisInitial" }}
+{{ game.move_list|json_script:"israelisEvents" }}
+{% endif %}
 <script>
 (function () {
   // ── DOM elements ───────────────────────────
@@ -328,6 +349,12 @@
       if (activeSide === 'white') whiteTime = Math.max(0, whiteTime - 0.1);
       else if (activeSide === 'black') blackTime = Math.max(0, blackTime - 0.1);
       renderClocks();
+      // Israelis: the server only flags an idle side when asked, so ask once the clock hits zero.
+      if (gameType === 'israelis' && activeSide && !isFinished &&
+          (activeSide === 'white' ? whiteTime : blackTime) <= 0 && Date.now() - isrClockAsked > 2000) {
+        isrClockAsked = Date.now();
+        sendWs({type: 'request_state'});
+      }
     }, 100);
   }
 
@@ -336,6 +363,67 @@
   }
 
   renderClocks();
+
+  // ── Israelis board (shared component) ──────
+  var isr = null, isrClockAsked = 0;
+  var isrNames = {w: whiteModel || whiteUser || 'White', b: blackModel || blackUser || 'Black'};
+  function sendWs(msg) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  }
+  var isrAi = {{ israelis_ai|yesno:"true,false" }};  // AI table: the models play, the board is read-only
+  if (gameType === 'israelis' && window.IsraelisUI) {
+    isr = IsraelisUI.create(document.getElementById('israelisRoot'), {
+      myColor: myColor ? myColor[0] : null,
+      orientation: myColor ? myColor[0] : 'w',
+      names: isrNames,
+      send: isrAi ? null : sendWs,
+      readOnly: isrAi,
+    });
+    var isrInitEl = document.getElementById('israelisInitial');
+    var isrInit = isrInitEl ? JSON.parse(isrInitEl.textContent) : null;
+    if (isrInit) isr.render(isrInit);
+    overlayEl.addEventListener('click', function () { overlayEl.classList.add('hidden'); });
+  }
+
+  function renderIsrMoves(events) {
+    var lines = IsraelisUI.formatEvents(events, isrNames);
+    if (!lines.length) return;
+    if (movePlaceholder) { movePlaceholder.remove(); movePlaceholder = null; }
+    moveListEl.innerHTML = lines.map(function (l, i) {
+      return '<div class="move-row' + (i === lines.length - 1 ? ' last-move' : '') + '" style="display:block;padding:2px 8px;">' +
+             (l.sys ? '<span class="text-gray-500">' + l.text + '</span>' : l.text) + '</div>';
+    }).join('');
+    moveCountEl.textContent = lines.filter(function (l) { return !l.sys; }).length;
+    moveListEl.scrollTop = moveListEl.scrollHeight;
+  }
+
+  // Finished Israelis game: step through server-built snapshots.
+  var isrReplayStarted = false;
+  function initIsrReplay() {
+    var bar = document.getElementById('isrReplayBar');
+    if (!bar || !isr || isrReplayStarted) return;
+    isrReplayStarted = true;
+    fetch('{% url "games:israelis_replay" game.pk %}').then(function (r) { return r.json(); }).then(function (data) {
+      var snaps = data.snapshots || [], idx = snaps.length - 1;
+      if (!snaps.length) return;
+      var viewer = IsraelisUI.create(document.getElementById('israelisRoot'), {
+        readOnly: true, orientation: myColor ? myColor[0] : 'w',
+        names: isrNames,
+      });
+      var label = document.getElementById('isrReplayLabel');
+      function show() {
+        idx = Math.max(0, Math.min(idx, snaps.length - 1));
+        viewer.render(snaps[idx]);
+        label.textContent = 'Step ' + idx + ' / ' + (snaps.length - 1);
+      }
+      document.getElementById('isrFirst').onclick = function () { idx = 0; show(); };
+      document.getElementById('isrPrev').onclick = function () { idx--; show(); };
+      document.getElementById('isrNext').onclick = function () { idx++; show(); };
+      document.getElementById('isrLast').onclick = function () { idx = snaps.length - 1; show(); };
+      bar.classList.remove('hidden');
+      show();
+    }).catch(function (err) { console.error('Israelis replay failed', err); });
+  }
 
   // ── Breakthrough board renderer ──────────────
   var btLastMove = null;
@@ -427,6 +515,16 @@
 
   // Apply a game_state payload to the board
   function updateBoard(state) {
+    if (gameType === 'israelis') {
+      if (isr) {
+        var nm = {w: (isrAi && state.white_model) || ((state.white && state.white !== '?') ? state.white : 'White'),
+                  b: (isrAi && state.black_model) || ((state.black && state.black !== '?') ? state.black : 'Black')};
+        if (nm.w !== isrNames.w || nm.b !== isrNames.b) { isrNames = nm; isr.setNames(nm); }
+        if (state.israelis) isr.render(state.israelis);
+      }
+      lastTurn = state.turn;
+      return;
+    }
     if (gameType === 'breakthrough') {
       renderBtBoard(state.fen, state.last_move);
       lastTurn = state.turn;
@@ -459,6 +557,7 @@
 
   // ── Chessground init ───────────────────────
   function initGround() {
+    if (gameType === 'israelis') return;  // rendered by IsraelisUI
     if (gameType === 'breakthrough') {
       renderBtBoard('{{ game.current_fen|escapejs }}', null);
       if (pendingState) {
@@ -565,6 +664,7 @@
     } else if (reason) {
       var friendlyReason = reason;
       if (reason === 'bot_error') friendlyReason = 'AI bot failed to load or respond';
+      if (gameType === 'israelis' && window.IsraelisUI) friendlyReason = IsraelisUI.reasonText(reason);
       resultDetail.textContent += ' (' + friendlyReason + ')';
     }
     if (ground) {
@@ -576,6 +676,10 @@
   }
 
   if (isFinished) showGameOver(currentResult, '{{ game.winner.username|default:"" }}', '{{ game.result_reason|escapejs }}');
+  if (isFinished && gameType === 'israelis') {
+    renderIsrMoves(JSON.parse(document.getElementById('israelisEvents').textContent));
+    initIsrReplay();
+  }
 
   // ── WebSocket ──────────────────────────────
   var ws = null;
@@ -600,7 +704,11 @@
         if (isFinished) return; // discard any game_state that arrives after game_over
         // Smooth clock sync — avoid upward jumps from server/client timing skew.
         var prevSide = activeSide;
-        if (prevSide !== null && prevSide !== data.turn) {
+        if (gameType === 'israelis') {
+          // Exact: the server tells which clock runs and for how long it has been running.
+          whiteTime = data.white_time - (data.clock_active === 'white' ? (data.turn_elapsed || 0) : 0);
+          blackTime = data.black_time - (data.clock_active === 'black' ? (data.turn_elapsed || 0) : 0);
+        } else if (prevSide !== null && prevSide !== data.turn) {
           // Turn just switched: the moving side gets local-ticked + increment,
           // capped at the server value; the other side was idle so takes server directly.
           if (prevSide === 'white') {
@@ -615,7 +723,7 @@
           whiteTime = (prevSide === 'white') ? Math.min(whiteTime, data.white_time) : data.white_time;
           blackTime = (prevSide === 'black') ? Math.min(blackTime, data.black_time) : data.black_time;
         }
-        activeSide = data.turn;
+        activeSide = gameType === 'israelis' ? (data.clock_active || null) : data.turn;
         renderClocks();
 
         // Update the board (buffered if CG not loaded yet)
@@ -623,10 +731,14 @@
 
         // Rebuild move list from server state
         var serverMoves = data.move_list || [];
-        while (moves.length < serverMoves.length) {
-          var idx = moves.length;
-          var moveTurn = (idx % 2 === 0) ? 'white' : 'black';
-          addMoveFromUCI(serverMoves[idx], moveTurn);
+        if (gameType === 'israelis') {
+          renderIsrMoves(serverMoves);
+        } else {
+          while (moves.length < serverMoves.length) {
+            var idx = moves.length;
+            var moveTurn = (idx % 2 === 0) ? 'white' : 'black';
+            addMoveFromUCI(serverMoves[idx], moveTurn);
+          }
         }
 
         // Freeze clock and return early for terminal game states.
@@ -673,6 +785,7 @@
               // Re-detect myColor in case we are the joining player
               if (currentUser && currentUser === blackUser && !myColor) {
                 myColor = 'black';
+                if (isr) isr.setMyColor('b');
               }
             }
             // Show start button for EITHER player (both can start)
@@ -712,7 +825,7 @@
           }
 
           // Start ticking once moves exist; don't restart if already running.
-          if (serverMoves.length > 0 && !isFinished && !clockInterval) {
+          if ((serverMoves.length > 0 || gameType === 'israelis') && !isFinished && !clockInterval) {
             startClock();
           }
 
@@ -724,6 +837,11 @@
             turnBanner.classList.remove('hidden');
             var bannerSide = data.turn === 'white' ? 'White' : 'Black';
             var bannerPrefix = '♟ ' + bannerSide + '\u2019s AI is thinking\u2026';
+            if (gameType === 'israelis' && !isrAi) {
+              var isrPhase = data.israelis && data.israelis.phase;
+              bannerPrefix = isrPhase === 'selection' ? 'Dealing tiles\u2026' :
+                (myColor === data.turn ? 'Your turn' : bannerSide + ' to play');
+            }
             if (data.turn === 'white') {
               turnBanner.className = 'w-full max-w-[560px] text-center text-sm font-semibold py-2 rounded-lg bg-green-900/40 text-green-300 border border-green-700';
             } else {
@@ -740,6 +858,7 @@
 
       } else if (data.type === 'game_over') {
         showGameOver(data.result || '', data.winner || '', data.reason || '');
+        if (gameType === 'israelis') setTimeout(initIsrReplay, 300);
 
       } else if (data.type === 'gladiate_intro') {
         // Cosmetic only: never delays or alters game logic

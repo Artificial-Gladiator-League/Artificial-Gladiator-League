@@ -14,6 +14,9 @@ from apps.tournaments.models import Tournament
 
 log = logging.getLogger(__name__)
 
+# Client actions of an Israelis turn (validated by apps.games.israelis_engine).
+ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done"}
+
 
 # ── Repo validation ────────────────────────────────────────────────────────
 def has_repo_for_game_type(user, game_type: str) -> bool:
@@ -21,7 +24,8 @@ def has_repo_for_game_type(user, game_type: str) -> bool:
 
     Uses ``UserGameModel.hf_model_repo_id`` (the canonical per-game field)
     plus the legacy ``CustomUser.hf_model_repo_id`` fallback for chess.
-    Both chess and breakthrough require a submitted repo to create or join games.
+    Chess, breakthrough and israelis require a submitted repo to create or join AI games.
+    Israelis human tables (Human vs Human) need none — callers skip this check for them.
     """
     try:
         from apps.users.models import UserGameModel
@@ -151,7 +155,7 @@ class LobbyConsumer(AsyncWebsocketConsumer):
         guest = bool(getattr(self.user, "is_guest", False))
         if guest:
             # Guests play unrated: no rating-lock check, no HF token, own queue.
-            if game_type not in ("chess", "breakthrough"):
+            if game_type not in ("chess", "breakthrough", "israelis"):
                 game_type = "chess"
             allowed, reason = True, ""
         else:
@@ -325,11 +329,13 @@ class LobbyConsumer(AsyncWebsocketConsumer):
         guest_fields = {}
         if entry.get("guest"):
             from . import breakthrough_engine as bt
+            from . import israelis_engine as isr
             game_type = entry.get("game_type", "chess")
+            starting = {"breakthrough": bt.STARTING_FEN, "israelis": isr.AI_STARTING_FEN}
             guest_fields = {
                 "is_guest_game": True,
                 "game_type": game_type,
-                "current_fen": bt.STARTING_FEN if game_type == "breakthrough" else chess.STARTING_FEN,
+                "current_fen": starting.get(game_type, chess.STARTING_FEN),
             }
 
         game = Game.objects.create(
@@ -466,7 +472,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         if self.user and not self.user.is_anonymous:
             game_type_for_check = await self._get_game_type()
             is_player = await self._user_is_player()
-            if is_player:
+            if is_player and await self._needs_model():
                 repo_ok = await database_sync_to_async(has_repo_for_game_type)(
                     self.user, game_type_for_check
                 )
@@ -587,13 +593,17 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         data = json.loads(text_data)
         msg_type = data.get("type", "")
 
-        if msg_type == "move":
+        if msg_type in ISRAELIS_ACTIONS and await self._is_israelis():
+            await self._handle_israelis(msg_type, data)
+        elif msg_type == "move":
             await self._handle_move(data)
         elif msg_type == "resign":
             await self._handle_resign()
         elif msg_type == "start":
             await self._handle_start()
         elif msg_type == "request_state":
+            if await self._is_israelis():
+                await self._israelis_check_clock()
             state = await self._get_game_state()
             await self.send(text_data=json.dumps(state))
         else:
@@ -649,9 +659,10 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             await self.send(text_data=json.dumps({"type": "error", "message": "Authentication required."}))
             return
 
-        # ── Repo gate ────────────────────────────────────────────────────────
+        # ── Repo gate (not for Israelis human tables: no model plays there) ──
         game_type_for_check = await self._get_game_type()
-        repo_ok = await database_sync_to_async(has_repo_for_game_type)(
+        needs_model = await self._needs_model()
+        repo_ok = not needs_model or await database_sync_to_async(has_repo_for_game_type)(
             self.user, game_type_for_check
         )
         if not repo_ok:
@@ -670,7 +681,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
 
         # ── Guests start only once their pinned snapshot is ready ────────────
         from apps.users.guests import guest_snapshot_block
-        wait = await database_sync_to_async(guest_snapshot_block)(self.user, game_type_for_check)
+        wait = needs_model and await database_sync_to_async(guest_snapshot_block)(self.user, game_type_for_check)
         if wait:
             await self.send(text_data=json.dumps({"type": "error", "message": wait}))
             return
@@ -717,10 +728,15 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             }))
             return
         game_type = await self._get_game_type()
-        log.info("[GAME START] Game %s started -- type=%s -- launching bot loop", self.game_id, game_type)
-        # Launch the bot loop NOW; lobby bookkeeping below runs concurrently with it
-        # instead of delaying the first move.
-        asyncio.ensure_future(self._run_bot_game_loop())
+        if not needs_model:
+            # Israelis human table: no bot loop. The clients ask for the random tile draft
+            # (``draft_auto``) and then every turn is driven by the players.
+            log.info("[GAME START] Game %s started -- type=%s -- human play", self.game_id, game_type)
+        else:
+            log.info("[GAME START] Game %s started -- type=%s -- launching bot loop", self.game_id, game_type)
+            # Launch the bot loop NOW; lobby bookkeeping below runs concurrently with it
+            # instead of delaying the first move.
+            asyncio.ensure_future(self._run_bot_game_loop())
         # Broadcast updated game state to all participants
         await self.channel_layer.group_send(self.group_name, {
             "type": "broadcast_state",
@@ -757,6 +773,134 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                 log.warning("[WARN] [game %s] _get_lobby_game_data returned None -- skipping lobby broadcast", self.game_id)
         except Exception as exc:
             log.exception("[ERROR] [game %s] Failed to broadcast ongoing_game_added: %s", self.game_id, exc)
+
+    # ── Israelis (human vs human) ──────────────
+    async def _is_israelis(self) -> bool:
+        if getattr(self, "_game_type_cache", None) is None:
+            self._game_type_cache = await self._get_game_type()
+        return self._game_type_cache == "israelis"
+
+    async def _needs_model(self) -> bool:
+        """False only for Israelis human tables; every other game is played by models."""
+        if getattr(self, "_needs_model_cache", None) is None:
+            from .models import Game
+            from . import israelis_engine as isr
+
+            def load():
+                game = Game.objects.only("game_type", "current_fen").filter(pk=self.game_id).first()
+                return True if game is None else isr.uses_models(game)
+            self._needs_model_cache = await database_sync_to_async(load)()
+        return self._needs_model_cache
+
+    async def _handle_israelis(self, action, data):
+        result = await self._process_israelis(action, data)
+        if result.get("error"):
+            await self.send(text_data=json.dumps({"type": "error", "message": result["error"]}))
+            if result.get("state"):
+                await self.send(text_data=json.dumps(result["state"]))  # resync the board
+            return
+        if result.get("quiet"):
+            return
+        await self.channel_layer.group_send(self.group_name, {
+            "type": "broadcast_state", "data": result["state"],
+        })
+        if result.get("game_over"):
+            await self.channel_layer.group_send(self.group_name, {
+                "type": "broadcast_game_over", "data": result["game_over"],
+            })
+
+    async def _israelis_check_clock(self):
+        """Flag the side to move if its clock ran out while it did nothing (any client may ask)."""
+        result = await self._process_israelis("check_clock", {})
+        if result.get("game_over"):
+            await self.channel_layer.group_send(self.group_name, {
+                "type": "broadcast_state", "data": result["state"],
+            })
+            await self.channel_layer.group_send(self.group_name, {
+                "type": "broadcast_game_over", "data": result["game_over"],
+            })
+
+    @staticmethod
+    def _israelis_flag_if_expired(game, state, now) -> bool:
+        """Charge the running clock; True if the side to move has run out of time."""
+        from . import israelis_engine as isr
+
+        if state["phase"] != "play" or state["result"] or game.last_move_at is None:
+            return False
+        color = state["turn"]
+        left = game.white_time if color == isr.WHITE else game.black_time
+        elapsed = (now - game.last_move_at).total_seconds()
+        if elapsed < left:
+            return False
+        isr.apply_time_spent(game, color, elapsed)
+        return True
+
+    @database_sync_to_async
+    def _process_israelis(self, action: str, data: dict) -> dict:
+        """Validate and apply one Israelis action under a row lock. Return broadcast payloads."""
+        from django.utils import timezone
+        from .models import Game
+        from . import israelis_engine as isr
+
+        with transaction.atomic():
+            try:
+                game = Game.objects.select_related("white", "black", "winner").select_for_update().get(pk=self.game_id)
+            except Game.DoesNotExist:
+                return {"error": "Game not found."}
+            if game.game_type != Game.GameType.ISRAELIS:
+                return {"error": "Not an Israelis game."}
+            if isr.uses_models(game):
+                # AI table / tournament game: the models play (bot loop), never the browser.
+                return {"quiet": True} if action in ("check_clock", "draft_auto") else {
+                    "error": "The players' AI models play this game."}
+            if game.is_finished:
+                return {"error": "Game is already finished.", "quiet": action == "check_clock"}
+            if game.status != Game.Status.ONGOING:
+                return {"quiet": True} if action == "check_clock" else {"error": "The game has not started yet."}
+
+            now = timezone.now()
+            state = isr.load(game)
+            if self._israelis_flag_if_expired(game, state, now):
+                game.save()
+                return {"state": self._build_state(game), "game_over": self._build_game_over(game)}
+            if action == "check_clock":
+                return {"quiet": True}
+
+            if not self.user or self.user.is_anonymous:
+                return {"error": "Authentication required."}
+            if self.user.pk == game.white_id:
+                color = isr.WHITE
+            elif self.user.pk == game.black_id:
+                color = isr.BLACK
+            else:
+                return {"error": "Only the players can play in this game."}
+            if action == "draft_auto" and state["phase"] != "selection":
+                return {"quiet": True}  # both clients ask; the draft happens once
+
+            ok, err = isr.make_action(game, color, action, data)
+            if not ok:
+                return {"error": err, "state": self._build_state(game)}
+
+            if action == "draft_auto":
+                game.last_move_at = now  # White's clock starts once the tiles are dealt
+            elif action == "done" or game.is_finished:
+                elapsed = (now - game.last_move_at).total_seconds() if game.last_move_at else 0.0
+                if game.is_finished:
+                    # Bear-off win / stalemate draw: stop the clock without re-deciding the game.
+                    if color == isr.WHITE:
+                        game.white_time = max(0.0, game.white_time - elapsed)
+                    else:
+                        game.black_time = max(0.0, game.black_time - elapsed)
+                else:
+                    isr.apply_time_spent(game, color, elapsed)
+                    if not game.is_finished:
+                        isr.apply_increment(game, color)
+                game.last_move_at = now
+            game.save()
+            result = {"state": self._build_state(game)}
+            if game.is_finished:
+                result["game_over"] = self._build_game_over(game)
+            return result
 
     # ── Group broadcast handlers ───────────────
     async def broadcast_state(self, event):
@@ -962,6 +1106,9 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         self._second_side_warm = asyncio.ensure_future(self._prewarm_workers(only_color="black"))
         if game_type == 'breakthrough':
             await self._run_bt_bot_loop()
+            return
+        if game_type == 'israelis':
+            await self._run_isr_bot_loop()
             return
 
         white_bot, black_bot = await self._load_bots()
@@ -1401,6 +1548,57 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         log.info("[OK] [game %s] _get_lobby_game_data success: white=%s black=%s", self.game_id, d.get("white_name"), d.get("black_name"))
         return d
 
+    async def _run_isr_bot_loop(self):
+        """Run the AI-vs-AI loop for Israelis: the server's random draft, then one whole
+        model turn per step (tile, each move, Done pressed automatically)."""
+        import copy
+        from .bot_runner import israelis_bot_step, MOVE_DELAY
+        from .exceptions import SandboxUnavailableError
+
+        def sha_failed(user, game):
+            return game.is_tournament_game and self._tournament_sha_check_for_move(user=user, game=game)
+
+        while True:
+            turn_started = getattr(self, "_first_turn_started", None) or time.monotonic()
+            self._first_turn_started = None
+            try:
+                result = await database_sync_to_async(israelis_bot_step)(self.game_id, sha_failed)
+            except SandboxUnavailableError:
+                cancelled = await database_sync_to_async(self._cancel_for_sandbox_fault)()
+                if cancelled.get("cancelled"):
+                    await self._send_game_aborted(cancelled["cancelled"])
+                break
+            if result.get("already_finished"):
+                break
+            if result.get("forfeit_color"):
+                forfeit = await self._bot_forfeit(result["forfeit_color"])
+                if forfeit.get("game_over"):
+                    await self.channel_layer.group_send(self.group_name, {
+                        "type": "broadcast_game_over", "data": forfeit["game_over"],
+                    })
+                break
+            game = result["game"]
+            frames = result["frames"]
+            for fen, moves in frames[:-1]:  # the tile and every checker move, one by one
+                frame = copy.copy(game)
+                frame.current_fen, frame.move_list = fen, moves
+                state = await database_sync_to_async(self._build_state)(frame)
+                await self.channel_layer.group_send(self.group_name, {"type": "broadcast_state", "data": state})
+                await asyncio.sleep(MOVE_DELAY * 2)
+            if result["repo"] and not game.is_finished:
+                user = game.white if result["color"] == "w" else game.black
+                target = self._resolve_thinking_target(game, user, result["color"] == "w")
+                delay = self._pad_to_target(time.monotonic() - turn_started, target)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+            state = await database_sync_to_async(self._build_state)(game)
+            await self.channel_layer.group_send(self.group_name, {"type": "broadcast_state", "data": state})
+            if game.is_finished:
+                await self.channel_layer.group_send(self.group_name, {
+                    "type": "broadcast_game_over", "data": self._build_game_over(game),
+                })
+                break
+
     async def _run_bt_bot_loop(self):
         """Run the AI-vs-AI loop for Breakthrough using random legal moves."""
         while True:
@@ -1776,8 +1974,10 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         if game.black is None:
             return {"error": "Waiting for an opponent to join."}
 
-        # Validate both players have an AI model configured (chess only)
-        if game.game_type != Game.GameType.BREAKTHROUGH:
+        # Validate both players have an AI model configured (chess and Israelis AI tables;
+        # Breakthrough falls back to a default repo, Israelis human tables have no models)
+        from . import israelis_engine as isr
+        if game.game_type != Game.GameType.BREAKTHROUGH and isr.uses_models(game):
             if not game.white.get_repo_for_game(game.game_type):
                 return {"error": f"{game.white.username} does not have an AI model configured."}
             if not game.black.get_repo_for_game(game.game_type):
@@ -1800,7 +2000,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
     # ── Payload builders ───────────────────────
     @staticmethod
     def _build_san_move_list(game) -> list[str]:
-        if game.game_type == 'breakthrough':
+        if game.game_type in ('breakthrough', 'israelis'):
             return list(game.move_list)
         board = chess.Board()
         san_moves: list[str] = []
@@ -1853,6 +2053,26 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             "time_control": game.time_control,
             "is_armageddon": game.armageddon_of_id is not None,
             "game_type": game.game_type,
+            **GameConsumer._israelis_payload(game),
+        }
+
+    @staticmethod
+    def _israelis_payload(game) -> dict:
+        """Board view (hands, played tiles, legal steps …) and the running clock for Israelis."""
+        if game.game_type != "israelis":
+            return {}
+        from django.utils import timezone
+        from . import israelis_engine as isr
+
+        state = isr.load(game)
+        running = (
+            game.status == "ongoing" and state["phase"] == "play"
+            and not state["result"] and game.last_move_at is not None
+        )
+        return {
+            "israelis": isr.client_view(state),
+            "clock_active": game.turn_color if running else None,
+            "turn_elapsed": round((timezone.now() - game.last_move_at).total_seconds(), 3) if running else 0,
         }
 
     @staticmethod

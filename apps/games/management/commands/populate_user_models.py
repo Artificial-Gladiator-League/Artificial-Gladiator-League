@@ -53,7 +53,7 @@ class Command(BaseCommand):
                 try:
                     ugms = list(
                         UserGameModel.objects
-                        .filter(user_id=uid, game_type__in=("chess", "breakthrough"))
+                        .filter(user_id=uid, game_type__in=("chess", "breakthrough", "israelis"))
                         .exclude(hf_model_repo_id="")
                         .select_related("user")
                     )
@@ -100,7 +100,7 @@ class Command(BaseCommand):
                             uid, repo_id,
                         )
 
-                for game in ("chess", "breakthrough"):
+                for game in ("chess", "breakthrough", "israelis"):
                     try:
                         populate_from_config(uid, game)
                         self.stdout.write(f"  OK: {game}")

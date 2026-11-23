@@ -32,6 +32,10 @@ log = logging.getLogger(__name__)
 
 MANDATORY_RATED_GAMES = 30
 
+# Game types without a legacy CustomUser fallback: with no UserGameModel there is no
+# model to lock, and the legacy (chess) counters on CustomUser are never touched.
+NO_LEGACY_FALLBACK_GAME_TYPES = frozenset({"israelis"})
+
 
 def _get_game_model(user: CustomUser, game_type: str) -> UserGameModel | None:
     """Return the UserGameModel for *game_type*, or None."""
@@ -89,6 +93,8 @@ def can_play_rated_game(
       explanation.
     """
     gm = _get_game_model(user, game_type)
+    if gm is None and game_type in NO_LEGACY_FALLBACK_GAME_TYPES:
+        return True, "ok"
     repo_id = gm.hf_model_repo_id if gm else user.hf_model_repo_id
     rated = gm.rated_games_played if gm else user.rated_games_played
     locked = gm.locked_commit_id if gm else user.locked_commit_id
@@ -129,6 +135,8 @@ def has_model_changed(
     because no lock exists yet.
     """
     gm = _get_game_model(user, game_type)
+    if gm is None and game_type in NO_LEGACY_FALLBACK_GAME_TYPES:
+        return False
     repo_id = gm.hf_model_repo_id if gm else user.hf_model_repo_id
     rated = gm.rated_games_played if gm else user.rated_games_played
     locked = gm.locked_commit_id if gm else user.locked_commit_id
@@ -159,6 +167,8 @@ def record_rated_game(
     the ``last_known_commit_id`` will be used as fallback.
     """
     gm = _get_game_model(user, game_type)
+    if gm is None and game_type in NO_LEGACY_FALLBACK_GAME_TYPES:
+        return  # never touch the legacy chess counters / model lock
 
     # Update on the per-game model if available, otherwise legacy user fields
     if gm:

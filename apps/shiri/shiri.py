@@ -1,4 +1,4 @@
-"""ShiRi: the fixed MCVS opponent for AGladiator (chess and Breakthrough)."""
+"""ShiRi: the fixed MCVS opponent for AGladiator (chess, Breakthrough and Israelis)."""
 from __future__ import annotations
 
 import logging
@@ -109,7 +109,9 @@ class ShiRi:
         """Return a legal move for the side to move, in the site's UCI-style format.
 
         ``board_state``: ``chess.Board`` / FEN for chess, the site's Breakthrough FEN
-        (or ``(grid, turn)``) for Breakthrough.  The search returns before
+        (or ``(grid, turn)``) for Breakthrough, the site's Israelis state dict (start of
+        a turn in the Play phase) for Israelis; an Israelis move is a whole turn,
+        ``"<tile>:<from>/<to>,..."``.  The search returns before
         ``thinking_time`` seconds (default: the value given to ``start_new_game``).
         """
         started = time.perf_counter()

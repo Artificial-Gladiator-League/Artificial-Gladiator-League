@@ -151,7 +151,7 @@ def preload_user_models(user_id: int) -> None:
 
     No-copy: inference reads directly from ``HF_HUB_CACHE`` snapshot dirs.
     Updates ``UserGameModel.cached_path`` / ``cached_commit`` to the snapshot of
-    the requested (approved) revision so that predict_chess / predict_breakthrough
+    the requested (approved) revision so that predict_chess / predict_breakthrough / predict_israelis
     can locate the weights without querying the filesystem each move.
 
     If that revision is not complete in the local cache, this function will
@@ -214,7 +214,7 @@ def preload_user_models(user_id: int) -> None:
                 )
 
     # ── create per-user dirs (no data copies in HF API mode) ────────────────
-    games = ["chess", "breakthrough"]
+    games = ["chess", "breakthrough", "israelis"]
     base = Path(settings.USER_MODELS_BASE_DIR)
     user_path = base / f"user_{user_id}"
     for game in games:
@@ -436,7 +436,7 @@ def ensure_user_folders(user_id: int) -> None:
             log.exception("ensure_user_dirs failed for user_%s", user_id)
 
         # Try populate per-game but do not raise on failure
-        for g in ("chess", "breakthrough"):
+        for g in ("chess", "breakthrough", "israelis"):
             try:
                 populate_from_config(user_id, g)
             except Exception:

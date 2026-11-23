@@ -32,6 +32,7 @@ CATEGORY_FILTERS = {
 GAME_ELO_FIELD = {
     "chess":        "elo_chess",
     "breakthrough": "elo_breakthrough",
+    "israelis":     "elo_israelis",
 }
 
 
@@ -398,6 +399,7 @@ def leaderboard_json(request):
             "elo": getattr(p, elo_field),
             "elo_chess": p.elo_chess,
             "elo_breakthrough": p.elo_breakthrough,
+            "elo_israelis": p.elo_israelis,
             "wins": wins,
             "losses": losses,
             "draws": draws,

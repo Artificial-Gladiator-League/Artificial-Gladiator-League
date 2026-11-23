@@ -502,6 +502,7 @@ def _check_data_repo(data_repo_id: str):
 GAME_TYPES = [
     {"type": "chess", "label": "Chess"},
     {"type": "breakthrough", "label": "Breakthrough"},
+    {"type": "israelis", "label": "Israelis"},
 ]
 
 
@@ -702,6 +703,7 @@ def public_profile(request, username):
         "category": profile_user.get_category(),
         "category_chess": _category_for_elo(profile_user.elo_chess),
         "category_breakthrough": _category_for_elo(profile_user.elo_breakthrough),
+        "category_israelis": _category_for_elo(profile_user.elo_israelis),
         "is_own_profile": False,
         "friendship_status": friendship_status,
         "friend_request_id": friend_request_id,
@@ -1200,6 +1202,7 @@ class ProfileView(LoginRequiredMixin, UpdateView):
         # Per-game categories derived from each game's ELO independently
         ctx["category_chess"] = _category_for_elo(user.elo_chess)
         ctx["category_breakthrough"] = _category_for_elo(user.elo_breakthrough)
+        ctx["category_israelis"] = _category_for_elo(user.elo_israelis)
 
         ctx["is_own_profile"] = True
         ctx["fields_locked"] = True
@@ -1364,11 +1367,15 @@ class ProfileView(LoginRequiredMixin, UpdateView):
         chess_casual     = [e for e in oneonone_entries if e.get("game_type", "chess") == "chess"]
         bt_tournament    = [e for e in tournament_entries if e.get("game_type") == "breakthrough"]
         bt_casual        = [e for e in oneonone_entries if e.get("game_type") == "breakthrough"]
+        isr_tournament   = [e for e in tournament_entries if e.get("game_type") == "israelis"]
+        isr_casual       = [e for e in oneonone_entries if e.get("game_type") == "israelis"]
 
         chess_all = chess_tournament + chess_casual
         chess_all.sort(key=lambda h: h["date"], reverse=True)
         bt_all = bt_tournament + bt_casual
         bt_all.sort(key=lambda h: h["date"], reverse=True)
+        isr_all = isr_tournament + isr_casual
+        isr_all.sort(key=lambda h: h["date"], reverse=True)
 
         ctx["game_type_stats"] = [
             {
@@ -1393,6 +1400,18 @@ class ProfileView(LoginRequiredMixin, UpdateView):
                 "formats": [
                     _build_format_block("Tournament Games", "🏆", bt_tournament),
                     _build_format_block("One-on-One Games", "⚔️", bt_casual),
+                ],
+            },
+            {
+                "game_type": "israelis",
+                "label": "Israelis",
+                "icon": "🁣",
+                "elo": user.elo_israelis,
+                "elo_css": "text-purple-400",
+                "overall": _compute_stats(isr_all),
+                "formats": [
+                    _build_format_block("Tournament Games", "🏆", isr_tournament),
+                    _build_format_block("One-on-One Games", "⚔️", isr_casual),
                 ],
             },
         ]
@@ -1723,6 +1742,12 @@ def gdpr_export(request):
             game_type=Game.GameType.BREAKTHROUGH,
         )
     )
+    israelis_games = _game_rows(
+        Game.objects.filter(
+            Q(white=user) | Q(black=user),
+            game_type=Game.GameType.ISRAELIS,
+        )
+    )
 
     data = {
         "username": user.username,
@@ -1731,6 +1756,7 @@ def gdpr_export(request):
         "ag_name": user.ai_name,
         "elo_chess": user.elo_chess,
         "elo_breakthrough": user.elo_breakthrough,
+        "elo_israelis": user.elo_israelis,
         "wins": user.wins,
         "losses": user.losses,
         "draws": user.draws,
@@ -1762,6 +1788,7 @@ def gdpr_export(request):
         ),
         "chess_games": chess_games,
         "breakthrough_games": breakthrough_games,
+        "israelis_games": israelis_games,
     }
     ai_name = user.ai_name or user.username
     response = JsonResponse(data, json_dumps_params={"indent": 2, "default": str})
@@ -2163,6 +2190,20 @@ def game_moves(request, game_id):
         Game.Status.TIMEOUT_BLACK,
     ]
     game = get_object_or_404(Game, pk=game_id, status__in=COMPLETED)
+
+    if game.game_type == Game.GameType.ISRAELIS:
+        # Backgammon board: replayed on the game page, not on the profile's chess board.
+        return JsonResponse({
+            "moves": list(game.move_list or []),
+            "fens": [],
+            "result": game.result,
+            "white": game.white.username if game.white else "?",
+            "black": game.black.username if game.black else "?",
+            "user_color": "white" if game.white_id == request.user.pk else "black",
+            "date": game.timestamp.strftime("%Y-%m-%d %H:%M") if game.timestamp else "",
+            "game_type": game.game_type,
+            "replay_url": reverse("games:game_detail", args=[game.pk]),
+        })
 
     is_bt = game.game_type == Game.GameType.BREAKTHROUGH
 

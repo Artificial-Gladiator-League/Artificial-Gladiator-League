@@ -9,7 +9,7 @@ chess model repo. Copy it, replace the model logic, and upload.
   fields fall back to sensible defaults, so old-style repos keep working.
   Fields:
   - `schema_version` (int) — manifest format version. Use `1`.
-  - `game_type` (str) — `"chess"` or `"breakthrough"`.
+  - `game_type` (str) — `"chess"`, `"breakthrough"` or `"israelis"`.
   - `entrypoint` (str) — the `.py` file the platform imports. Default is
     `"<game_type>_mcvs.py"` (e.g. `chess_mcvs.py`).
   - `data_files` (list of str) — filenames your model expects to find in

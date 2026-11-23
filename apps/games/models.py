@@ -29,6 +29,7 @@ class Game(models.Model):
     class GameType(models.TextChoices):
         CHESS = "chess", "Chess"
         BREAKTHROUGH = "breakthrough", "Breakthrough"
+        ISRAELIS = "israelis", "Israelis"
 
     TERMINAL_STATUSES = {
         Status.WHITE_WINS, Status.BLACK_WINS, Status.DRAW,

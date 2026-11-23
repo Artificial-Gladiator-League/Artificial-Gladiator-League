@@ -61,17 +61,18 @@ def _game_dest_dir(user_id: int, game_type: str) -> Path:
 
 
 def ensure_user_dirs(user_id: int) -> Path:
-    """Ensure the per-user directory skeleton exists for both game types.
+    """Ensure the per-user directory skeleton exists for every game type.
 
     Creates:
       {root}/user_{id}/chess/{model,data}/
       {root}/user_{id}/breakthrough/{model,data}/
+      {root}/user_{id}/israelis/{model,data}/
 
     Returns the base user dir Path.
     """
     base = _user_base_dir(user_id)
     try:
-        for game in ("chess", "breakthrough"):
+        for game in ("chess", "breakthrough", "israelis"):
             game_dir = base / game
             model_dir = game_dir / "model"
             data_dir = game_dir / "data"

@@ -56,6 +56,7 @@
             <div>
               <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold
                 {% if g.game_type == 'chess' %}bg-purple-500/15 text-purple-300 border border-purple-400/30
+                {% elif g.game_type == 'israelis' %}isr-badge
                 {% else %}bg-orange-500/15 text-orange-300 border border-orange-400/30{% endif %}">
                 {{ g.game_type|capfirst }}
               </span>
@@ -131,8 +132,9 @@
                 <div>
                   <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold
                     {% if game.game_type == 'chess' %}bg-purple-500/15 text-purple-300 border border-purple-400/30
-                    {% else %}bg-orange-500/15 text-orange-300 border border-orange-400/30{% endif %}">
-                    {% if game.game_type == 'chess' %}♟{% else %}♙<span style="display:inline-block;transform:rotate(180deg);line-height:1;">♟</span>{% endif %} {{ game.game_type_label }}
+                    {% elif game.game_type == 'israelis' %}isr-badge
+                    {% else %}bg-orange-500/15 text-orange-300 border border-orange-400/30{% endif %}"{% if game.israelis_human %} data-human="1"{% endif %}>
+                    {% if game.game_type == 'chess' %}♟{% elif game.game_type == 'israelis' %}🁣{% else %}♙<span style="display:inline-block;transform:rotate(180deg);line-height:1;">♟</span>{% endif %} {{ game.game_type_label }}
                   </span>
                 </div>
                 <div>
@@ -1010,11 +1012,13 @@
       : game.table_full
         ? '<a href="' + esc(game.game_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block text-amber-300 border-amber-600/50 hover:border-amber-400">Waiting\u2026</a>'
         : '<a href="' + esc(game.join_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block">Join Game</a>';
-    const gameTypeIcon = game.game_type === 'chess' ? '\u265f' : '\u2659';
+    const gameTypeIcon = game.game_type === 'chess' ? '\u265f' : game.game_type === 'israelis' ? '\ud83c\udc63' : '\u2659';
     const gameTypeLabel = esc(game.game_type_label || game.game_type || '');
     const gameTypeCss = game.game_type === 'chess'
       ? 'bg-purple-500/15 text-purple-300 border border-purple-400/30'
-      : 'bg-orange-500/15 text-orange-300 border border-orange-400/30';
+      : game.game_type === 'israelis'
+        ? 'isr-badge'
+        : 'bg-orange-500/15 text-orange-300 border border-orange-400/30';
 
     return (
       '<div class="min-w-0 flex items-center gap-2">' +
@@ -1027,7 +1031,8 @@
         '<span class="text-xs text-gray-500 ml-1">ELO</span>' +
       '</div>' +
       '<div>' +
-        '<span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ' + gameTypeCss + '">' +
+        '<span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ' + gameTypeCss + '"' +
+          (game.israelis_human ? ' data-human="1"' : '') + '>' +
           gameTypeIcon + ' ' + gameTypeLabel +
         '</span>' +
       '</div>' +
@@ -1449,8 +1454,18 @@
       if (link.textContent.trim().toLowerCase().indexOf('join') === -1) return;
       e.preventDefault();
       pendingJoinUrl = link.href;
+      // Israelis human tables have no AI: join straight away (no "AI thinking" modal).
+      var isIsraelis = false;
+      for (var el = link.parentElement; el && el !== waitingCard; el = el.parentElement) {
+        if (el.querySelectorAll('a.btn-outline').length > 1) break;  // left this table's row
+        if (el.querySelector('.isr-badge[data-human]')) { isIsraelis = true; break; }
+      }
       var joinModal = document.getElementById('joinGameModal');
-      if (joinModal) {
+      if (isIsraelis) {
+        fetch(pendingJoinUrl, { method: 'POST', headers: ajaxHeaders(), body: new FormData(), credentials: 'same-origin' })
+          .then(function (res) { handleJsonResponse(res, pendingJoinUrl); })
+          .catch(function () { window.location.href = pendingJoinUrl; });
+      } else if (joinModal) {
         joinModal.classList.remove('hidden');
       } else {
         fetch(pendingJoinUrl, { method: 'GET', headers: ajaxHeaders(), credentials: 'same-origin' })

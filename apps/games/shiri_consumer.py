@@ -1,25 +1,30 @@
 """WebSocket consumer for the "Playing against ShiRi" page.
 
-The logged-in user's OWN model (run by the existing Docker sandbox through
+Chess / Breakthrough: the logged-in user's OWN model (run by the existing Docker sandbox through
 ``apps.games.local_inference.get_move_local``) plays ShiRi; the user only watches.
+Israelis: the user plays ShiRi in person (no model, no sandbox) with the same turn actions as a
+lobby game; ShiRi plays its tile and presses Done automatically.
 Games are ephemeral: nothing is written to the Game table, so ratings, the lobby and
 tournaments are untouched.  One connection == one game at a time == one ShiRi instance;
 a new game resets ShiRi's per-game VectorDatabase and closing the socket stops it.
 
 Client -> server
-    {"type": "new_game", "game_type": "chess"|"breakthrough",
+    {"type": "new_game", "game_type": "chess"|"breakthrough"|"israelis",
      "color": "white"|"black"|"random",      # the colour ShiRi plays
      "base_minutes": 1|2|3|5|10|15|30|60,    # minutes per side (as in Create Lobby Game)
      "increment": 0|1|2|3|5|10,              # seconds added after each move
      "thinking": 3|5|8|12|15,                # ShiRi's thinking time per move
      "model_thinking": 3|5|8|12|15}          # the user's AI thinking time (target pace per move)
     {"type": "stop"}
+    Israelis only (the human's turn): {"type": "draft_auto"}, {"type": "select_tile", "tile"},
+    {"type": "play_tile", "tile"}, {"type": "move", "from", "to"}, {"type": "done"}
 Server -> client
     {"type": "start_refused", "code", "message"}
     {"type": "game_state", "game_type", "fen", "last_move", "turn", "moves", "status",
      "result", "reason", "message", "model_name", "model_color", "shiri_color",
      "thinking", "model_thinking", "base_minutes", "increment",
      "white_time", "black_time", "clock_active", "thinking_side", "phase"}
+    (Israelis adds "israelis": the board view of apps.games.israelis_engine.client_view)
     status: ongoing | finished | cancelled | stopped
 
 Clocks: a standard chess clock. Exactly one clock runs at any moment: it starts at the instant the
@@ -43,6 +48,7 @@ from django.conf import settings
 from django.db import connections
 
 from apps.games import breakthrough_engine as bt_engine
+from apps.games import israelis_engine as isr_engine
 from apps.games.chess_engine import is_legal_move as chess_is_legal_move
 from apps.games.exceptions import (
     ModelNotPrecachedError,
@@ -52,7 +58,7 @@ from apps.games.exceptions import (
 from apps.games.local_inference import get_move_local, prewarm_local
 from apps.shiri import ShiRi
 from apps.shiri.constants import (
-    BASE_MINUTES_CHOICES, BLACK, DEFAULT_BASE_MINUTES, DEFAULT_INCREMENT, DRAW,
+    BASE_MINUTES_CHOICES, BLACK, DEFAULT_BASE_MINUTES, DEFAULT_INCREMENT, DRAW, GAME_ISRAELIS,
     INCREMENT_CHOICES, SUPPORTED_GAMES, THINKING_CHOICES, WHITE,
 )
 from apps.users.guests import guest_snapshot_block, is_guest
@@ -72,7 +78,13 @@ _MODEL_EXECUTOR = ThreadPoolExecutor(
 
 _RESULT_TEXT = {WHITE: "1-0", BLACK: "0-1", DRAW: "1/2-1/2"}
 _COLOR_NAME = {WHITE: "white", BLACK: "black"}
-_GAME_LABEL = {"chess": "Chess", "breakthrough": "Breakthrough"}
+_GAME_LABEL = {"chess": "Chess", "breakthrough": "Breakthrough", "israelis": "Israelis"}
+_ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done"}
+_ISR_COLOR = {WHITE: isr_engine.WHITE, BLACK: isr_engine.BLACK}
+_ISR_REASON_TEXT = {
+    "bear_off": "{who} bore off all 15 checkers.",
+    "no_legal_move": "Draw: {who} had no legal move with the tile being played.",
+}
 _PLATFORM_ERRORS = (SandboxUnavailableError, ModelNotPrecachedError, SandboxDataMissingError)
 _PLATFORM_DETAIL = {
     SandboxUnavailableError: "the model sandbox is unavailable",
@@ -163,9 +175,11 @@ def _prewarm(ctx: _ModelCtx, game_type: str) -> None:
 
 
 def _site_says_legal(game_type: str, fen: str, uci: str) -> bool:
-    """The same legality check predict_chess / predict_breakthrough apply to a model's move."""
+    """The same legality check predict_chess / predict_breakthrough / predict_israelis apply to a model's move."""
     if game_type == "breakthrough":
         return bt_engine.is_legal_move(fen, uci)
+    if game_type == "israelis":
+        return isr_engine.is_legal_answer(fen, uci)
     return chess_is_legal_move(chess.Board(fen), uci)
 
 
@@ -207,6 +221,11 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         self.turn_started = None    # time.monotonic() at which that clock started
         self.turn_ended = None      # time.monotonic() at which the previous move was made
         self.ctx = None
+        self.isr = None             # Israelis: the engine state dict (human vs ShiRi)
+        self.isr_events = []
+        self.isr_wake = asyncio.Event()   # set by every human Israelis action
+        self._isr_draft_asked = False
+        self.isr_model = False      # Israelis: the user's model (not the user) plays ShiRi
 
     async def disconnect(self, code):
         self.token = getattr(self, "token", 0) + 1
@@ -233,6 +252,8 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             await self._new_game(data)
         elif kind == "stop":
             await self._stop()
+        elif kind in _ISRAELIS_ACTIONS:
+            await self._israelis_human_action(kind, data)
 
     # ------------------------------------------------------------------ actions
     def _halt(self):
@@ -255,7 +276,13 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         increment = self._choice(data.get("increment"), INCREMENT_CHOICES, DEFAULT_INCREMENT)
         self._halt()  # one active game per connection
         self.status = "idle"
-        pre = await database_sync_to_async(_preflight)(self.scope["user"], game_type)
+        isr_model = game_type == GAME_ISRAELIS and data.get("player") == "model"
+        if game_type == GAME_ISRAELIS and not isr_model:
+            # The user plays in person: no model, so none of the model gates apply.
+            user = self.scope["user"]
+            pre = {"ok": True, "ctx": _ModelCtx(user.pk, "", user.username, is_guest(user))}
+        else:
+            pre = await database_sync_to_async(_preflight)(self.scope["user"], game_type)
         if not pre["ok"]:
             await self._send_json({"type": "start_refused", "code": pre["code"], "message": pre["message"]})
             return
@@ -282,7 +309,12 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             await self._send_json({"type": "gladiate_intro"})
         except Exception:
             pass  # cosmetic only; the game must start regardless
-        self.task = asyncio.ensure_future(self._game_loop(self.token))
+        if game_type == GAME_ISRAELIS:
+            self.isr = isr_engine.new_state()
+            self.isr_model = isr_model
+            self.task = asyncio.ensure_future(self._israelis_loop(self.token))
+        else:
+            self.task = asyncio.ensure_future(self._game_loop(self.token))
 
     @staticmethod
     def _choice(value, allowed, default):
@@ -470,6 +502,9 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         self.status, self.result, self.reason, self.message = status, result, reason, message
 
     async def _send_state(self, phase=None):
+        if self.game_type == GAME_ISRAELIS and self.isr is not None:
+            await self._send_israelis_state(phase)
+            return
         ongoing = self.status == "ongoing"
         running = self.clock_color if ongoing else None   # the one clock that is ticking right now
         await self._send_json({
@@ -502,3 +537,264 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
 
     async def _send_json(self, payload):
         await self.send(text_data=json.dumps(payload))
+
+    # ------------------------------------------------------------------- Israelis (human vs ShiRi)
+    def _isr_mover(self) -> int:
+        return WHITE if self.isr["turn"] == isr_engine.WHITE else BLACK
+
+    async def _israelis_loop(self, token):
+        try:
+            if self.isr_model:
+                await self._send_state(phase="preparing")   # no clock runs while the model is being loaded
+                await asyncio.get_running_loop().run_in_executor(_MODEL_EXECUTOR, _prewarm, self.ctx, self.game_type)
+                if token != self.token:
+                    return
+            await self._send_state()
+            while token == self.token and self.status == "ongoing":
+                if self.isr["phase"] == "selection":
+                    await self._israelis_draft(token)
+                elif self._isr_mover() == self.shiri_color:
+                    await self._israelis_shiri_turn(token)
+                elif self.isr_model:
+                    await self._israelis_model_turn(token)
+                else:
+                    await self._israelis_human_turn(token)
+                if token != self.token:
+                    return
+                if self.status == "ongoing" and self.isr["turns"] >= self.max_plies:
+                    self._settle()
+                    self._finish("finished", DRAW, "max_length",
+                                 f"Draw: the game reached the maximum length of {self.max_plies} turns.")
+                self._isr_start_next_clock()
+                await self._send_state()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("ShiRi Israelis game loop crashed")
+            if token == self.token:
+                self._settle()
+                self._finish("cancelled", None, "platform_problem",
+                             "Cancelled because of an unexpected platform problem. No result was recorded.")
+                await self._send_state()
+
+    def _isr_start_next_clock(self):
+        """After a turn ends, start the next mover's clock at once, so the very state message that
+        announces the turn change already carries a running clock (no clock runs during Selection)."""
+        if self.status == "ongoing" and self.clock_color is None and self.isr["phase"] == "play" \
+                and self.turn_ended is not None:
+            self._start_clock(self._isr_mover(), at=self.turn_ended)
+
+    async def _israelis_draft(self, token):
+        """Random tile draft for both sides; the page asks with ``draft_auto`` (or we go after 1.5 s)."""
+        self.isr_wake.clear()
+        if self.isr["phase"] == "selection" and not getattr(self, "_isr_draft_asked", False):
+            try:
+                await asyncio.wait_for(self.isr_wake.wait(), 1.5)
+            except asyncio.TimeoutError:
+                pass
+        self._isr_draft_asked = False
+        if token != self.token or self.status != "ongoing":
+            return
+        self.isr_events += isr_engine.draft_auto(self.isr)
+        self.turn_ended = time.monotonic()
+        self._start_clock(self._isr_mover(), at=self.turn_ended)
+
+    async def _israelis_human_turn(self, token):
+        color = 1 - self.shiri_color
+        if self.clock_color is None:
+            self._start_clock(color, at=self.turn_ended)
+        while token == self.token and self.status == "ongoing" and self.isr["phase"] == "play" \
+                and self._isr_mover() == color:
+            self.isr_wake.clear()
+            left = self.clocks[color] - self._spent()
+            try:
+                await asyncio.wait_for(self.isr_wake.wait(), max(0.0, left))
+            except asyncio.TimeoutError:
+                if token == self.token and self.status == "ongoing":
+                    self._flag(color)
+                return
+
+    async def _israelis_model_turn(self, token):
+        """The user's model plays one whole turn: one sandbox call per decision (tile, each
+        move); Done is pressed automatically. Same timeouts / forfeits as ``_model_turn``."""
+        ctx = self.ctx
+        color = 1 - self.shiri_color
+        site = _ISR_COLOR[color]
+        if self.clock_color is None:
+            self._start_clock(color, at=self.turn_ended)
+        sandbox_timeout = float(getattr(
+            settings, "SANDBOX_GUEST_MOVE_TIMEOUT" if ctx.guest else "SANDBOX_MOVE_TIMEOUT", 15 if ctx.guest else 30,
+        )) + self.model_grace
+        while isr_engine.decision(self.isr) in (isr_engine.DECISION_TILE, isr_engine.DECISION_MOVE):
+            fen = isr_engine.model_position(self.isr)
+            left = self.clocks[color] - self._spent()
+            clock_limited = left <= sandbox_timeout
+            fut = asyncio.get_running_loop().run_in_executor(
+                _MODEL_EXECUTOR, _call_model, ctx, GAME_ISRAELIS, fen, site)
+            try:
+                answer, check_failed = await asyncio.wait_for(fut, max(0.0, min(sandbox_timeout, left)))
+            except asyncio.TimeoutError:
+                if token == self.token:
+                    if clock_limited:
+                        self._flag(color)
+                    else:
+                        self._forfeit("forfeit_timeout", f"{ctx.name} forfeited: it did not answer in time.")
+                return
+            except _PLATFORM_ERRORS as exc:
+                if token == self.token:
+                    detail = _PLATFORM_DETAIL[type(exc)] if type(exc) in _PLATFORM_DETAIL else "a platform fault occurred"
+                    log.warning("ShiRi Israelis game cancelled by platform fault: %r", exc)
+                    self._settle()
+                    self._finish("cancelled", None, "platform_problem",
+                                 f"Cancelled because of a platform problem ({detail})." + _PLATFORM_TAIL)
+                return
+            if token != self.token:
+                return
+            if not answer:
+                if check_failed:
+                    self._forfeit("forfeit_model_failed", f"{ctx.name} forfeited: its model failed the contract check.")
+                else:
+                    self._forfeit("forfeit_no_move", (
+                        f"{ctx.name} forfeited: it returned no move (it may have timed out or crashed)."))
+                return
+            act = isr_engine.answer_to_action(self.isr, answer)
+            if act is None:
+                self._forfeit("forfeit_illegal_move", f"{ctx.name} forfeited: it played an illegal move ({str(answer)[:12]}).")
+                return
+            ok, err, events = isr_engine.perform(self.isr, site, act[0], act[1])
+            if not ok:
+                self._forfeit("forfeit_illegal_move", f"{ctx.name} forfeited: it played an illegal move ({answer}).")
+                return
+            self.isr_events += events
+            if self.isr["result"]:
+                self._settle()
+                self._finish_israelis(color)
+                return
+            await self._send_state()
+        # AI thinking time = target pace for the whole turn (as in Lobby games); then Done.
+        target = max(self.model_thinking * self.pace_scale, self.move_pause)
+        if not await self._hold_and_charge(color, token, target):
+            return
+        self.clocks[color] += self.increment
+        ok, err, events = isr_engine.perform(self.isr, site, "done")
+        if not ok:
+            raise RuntimeError(f"Israelis auto-Done failed for the model: {err}")
+        self.isr_events += events
+        self.turn_ended = time.monotonic()
+
+    async def _israelis_human_action(self, kind, data):
+        if self.game_type != GAME_ISRAELIS or self.status != "ongoing" or self.isr is None:
+            return
+        if self.isr_model and kind != "draft_auto":
+            await self._send_json({"type": "error", "message": "Your model plays this game."})
+            return
+        if kind == "draft_auto":
+            self._isr_draft_asked = True
+            self.isr_wake.set()
+            return
+        color = 1 - self.shiri_color
+        if self.isr["phase"] != "play" or self._isr_mover() != color:
+            await self._send_json({"type": "error", "message": "It is not your turn."})
+            return
+        if kind == "done" and self._spent() >= self.clocks[color]:
+            self._flag(color)
+            self.isr_wake.set()
+            return
+        ok, err, events = isr_engine.perform(self.isr, _ISR_COLOR[color], kind, data)
+        if not ok:
+            await self._send_json({"type": "error", "message": err})
+            await self._send_state()
+            return
+        self.isr_events += events
+        if self.isr["result"]:
+            self._settle()
+            self._finish_israelis(color)
+        elif kind == "done":
+            now = time.monotonic()
+            self.clocks[color] = max(0.0, self.clocks[color] - (now - self.turn_started)) + self.increment
+            self.clock_color = None
+            self.turn_ended = now   # ShiRi's clock starts at exactly this instant
+            self._isr_start_next_clock()
+        self.isr_wake.set()
+        await self._send_state()
+
+    async def _israelis_shiri_turn(self, token):
+        color = self.shiri_color
+        if self.clock_color is None:
+            self._start_clock(color, at=self.turn_ended)
+        budget = min(self.budget_override if self.budget_override is not None else self.thinking,
+                     max(0.2, self.clocks[color] / 2))
+        board = isr_engine.copy_state(self.isr)   # private copy for the worker thread
+        call = functools.partial(_search, self.bot, board, budget, self.isr["turns"])
+        uci = await asyncio.get_running_loop().run_in_executor(_SEARCH_EXECUTOR, call)
+        if token != self.token:
+            return
+        if not await self._hold_and_charge(color, token, self.move_pause):
+            return
+        self.clocks[color] += self.increment
+        # No clock runs while ShiRi's tile is shown step by step on the board.
+        site = _ISR_COLOR[color]
+        tile, _, steps = (uci or "").partition(":")
+        actions = [("play_tile", {"tile": tile})]
+        for part in filter(None, steps.split(",")):
+            frm, _, to = part.partition("/")
+            actions.append(("move", {"from": frm, "to": to}))
+        for kind, data in actions:
+            ok, err, events = isr_engine.perform(self.isr, site, kind, data)
+            if not ok:
+                raise RuntimeError(f"ShiRi returned an illegal Israelis turn {uci!r}: {err}")
+            self.isr_events += events
+            if self.isr["result"]:
+                self._finish_israelis(color)
+                return
+            await self._send_state()
+            await asyncio.sleep(self.move_pause)
+            if token != self.token:
+                return
+        ok, err, events = isr_engine.perform(self.isr, site, "done")
+        if not ok:
+            raise RuntimeError(f"ShiRi returned an incomplete Israelis turn {uci!r}: {err}")
+        self.isr_events += events
+        self.turn_ended = time.monotonic()
+
+    def _finish_israelis(self, mover):
+        res = self.isr["result"]
+        who = "ShiRi" if mover == self.shiri_color else self.ctx.name
+        message = _ISR_REASON_TEXT.get(res["reason"], "").format(who=who)
+        winner = res.get("winner")
+        outcome = DRAW if winner is None else (WHITE if winner == isr_engine.WHITE else BLACK)
+        self._finish("finished", outcome, res["reason"], message)
+
+    async def _send_israelis_state(self, phase=None):
+        ongoing = self.status == "ongoing"
+        running = self.clock_color if ongoing else None
+        human = 1 - self.shiri_color
+        await self._send_json({
+            "type": "game_state",
+            "game_type": GAME_ISRAELIS,
+            "israelis": isr_engine.client_view(self.isr),
+            "fen": isr_engine.dumps(self.isr),
+            "last_move": self.isr_events[-1] if self.isr_events else None,
+            "turn": _COLOR_NAME[self._isr_mover()],
+            "moves": self.isr_events,
+            "status": self.status,
+            "result": None if self.result is None else _RESULT_TEXT[self.result],
+            "reason": self.reason,
+            "message": self.message,
+            "model_name": self.ctx.name,
+            "model_color": _COLOR_NAME[human],
+            "human_color": _COLOR_NAME[human],
+            "shiri_color": _COLOR_NAME[self.shiri_color],
+            "thinking": self.thinking,
+            "model_thinking": self.model_thinking,
+            "base_minutes": self.base_minutes,
+            "increment": self.increment,
+            "white_time": round(self.clocks[WHITE], 3),
+            "black_time": round(self.clocks[BLACK], 3),
+            "clock_active": None if running is None else _COLOR_NAME[running],
+            "turn_elapsed": round(self._spent(), 3) if running is not None else 0,
+            "thinking_side": (None if running is None else (
+                "shiri" if running == self.shiri_color else ("model" if self.isr_model else "human"))),
+            "israelis_player": "model" if self.isr_model else "human",
+            "phase": phase if ongoing else None,
+        })

@@ -19,6 +19,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from apps.games.breakthrough_engine import STARTING_FEN as BT_STARTING_FEN
+from apps.games.israelis_engine import AI_STARTING_FEN as ISR_STARTING_FEN
 
 if TYPE_CHECKING:
     from apps.users.models import CustomUser
@@ -29,6 +30,15 @@ from .models import Match, Tournament, TournamentParticipant
 log = logging.getLogger(__name__)
 
 ARMAGEDDON_REDIRECT_DELAY_SECONDS = 5
+
+
+def _starting_fen(game_type: str) -> str:
+    """Start position for a tournament game (Israelis tournament games are AI games)."""
+    if game_type == "breakthrough":
+        return BT_STARTING_FEN
+    if game_type == "israelis":
+        return ISR_STARTING_FEN
+    return chess.STARTING_FEN
 
 
 def _start_bot_game_thread(game_id: int, start_delay: float = 0) -> None:
@@ -185,7 +195,7 @@ def generate_pairings(tournament: Tournament, round_num: int) -> list[Match]:
 
         # Create the linked Game with full board state
         gt = tournament.game_type
-        starting_fen = BT_STARTING_FEN if gt == "breakthrough" else chess.STARTING_FEN
+        starting_fen = _starting_fen(gt)
         white_participant = TournamentParticipant.objects.filter(tournament=tournament, user=white).first()
         black_participant = TournamentParticipant.objects.filter(tournament=tournament, user=black).first()
         white_thinking = white_participant.ai_thinking_seconds if white_participant else 1.0
@@ -299,8 +309,8 @@ def _build_replacement_game(cancelled: Game) -> Game:
         from apps.games.chess_engine import create_armageddon
         replacement = create_armageddon(parent)
         replacement.game_type = parent.game_type
-        if parent.game_type == "breakthrough":
-            replacement.current_fen = BT_STARTING_FEN
+        if parent.game_type != "chess":
+            replacement.current_fen = _starting_fen(parent.game_type)
         replacement.save()
         return replacement
 
@@ -319,7 +329,7 @@ def _build_replacement_game(cancelled: Game) -> Game:
         is_tournament_game=True,
         tournament_match=cancelled.tournament_match,
         game_type=cancelled.game_type,
-        current_fen=BT_STARTING_FEN if cancelled.game_type == "breakthrough" else chess.STARTING_FEN,
+        current_fen=_starting_fen(cancelled.game_type),
         white_thinking_seconds=cancelled.white_thinking_seconds,
         black_thinking_seconds=cancelled.black_thinking_seconds,
     )
@@ -509,8 +519,8 @@ def handle_game_result(game: Game) -> None:
         arm = create_armageddon(game)
         # Propagate game_type and correct starting FEN
         arm.game_type = game.game_type
-        if game.game_type == "breakthrough":
-            arm.current_fen = BT_STARTING_FEN
+        if game.game_type != "chess":
+            arm.current_fen = _starting_fen(game.game_type)
         arm.save()
 
         # Create a corresponding Armageddon Match record

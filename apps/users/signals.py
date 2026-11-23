@@ -30,6 +30,7 @@ from django.utils import timezone
 from apps.games.chess_engine import compute_elo_deltas
 from apps.games.models import Game
 from apps.users.models import CustomUser, UserGameModel
+from apps.games.israelis_engine import uses_models
 
 log = logging.getLogger(__name__)
 
@@ -155,18 +156,20 @@ def update_stats_after_game(sender, instance, **kwargs):
     _update_player_stats(black, b_won, is_draw)
 
     # Apply per-game ELO deltas; set_elo_for_game also keeps the legacy
-    # user.elo as max(elo_chess, elo_breakthrough) for backward compat.
+    # user.elo as the max of all per-game ratings for backward compat.
     white.set_elo_for_game(game_type, white_game_elo + delta_w)
     black.set_elo_for_game(game_type, black_game_elo + delta_b)
 
-    white.save(update_fields=[
-        "elo", "elo_chess", "elo_breakthrough",
-        "wins", "losses", "draws", "total_games", "current_streak",
-    ])
-    black.save(update_fields=[
-        "elo", "elo_chess", "elo_breakthrough",
-        "wins", "losses", "draws", "total_games", "current_streak",
-    ])
+    elo_fields = ["elo", *CustomUser.ELO_FIELDS.values()]
+    stat_fields = ["wins", "losses", "draws", "total_games", "current_streak"]
+    white.save(update_fields=elo_fields + stat_fields)
+    black.save(update_fields=elo_fields + stat_fields)
+
+    # Israelis human tables (Human vs Human) have no AI models: they never touch the
+    # UserGameModel rows, the legacy chess counters or the model-lock counter.
+    if not uses_models(instance):
+        _broadcast_leaderboard_refresh(white, black)
+        return
 
     # ── Rated-game tracking & model locking ───────
     # Tournament games DO NOT count toward the 30-game qualification
@@ -324,6 +327,8 @@ def auto_pin_sha_after_first_game(sender, instance, **kwargs):
     if instance.white is None or instance.black is None:
         return
     game_type = getattr(instance, "game_type", "chess") or "chess"
+    if not uses_models(instance):
+        return  # Israelis human table: no AI model / SHA to pin
     for player in (instance.white, instance.black):
         try:
             _auto_pin_legacy_sha(player, game_type)

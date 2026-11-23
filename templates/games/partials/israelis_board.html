@@ -1,0 +1,335 @@
+{# Israelis board + tiles UI, shared by the game page, the spectate page and the ShiRi page. #}
+{# Usage: var ui = IsraelisUI.create(rootEl, {myColor: 'w'|'b'|null, send: fn(msg)|null, names: {w, b}}); ui.render(view); #}
+<script>
+(function () {
+  if (window.IsraelisUI) return;
+  var W = 'w', B = 'b';
+  var PIPS = {0: [], 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8]};
+  var GROUP_NAMES = {A: 'A · doubles', B: 'B · zero tiles', C: 'C · other tiles'};
+  var GROUPS = {A: [], B: [], C: []};
+  for (var x = 0; x <= 6; x++) for (var y = x; y <= 6; y++) GROUPS[tileGroup('' + x + y)].push('' + x + y);
+  var DRAFT_STEP_MS = 170;
+
+  function tileGroup(t) { return t[0] === t[1] ? 'A' : (t[0] === '0' ? 'B' : 'C'); }
+  function tileLabel(t) { return '(' + t[0] + ',' + t[1] + ')'; }
+  function other(c) { return c === W ? B : W; }
+  function esc(s) { var d = document.createElement('span'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function half(n) {
+    var h = '<span class="isr-half">';
+    for (var i = 0; i < 9; i++) h += PIPS[n].indexOf(i) >= 0 ? '<i class="isr-pip"></i>' : '<i></i>';
+    return h + '</span>';
+  }
+  function tileHtml(tile, cls, owner) {
+    return '<span class="isr-tile ' + (cls || '') + (owner ? ' owner-' + owner : '') + '" data-tile="' + tile +
+      '" title="' + tileLabel(tile) + '">' + half(+tile[0]) + '<span class="isr-divider"></span>' + half(+tile[1]) + '</span>';
+  }
+  function chip(c) { return '<span class="isr-chip isr-chip-' + c + '">' + (c === W ? 'W' : 'B') + '</span>'; }
+
+  /* Move-list lines from the event log ("d:w:35" draft, "p:w:35" tile, "m:w:13:10" move, "x:w" done). */
+  function formatEvents(events, names) {
+    names = names || {w: 'White', b: 'Black'};
+    var lines = [], cur = null, drafted = 0;
+    (events || []).forEach(function (ev) {
+      var p = String(ev).split(':');
+      if (p[0] === 'd') {
+        if (++drafted === 28) { lines.push({sys: true, text: 'Tiles dealt — 14 each'}); drafted = 0; }
+      } else if (p[0] === 'p') {
+        cur = {c: p[1], text: names[p[1]] + ' ' + tileLabel(p[2]) + ':' + (p[2] === '00' ? ' pass' : '')};
+        lines.push(cur);
+      } else if (p[0] === 'm' && cur) {
+        cur.text += ' ' + p[2] + '/' + p[3];
+      } else if (p[0] === 'x') {
+        cur = null;
+      }
+    });
+    return lines;
+  }
+
+  function reasonText(reason) {
+    return {bear_off: 'bore off all 15 checkers', no_legal_move: 'draw — no legal move with the tile played',
+            timeout: 'time out', resignation: 'resignation', max_length: 'maximum game length'}[reason] ||
+           (reason ? String(reason).replace(/_/g, ' ') : '');
+  }
+
+  function create(root, opts) {
+    opts = opts || {};
+    var myColor = opts.myColor || null;
+    var send = opts.send || null;
+    var orient = opts.orientation || myColor || W;
+    var names = opts.names || {w: 'White', b: 'Black'};
+    var readOnly = !!opts.readOnly;
+    var view = null, queued = null, selectedFrom = null, localSel = null;
+    var lastRound = null, animating = false, animTimer = null, draftAsked = null, showDraft = false;
+
+    root.innerHTML =
+      '<div class="isr-wrap">' +
+        '<div class="isr-panel isr-draft hidden" data-ref="draft">' +
+          '<div class="isr-panel-title">Tile selection <span class="isr-muted" data-ref="draftInfo"></span></div>' +
+          '<div class="isr-groups">' +
+            ['A', 'B', 'C'].map(function (g) {
+              return '<div class="isr-group"><div class="isr-group-label">' + GROUP_NAMES[g] + '</div>' +
+                     '<div class="isr-tiles isr-tiles-sm" data-ref="g' + g + '"></div></div>';
+            }).join('') +
+          '</div>' +
+          '<div class="isr-draft-hands">' +
+            [W, B].map(function (c) {
+              return '<div class="isr-draft-hand">' + chip(c) + ' <span class="isr-name" data-ref="dn' + c + '"></span>' +
+                     '<div class="isr-tiles isr-tiles-sm" data-ref="dh' + c + '"></div></div>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
+        '<div class="isr-hand" data-ref="handTop"></div>' +
+        '<div class="isr-board" data-ref="board"></div>' +
+        '<div class="isr-hand" data-ref="handBottom"></div>' +
+        '<div class="isr-controls">' +
+          '<div class="isr-status" data-ref="status"></div>' +
+          '<div class="isr-buttons" data-ref="buttons">' +
+            '<button type="button" class="btn-brand isr-btn" data-ref="playBtn" disabled>Play</button>' +
+            '<button type="button" class="btn-outline isr-btn" data-ref="doneBtn" disabled>Done</button>' +
+          '</div>' +
+          '<button type="button" class="isr-link" data-ref="draftToggle">Show tile selection</button>' +
+        '</div>' +
+        '<div class="isr-panel isr-played-panel">' +
+          '<div class="isr-panel-title">Played <span class="isr-muted" data-ref="playedCount"></span></div>' +
+          '<div class="isr-tiles isr-tiles-sm" data-ref="played"></div>' +
+        '</div>' +
+      '</div>';
+    var ref = {};
+    root.querySelectorAll('[data-ref]').forEach(function (el) { ref[el.dataset.ref] = el; });
+    if (!myColor || readOnly) ref.buttons.classList.add('hidden');
+
+    function myTurn() {
+      return !readOnly && !!send && !!myColor && !!view && !animating && !view.result &&
+             view.phase === 'play' && view.turn === myColor;
+    }
+    function canMove() { return myTurn() && !!view.pending && view.pending.dice.length > 0; }
+    function canChoose() { return myTurn() && !view.pending; }
+    function steps() { return canMove() ? (view.legal_steps || []) : []; }
+
+    /* ── board ─────────────────────────────── */
+    // Viewer's home is bottom-right: row 0 shows 13..24, row 1 shows 12..1 (mirrored for Black).
+    function pointAt(row, col) {
+      var p = row === 0 ? 13 + col : 12 - col;
+      return orient === W ? p : 25 - p;
+    }
+    function checkers(color, n, max) {
+      var h = '', shown = Math.min(n, max);
+      for (var i = 0; i < shown; i++) {
+        var label = (i === shown - 1 && n > max) ? '<span class="isr-n">' + n + '</span>' : '';
+        h += '<span class="isr-checker isr-checker-' + color + '">' + label + '</span>';
+      }
+      return h;
+    }
+    function renderBoard(v) {
+      var st = steps();
+      var sources = {}, targets = {};
+      st.forEach(function (s) { sources[s.from] = true; });
+      var srcKeys = Object.keys(sources);
+      if (selectedFrom !== null && !sources[selectedFrom]) selectedFrom = null;
+      if (selectedFrom === null && srcKeys.length === 1) selectedFrom = srcKeys[0] === 'bar' ? 'bar' : +srcKeys[0];
+      st.forEach(function (s) { if (String(s.from) === String(selectedFrom)) targets[s.to] = true; });
+      var moved = {};
+      ((v.pending && v.pending.steps) || []).forEach(function (s) { moved[s.to] = true; });
+      var top = other(orient), bottom = orient;
+      var h = '';
+      for (var row = 0; row < 2; row++) {
+        var pos = row === 0 ? 'top' : 'bottom';
+        var side = row === 0 ? top : bottom;
+        for (var col = 0; col < 14; col++) {
+          if (col === 6) {
+            var mineBar = myColor === side;
+            h += '<div class="isr-bar ' + pos + (mineBar && sources.bar ? ' isr-src' : '') +
+                 (mineBar && selectedFrom === 'bar' ? ' isr-sel' : '') + '" data-p="' + (mineBar ? 'bar' : '') + '">' +
+                 checkers(side, v.bar[side], 4) + '</div>';
+            continue;
+          }
+          if (col === 13) {
+            var mineOff = myColor === side;
+            h += '<div class="isr-off ' + pos + (mineOff && targets.off ? ' isr-dst' : '') + '" data-p="' +
+                 (mineOff ? 'off' : '') + '">' + chip(side) + '<span class="isr-off-count">' + v.off[side] +
+                 '</span><span class="isr-off-label">off</span></div>';
+            continue;
+          }
+          var c = col > 6 ? col - 1 : col;
+          var p = pointAt(row, c);
+          var val = v.points[p];
+          var cls = 'isr-point ' + pos + ((c % 2 === 0) === (row === 0) ? ' dark' : ' light') +
+                    (sources[p] ? ' isr-src' : '') + (String(selectedFrom) === String(p) ? ' isr-sel' : '') +
+                    (targets[p] ? ' isr-dst' : '') + (moved[p] ? ' isr-moved' : '');
+          h += '<div class="' + cls + '" data-p="' + p + '"><span class="isr-num">' + p + '</span>' +
+               (val ? checkers(val > 0 ? W : B, Math.abs(val), 5) : '') + '</div>';
+        }
+      }
+      ref.board.innerHTML = h;
+    }
+
+    ref.board.addEventListener('click', function (e) {
+      var cell = e.target.closest('[data-p]');
+      if (!cell || !cell.dataset.p || !canMove()) return;
+      var key = cell.dataset.p;
+      var val = key === 'bar' || key === 'off' ? key : +key;
+      var st = steps();
+      if (selectedFrom !== null) {
+        var ok = st.some(function (s) { return String(s.from) === String(selectedFrom) && String(s.to) === String(val); });
+        if (ok) {
+          send({type: 'move', from: selectedFrom, to: val});
+          selectedFrom = null;
+          return;
+        }
+      }
+      var isSource = st.some(function (s) { return String(s.from) === String(val); });
+      selectedFrom = isSource && String(selectedFrom) !== String(val) ? val : null;
+      renderBoard(view);
+    });
+
+    /* ── hands / played / draft panel ───────── */
+    function renderHand(el, c, v) {
+      var mine = c === myColor;
+      var sel = mine ? (localSel || v.selected) : (v.turn === c ? v.selected : null);
+      var clickable = mine && canChoose();
+      var active = !v.result && v.phase === 'play' && v.turn === c;
+      var tiles = (v.hands[c] || []).slice().sort();
+      el.className = 'isr-hand' + (active ? ' isr-hand-active' : '');
+      el.innerHTML =
+        '<div class="isr-hand-head">' + chip(c) + ' <span class="isr-name">' + esc(names[c]) + '</span>' +
+        '<span class="isr-muted">' + tiles.length + ' tile' + (tiles.length === 1 ? '' : 's') +
+        ' · pips ' + ((v.pips && v.pips[c]) || 0) + '</span>' + (active ? '<span class="isr-turn-dot"></span>' : '') + '</div>' +
+        '<div class="isr-tiles">' + (tiles.length ? tiles.map(function (t) {
+          return tileHtml(t, (clickable ? 'clickable' : '') + (t === sel ? ' selected' : ''));
+        }).join('') : '<span class="isr-muted">—</span>') + '</div>';
+    }
+    root.addEventListener('click', function (e) {
+      var t = e.target.closest('.isr-hand .isr-tile.clickable');
+      if (!t || !canChoose()) return;
+      localSel = t.dataset.tile === (localSel || view.selected) ? null : t.dataset.tile;
+      send({type: 'select_tile', tile: localSel});
+      render(view);
+    });
+    ref.playBtn.addEventListener('click', function () {
+      var tile = localSel || (view && view.selected);
+      if (!tile || !canChoose()) return;
+      ref.playBtn.disabled = true;
+      send({type: 'play_tile', tile: tile});
+      localSel = null;
+    });
+    ref.doneBtn.addEventListener('click', function () {
+      if (!myTurn() || !view.can_done) return;
+      ref.doneBtn.disabled = true;
+      send({type: 'done'});
+    });
+    ref.draftToggle.addEventListener('click', function () {
+      showDraft = !showDraft;
+      if (view) render(view);
+    });
+
+    function renderDraftStatic(v) {
+      var owner = {};
+      (v.draft_log || []).forEach(function (pick) { owner[pick.tile] = pick.player; });
+      ['A', 'B', 'C'].forEach(function (g) {
+        ref['g' + g].innerHTML = GROUPS[g].map(function (t) {
+          return tileHtml(t, owner[t] ? 'taken' : '', owner[t]);
+        }).join('');
+      });
+      [W, B].forEach(function (c) {
+        ref['dn' + c].textContent = names[c];
+        ref['dh' + c].innerHTML = (v.draft_log || []).filter(function (p) { return p.player === c; })
+          .map(function (p) { return tileHtml(p.tile, '', c); }).join('');
+      });
+      ref.draftInfo.textContent = v.phase === 'selection' ? '— dealing tiles at random…' :
+        '— round ' + v.draft_round + ' · taking from A or B locks that group until the opponent takes from it';
+    }
+
+    function animateDraft(v) {
+      animating = true;
+      ref.draft.classList.remove('hidden');
+      var picks = v.draft_log || [], i = 0;
+      renderDraftStatic({draft_log: [], phase: 'selection', draft_round: v.draft_round});
+      ref.status.textContent = 'Dealing tiles…';
+      function step() {
+        if (i >= picks.length) {
+          animTimer = setTimeout(function () {
+            animating = false;
+            animTimer = null;
+            var next = queued || v;
+            queued = null;
+            render(next);
+          }, 900);
+          return;
+        }
+        var pick = picks[i++];
+        var src = ref['g' + pick.group] && ref['g' + pick.group].querySelector('[data-tile="' + pick.tile + '"]');
+        if (src) src.classList.add('taken', 'owner-' + pick.player);
+        ref['dh' + pick.player].insertAdjacentHTML('beforeend', tileHtml(pick.tile, 'just', pick.player));
+        ref.draftInfo.textContent = '— ' + names[pick.player] + ' takes ' + tileLabel(pick.tile) + ' from group ' +
+                                    pick.group + ' (' + i + '/' + picks.length + ')';
+        animTimer = setTimeout(step, DRAFT_STEP_MS);
+      }
+      step();
+    }
+
+    function statusText(v) {
+      if (v.result) return '';
+      if (v.phase === 'selection') return 'Dealing tiles…';
+      var mover = names[v.turn], mine = !!myColor && v.turn === myColor && !readOnly;
+      if (!v.pending) return mine ? 'Your turn — click a tile in your hand, then press Play.' : mover + ' is choosing a tile…';
+      var label = tileLabel(v.pending.tile);
+      if (!v.pending.dice.length) {
+        return label + (v.pending.tile === '00' ? ' — pass. ' : ' — all moves used. ') +
+               (mine ? 'Press Done to end your turn.' : 'Waiting for ' + mover + ' to press Done…');
+      }
+      return 'Playing ' + label + ' — moves left: ' + v.pending.dice.join(' · ') +
+             (mine ? ' — click a checker, then its target.' : '');
+    }
+
+    function render(v) {
+      if (!v) return;
+      if (animating) { queued = v; return; }
+      if (lastRound === null) {
+        lastRound = v.draft_round;
+      } else if (v.draft_round > lastRound) {
+        lastRound = v.draft_round;
+        view = v;
+        animateDraft(v);
+        return;
+      }
+      view = v;
+      if (v.turn !== myColor || v.pending || v.phase !== 'play' || (localSel && v.hands[myColor].indexOf(localSel) < 0)) {
+        localSel = null;
+      }
+      if (v.phase === 'selection' && !v.result && send && myColor && !readOnly && draftAsked !== v.draft_round) {
+        draftAsked = v.draft_round;
+        setTimeout(function () { send({type: 'draft_auto'}); }, 700);
+      }
+      var draftVisible = v.phase === 'selection' || showDraft;
+      ref.draft.classList.toggle('hidden', !draftVisible);
+      if (draftVisible) renderDraftStatic(v);
+      ref.draftToggle.textContent = showDraft ? 'Hide tile selection' : 'Show tile selection';
+      ref.draftToggle.classList.toggle('hidden', v.phase === 'selection' || !(v.draft_log && v.draft_log.length));
+      renderHand(ref.handTop, other(orient), v);
+      renderHand(ref.handBottom, orient, v);
+      renderBoard(v);
+      ref.played.innerHTML = (v.played || []).map(function (p) { return tileHtml(p.tile, '', p.player); }).join('') ||
+                             '<span class="isr-muted">No tiles played yet.</span>';
+      ref.playedCount.textContent = (v.played || []).length + ' / 28';
+      ref.status.textContent = statusText(v);
+      ref.playBtn.disabled = !(canChoose() && (localSel || v.selected));
+      ref.doneBtn.disabled = !(myTurn() && v.can_done);
+      ref.doneBtn.classList.toggle('isr-btn-ready', !ref.doneBtn.disabled);
+    }
+
+    return {
+      render: render,
+      setNames: function (n) { names = n; if (view && !animating) render(view); },
+      setMyColor: function (c) {
+        myColor = c;
+        orient = opts.orientation || c || W;
+        ref.buttons.classList.toggle('hidden', !c || readOnly);
+        if (view && !animating) render(view);
+      },
+      destroy: function () { if (animTimer) clearTimeout(animTimer); root.innerHTML = ''; },
+    };
+  }
+
+  window.IsraelisUI = {create: create, formatEvents: formatEvents, reasonText: reasonText, tileLabel: tileLabel};
+})();
+</script>

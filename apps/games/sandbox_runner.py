@@ -71,6 +71,7 @@ from pathlib import Path
 
 from django.conf import settings
 
+from apps.games import israelis_engine as _israelis_engine
 from apps.games.exceptions import SandboxUnavailableError
 
 log = logging.getLogger(__name__)
@@ -423,15 +424,34 @@ def _breakthrough_is_legal(fen, uci):
     return isinstance(uci, str) and len(uci) == 4 and uci in _breakthrough_legal_moves(fen)
 
 
+def _israelis_sample_positions():
+    # Injected by the host (apps.games.israelis_engine.sample_model_positions): one position
+    # per decision type — "tile", "move" and "done".
+    return list(_ISRAELIS_SAMPLES)
+
+
+def _israelis_is_legal(fen, answer):
+    # The position string carries its own legal answers: "israelis <w|b> <json>".
+    try:
+        data = json.loads(fen.split(" ", 2)[2])
+    except Exception:
+        return False
+    return isinstance(answer, str) and answer.strip() in data.get("legal", [])
+
+
 def _sample_positions(game_type):
     if game_type == "breakthrough":
         return _breakthrough_sample_positions()
+    if game_type == "israelis":
+        return _israelis_sample_positions()
     return _chess_sample_positions()
 
 
 def _is_legal(game_type, fen, uci):
     if game_type == "breakthrough":
         return _breakthrough_is_legal(fen, uci)
+    if game_type == "israelis":
+        return _israelis_is_legal(fen, uci)
     return _chess_is_legal(fen, uci)
 
 
@@ -512,7 +532,11 @@ if __name__ == "__main__":
     main()
 '''
 
-_CHECK_RUNNER_SCRIPT = _COMMON_PRELUDE + _CHECK_MAIN
+_CHECK_RUNNER_SCRIPT = (
+    _COMMON_PRELUDE
+    + "\n_ISRAELIS_SAMPLES = " + repr(_israelis_engine.sample_model_positions()) + "\n"
+    + _CHECK_MAIN
+)
 
 
 def _docker_client():

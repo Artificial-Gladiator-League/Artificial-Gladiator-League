@@ -466,6 +466,12 @@ def live_match(request, pk, match_id):
     final_white_time = round(final_game.white_time, 1) if final_game else base_sec
     final_black_time = round(final_game.black_time, 1) if final_game else base_sec
 
+    israelis_view = None
+    if tournament.game_type == Tournament.GameType.ISRAELIS:
+        from apps.games import israelis_engine as isr
+        state = isr.load(final_game) if final_game else isr.new_state(ai=True)
+        israelis_view = isr.client_view(state)
+
     return render(
         request,
         "tournaments/game_view.html",
@@ -480,6 +486,8 @@ def live_match(request, pk, match_id):
             "game_type": tournament.game_type,
             "final_white_time": final_white_time,
             "final_black_time": final_black_time,
+            "israelis_view": israelis_view,
+            "final_game": final_game,
         },
     )
 

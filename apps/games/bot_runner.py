@@ -8,8 +8,10 @@
 #
 #   Chess AI logic        → predict_chess.py
 #   Breakthrough AI logic → predict_breakthrough.py
+#   Israelis AI logic     → predict_israelis.py
 #   Chess game rules      → chess_engine.py
 #   Breakthrough rules    → breakthrough_engine.py
+#   Israelis rules        → israelis_engine.py
 #
 # Models are never loaded in the Django process.
 # Each move is executed in an isolated Docker
@@ -66,10 +68,17 @@ def _get_bot_move(
 ) -> tuple[str | None, float]:
     """Ask the appropriate predict module for a move.
 
-    *game_type* — ``'chess'`` or ``'breakthrough'``
+    *game_type* — ``'chess'``, ``'breakthrough'`` or ``'israelis'`` (one decision per call)
     Returns ``(uci_string, elapsed_seconds)``, or ``(None, 0.0)`` on failure.
     """
     try:
+        if game_type == "israelis":
+            from apps.games.predict_israelis import get_move as isr_get_move
+            log.info("[bot] Requesting %s move - repo='%s'", game_type, hf_repo_id)
+            move, elapsed = isr_get_move(fen, player, hf_repo_id)
+            log.info("[bot] Move received: %s (%.2fs) game_type=%s repo='%s'",
+                     move, elapsed, game_type, hf_repo_id)
+            return move, elapsed
         if game_type == "breakthrough":
             from apps.games.predict_breakthrough import get_move as bt_get_move
             log.info("[bot] Requesting %s move - repo='%s' fen=%.60s",
@@ -127,7 +136,7 @@ class _BotHandle:
         self.game_type = game_type
 
     def get_move(self, fen: str, *, time_left=None, opponent_time=None) -> tuple[str | None, float]:
-        if self.game_type == "breakthrough":
+        if self.game_type in ("breakthrough", "israelis"):
             parts = fen.strip().split()
             player = parts[1] if len(parts) >= 2 else "w"
         else:
@@ -259,6 +268,7 @@ def run_bot_game(game_id: int) -> None:
     Detects the game type and delegates to the correct runner:
       - Chess        → _run_chess_game()      (rules in chess_engine.py)
       - Breakthrough → _run_breakthrough_game() (rules in breakthrough_engine.py)
+      - Israelis     → _run_israelis_game()   (rules in israelis_engine.py)
 
     Designed to be called from a background thread so it doesn't block
     the request cycle.  Broadcasts state via the channel layer after
@@ -277,6 +287,8 @@ def run_bot_game(game_id: int) -> None:
 
     if game.game_type == Game.GameType.BREAKTHROUGH:
         _run_breakthrough_game(game)
+    elif game.game_type == Game.GameType.ISRAELIS:
+        _run_israelis_game(game)
     else:
         _run_chess_game(game)
 
@@ -551,6 +563,145 @@ def _run_breakthrough_game(game) -> None:
              game.pk, game.result, getattr(game, 'result_reason', ''))
 
 
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Israelis game loop
+#  Israelis rules    are in israelis_engine.py
+#  Israelis AI logic is in predict_israelis.py
+#
+#  One step = the server's random tile draft, or one whole
+#  model turn (tile, each checker move, then Done — pressed
+#  automatically by the platform). Shared by the tournament
+#  runner below and the lobby loop in consumers.GameConsumer.
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+def israelis_bot_step(game_pk: int, sha_failed=None) -> dict:
+    """Play one step of an Israelis AI game (blocking). Raises SandboxUnavailableError.
+
+    *sha_failed(user, game)* → True forfeits the mover (anti-cheat), checked after inference.
+    Returns ``{"already_finished": True}``, ``{"forfeit_color": "white"|"black"}`` or
+    ``{"game": game, "frames": [(current_fen, move_list), ...], "repo": repo, "color": "w"|"b"}``
+    where *frames* are the positions after each action (for step-by-step broadcasts).
+    """
+    from django.db import transaction
+    from django.utils import timezone
+    from apps.games.models import Game
+    from apps.games import israelis_engine as isr
+    from apps.games.predict_israelis import play_turn
+
+    game = Game.objects.select_related("white", "black").get(pk=game_pk)
+    if game.is_finished:
+        return {"already_finished": True}
+    state = isr.load(game)
+
+    if state["phase"] == "selection":
+        with transaction.atomic():
+            game = Game.objects.select_related("white", "black").select_for_update().get(pk=game_pk)
+            if game.is_finished:
+                return {"already_finished": True}
+            isr.make_action(game, isr.WHITE, "draft_auto")
+            game.last_move_at = timezone.now()  # the first mover's clock starts after the deal
+            game.status = Game.Status.ONGOING
+            game.save()
+        return {"game": game, "frames": [(game.current_fen, list(game.move_list))], "repo": None,
+                "color": isr.load(game)["turn"]}
+
+    color = state["turn"]
+    forfeit_color = "white" if color == isr.WHITE else "black"
+    user = game.white if color == isr.WHITE else game.black
+    repo = _get_repo_for_user(user, "israelis")
+    if not repo:
+        log.error("[FAIL] Israelis game %s: no repo for %s", game_pk, forfeit_color)
+        return {"forfeit_color": forfeit_color}
+
+    actions, _ = play_turn(state, repo)
+    if sha_failed is not None and user is not None and sha_failed(user, game):
+        log.warning("[game %s] Anti-cheat: %s (%s) repo changed mid-game - forfeiting Israelis.",
+                    game_pk, user.username, forfeit_color)
+        return {"forfeit_color": forfeit_color}
+    if actions is None:
+        log.warning("[FAIL] Bot (%s) failed to produce a turn in Israelis game %s", forfeit_color, game_pk)
+        return {"forfeit_color": forfeit_color}
+
+    end = timezone.now()
+    with transaction.atomic():
+        game = Game.objects.select_related("white", "black").select_for_update().get(pk=game_pk)
+        if game.is_finished:
+            return {"already_finished": True}
+        if game.last_move_at:
+            isr.apply_time_spent(game, color, (end - game.last_move_at).total_seconds())
+            if game.is_finished:
+                game.save()
+                return {"game": game, "frames": [], "repo": repo, "color": color}
+        frames = []
+        for action, data in actions:
+            ok, err = isr.make_action(game, color, action, data)
+            if not ok:
+                log.warning("[FAIL] Bot (%s) illegal Israelis action %s %s in game %s: %s",
+                            forfeit_color, action, data, game_pk, err)
+                return {"forfeit_color": forfeit_color}
+            frames.append((game.current_fen, list(game.move_list)))
+            if game.is_finished:
+                break
+        if not game.is_finished:
+            isr.apply_increment(game, color)
+            game.status = Game.Status.ONGOING
+        game.last_move_at = end
+        game.save()
+    return {"game": game, "frames": frames, "repo": repo, "color": color}
+
+
+def _run_israelis_game(game) -> None:
+    import copy
+    from apps.games import israelis_engine as isr
+
+    group_name = f"game_{game.pk}"
+    log.info("[game %s] ===== ISRAELIS GAME START =====", game.pk)
+
+    sha_futs: dict = {}
+
+    def sha_failed(user, g):
+        key = "white" if user.pk == g.white_id else "black"
+        fut = sha_futs.pop(key, None) or _start_sha_check(g, user)
+        other = g.black if key == "white" else g.white
+        okey = "black" if key == "white" else "white"
+        if okey not in sha_futs and other is not None:
+            f = _start_sha_check(g, other)
+            if f is not None:
+                sha_futs[okey] = f
+        return _sha_failed(fut)
+
+    while True:
+        turn_started = time.monotonic()
+        try:
+            result = israelis_bot_step(game.pk, sha_failed=sha_failed)
+        except SandboxUnavailableError:
+            _cancel_for_sandbox_fault(game)
+            return
+        if result.get("already_finished"):
+            break
+        if result.get("forfeit_color"):
+            game.refresh_from_db()
+            _forfeit_game(game, result["forfeit_color"])
+            _broadcast_game_over(group_name, game)
+            break
+        game = result["game"]
+        frames = result["frames"]
+        for fen, moves in frames[:-1]:  # show the tile and every checker move, one by one
+            frame = copy.copy(game)
+            frame.current_fen, frame.move_list = fen, moves
+            _broadcast_state(group_name, frame)
+            time.sleep(MOVE_DELAY * 2)
+        _broadcast_state(group_name, game)
+        if game.is_finished:
+            _broadcast_game_over(group_name, game)
+            break
+        if result["repo"]:
+            target = game.white_thinking_seconds if result["color"] == isr.WHITE else game.black_thinking_seconds
+            enforce_thinking_time(time.monotonic() - turn_started, max(target, MOVE_DELAY), repo=result["repo"])
+
+    log.info("[game %s] ===== ISRAELIS GAME END - result=%s reason=%s =====",
+             game.pk, game.result, getattr(game, 'result_reason', ''))
+
+
 def _cancel_for_sandbox_fault(game) -> None:
     """Cancel *game* because the sandbox is unavailable (no result, no rating change) and tell its viewers."""
     from apps.games.platform_fault import broadcast_game_aborted, handle_sandbox_unavailable
@@ -575,6 +726,12 @@ def _forfeit_game(game, forfeit_color: str) -> None:
         game.result_reason = "bot_error"
         game.winner = game.white
     game.save()
+
+
+def _israelis_payload(game) -> dict:
+    """Israelis board view + clock fields (same as GameConsumer's game_state); {} otherwise."""
+    from apps.games.consumers import GameConsumer
+    return GameConsumer._israelis_payload(game)
 
 
 def _broadcast_state(group_name: str, game) -> None:
@@ -619,13 +776,21 @@ def _broadcast_state(group_name: str, game) -> None:
                 "result": game.result,
                 "time_control": game.time_control,
                 "is_armageddon": game.armageddon_of_id is not None,
+                "game_type": game.game_type,
+                **_israelis_payload(game),
             },
         }
         async_to_sync(channel_layer.group_send)(group_name, payload)
 
         # Also broadcast to the tournament match group so spectators
         # watching via LiveMatchConsumer receive live updates.
-        if game.is_tournament_game and game.tournament_match_id:
+        if game.is_tournament_game and game.tournament_match_id and game.game_type == "israelis":
+            # Israelis: one turn is several actions (tile, moves, Done) — send the board view.
+            async_to_sync(channel_layer.group_send)(f"match_{game.tournament_match_id}", {
+                "type": "match_move",
+                "data": {"type": "israelis_state", **payload["data"]},
+            })
+        elif game.is_tournament_game and game.tournament_match_id:
             match_group = f"match_{game.tournament_match_id}"
             is_chess = game.game_type == "chess"
             if last_move and len(last_move) >= 4:
