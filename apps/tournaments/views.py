@@ -467,10 +467,12 @@ def live_match(request, pk, match_id):
     final_black_time = round(final_game.black_time, 1) if final_game else base_sec
 
     israelis_view = None
-    if tournament.game_type == Tournament.GameType.ISRAELIS:
-        from apps.games import israelis_engine as isr
-        state = isr.load(final_game) if final_game else isr.new_state(ai=True)
-        israelis_view = isr.client_view(state)
+    if tournament.game_type in (Tournament.GameType.ISRAELIS, Tournament.GameType.ISRAELIS_HOLDEM):
+        from apps.games import israelis_family as fam
+        engine = fam.engine(tournament.game_type)
+        state = engine.load(final_game) if final_game else engine.new_state(ai=True)
+        # Tournament games are played by models: nobody (not even a match participant) gets a hand.
+        israelis_view = fam.view_for(tournament.game_type, state, None)
 
     return render(
         request,

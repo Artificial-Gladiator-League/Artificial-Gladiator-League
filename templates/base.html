@@ -360,6 +360,7 @@
               <button type="button" class="modal-type-btn tc-btn active" data-val="chess">♟ Chess</button>
               <button type="button" class="modal-type-btn tc-btn" data-val="breakthrough">♙<span style="display:inline-block;transform:rotate(180deg);line-height:1;">♟</span> Breakthrough</button>
               <button type="button" class="modal-type-btn tc-btn" data-val="israelis">🁣 Israelis</button>
+              <button type="button" class="modal-type-btn tc-btn" data-val="israelis_holdem">🁣 Israelis Hold'em</button>
             </div>
             <input type="hidden" name="game_type" id="modalGameTypeInput" value="chess">
           </div>
@@ -516,7 +517,7 @@
         b.classList.add('active');
         document.getElementById('modalGameTypeInput').value = b.dataset.val;
         // Israelis: Human vs Human / Human vs ShiRi have no AI thinking time; AI vs AI has.
-        const isr = b.dataset.val === 'israelis';
+        const isr = b.dataset.val === 'israelis' || b.dataset.val === 'israelis_holdem';
         document.getElementById('modalIsraelisModeWrap').classList.toggle('hidden', !isr);
         document.getElementById('modalThinkingWrap').classList.toggle(
           'hidden', isr && document.getElementById('modalModeInput').value !== 'ai');
@@ -530,11 +531,12 @@
       }));
       // Human vs ShiRi is played on the ShiRi page, not as a lobby table.
       modal.querySelector('form')?.addEventListener('submit', (e) => {
-        if (document.getElementById('modalGameTypeInput').value === 'israelis' &&
+        const modalType = document.getElementById('modalGameTypeInput').value;
+        if ((modalType === 'israelis' || modalType === 'israelis_holdem') &&
             document.getElementById('modalModeInput').value === 'shiri') {
           e.preventDefault();
           e.stopImmediatePropagation();
-          window.location.href = '{% url "games:shiri" %}?game=israelis';
+          window.location.href = '{% url "games:shiri" %}?game=' + modalType;
         }
       }, true);
       colorBtns.forEach(b => b.addEventListener('click', () => {

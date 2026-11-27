@@ -30,6 +30,7 @@ class Game(models.Model):
         CHESS = "chess", "Chess"
         BREAKTHROUGH = "breakthrough", "Breakthrough"
         ISRAELIS = "israelis", "Israelis"
+        ISRAELIS_HOLDEM = "israelis_holdem", "Israelis Hold'em"
 
     TERMINAL_STATUSES = {
         Status.WHITE_WINS, Status.BLACK_WINS, Status.DRAW,

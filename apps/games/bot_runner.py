@@ -72,6 +72,14 @@ def _get_bot_move(
     Returns ``(uci_string, elapsed_seconds)``, or ``(None, 0.0)`` on failure.
     """
     try:
+        if game_type == "israelis_holdem":
+            # The fen is the mover's redacted model position, never the full state.
+            from apps.games.predict_israelis_holdem import get_move as holdem_get_move
+            log.info("[bot] Requesting %s move - repo='%s'", game_type, hf_repo_id)
+            move, elapsed = holdem_get_move(fen, player, hf_repo_id)
+            log.info("[bot] Move received: %s (%.2fs) game_type=%s repo='%s'",
+                     move, elapsed, game_type, hf_repo_id)
+            return move, elapsed
         if game_type == "israelis":
             from apps.games.predict_israelis import get_move as isr_get_move
             log.info("[bot] Requesting %s move - repo='%s'", game_type, hf_repo_id)
@@ -136,7 +144,7 @@ class _BotHandle:
         self.game_type = game_type
 
     def get_move(self, fen: str, *, time_left=None, opponent_time=None) -> tuple[str | None, float]:
-        if self.game_type in ("breakthrough", "israelis"):
+        if self.game_type in ("breakthrough", "israelis", "israelis_holdem"):
             parts = fen.strip().split()
             player = parts[1] if len(parts) >= 2 else "w"
         else:
@@ -287,7 +295,7 @@ def run_bot_game(game_id: int) -> None:
 
     if game.game_type == Game.GameType.BREAKTHROUGH:
         _run_breakthrough_game(game)
-    elif game.game_type == Game.GameType.ISRAELIS:
+    elif game.game_type in (Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM):
         _run_israelis_game(game)
     else:
         _run_chess_game(game)
@@ -584,15 +592,21 @@ def israelis_bot_step(game_pk: int, sha_failed=None) -> dict:
     from django.db import transaction
     from django.utils import timezone
     from apps.games.models import Game
-    from apps.games import israelis_engine as isr
-    from apps.games.predict_israelis import play_turn
+    from apps.games import israelis_family as fam
 
     game = Game.objects.select_related("white", "black").get(pk=game_pk)
     if game.is_finished:
         return {"already_finished": True}
+    game_type = game.game_type
+    isr = fam.engine(game_type)  # Israelis or Hold'em engine: same action API
+    if fam.is_holdem(game_type):
+        from apps.games.predict_israelis_holdem import play_turn
+    else:
+        from apps.games.predict_israelis import play_turn
+    undealt = "deal" if fam.is_holdem(game_type) else "selection"
     state = isr.load(game)
 
-    if state["phase"] == "selection":
+    if state["phase"] == undealt:
         with transaction.atomic():
             game = Game.objects.select_related("white", "black").select_for_update().get(pk=game_pk)
             if game.is_finished:
@@ -607,7 +621,7 @@ def israelis_bot_step(game_pk: int, sha_failed=None) -> dict:
     color = state["turn"]
     forfeit_color = "white" if color == isr.WHITE else "black"
     user = game.white if color == isr.WHITE else game.black
-    repo = _get_repo_for_user(user, "israelis")
+    repo = _get_repo_for_user(user, game_type)
     if not repo:
         log.error("[FAIL] Israelis game %s: no repo for %s", game_pk, forfeit_color)
         return {"forfeit_color": forfeit_color}
@@ -728,10 +742,11 @@ def _forfeit_game(game, forfeit_color: str) -> None:
     game.save()
 
 
-def _israelis_payload(game) -> dict:
-    """Israelis board view + clock fields (same as GameConsumer's game_state); {} otherwise."""
+def _israelis_payload(game, viewer=None) -> dict:
+    """Israelis / Hold'em board view + clock fields (same as GameConsumer's game_state); {} otherwise.
+    Group broadcasts use viewer=None: no Hold'em hand ever goes through the channel layer."""
     from apps.games.consumers import GameConsumer
-    return GameConsumer._israelis_payload(game)
+    return GameConsumer._israelis_payload(game, viewer)
 
 
 def _broadcast_state(group_name: str, game) -> None:
@@ -742,6 +757,19 @@ def _broadcast_state(group_name: str, game) -> None:
 
         channel_layer = get_channel_layer()
         if channel_layer is None:
+            return
+
+        if game.game_type == "israelis_holdem":
+            # Public view only (no hands, no raw fen / move_list); players get their own view
+            # from their consumer. Tournament spectators get the same public payload.
+            from apps.games.consumers import GameConsumer
+            data = GameConsumer._build_state(game)
+            async_to_sync(channel_layer.group_send)(group_name, {"type": "broadcast_state", "data": data})
+            if game.is_tournament_game and game.tournament_match_id:
+                async_to_sync(channel_layer.group_send)(f"match_{game.tournament_match_id}", {
+                    "type": "match_move",
+                    "data": {"type": "israelis_state", **data},
+                })
             return
 
         last_move = game.move_list[-1] if game.move_list else None

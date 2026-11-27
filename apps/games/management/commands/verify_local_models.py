@@ -20,7 +20,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 log = logging.getLogger(__name__)
 
-VALID_GAME_TYPES = ("chess", "breakthrough", "israelis")
+VALID_GAME_TYPES = ("chess", "breakthrough", "israelis", "israelis_holdem")
 
 
 class Command(BaseCommand):
@@ -38,7 +38,7 @@ class Command(BaseCommand):
             type=str,
             choices=VALID_GAME_TYPES,
             default=None,
-            help="Only process this game type (chess, breakthrough or israelis).",
+            help="Only process this game type (chess, breakthrough, israelis or israelis_holdem).",
         )
 
     def handle(self, *args, **options):

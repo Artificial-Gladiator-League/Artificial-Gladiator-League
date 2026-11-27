@@ -46,7 +46,8 @@
   }
 
   function reasonText(reason) {
-    return {bear_off: 'bore off all 15 checkers', no_legal_move: 'draw — no legal move with the tile played',
+    return {bear_off: 'bore off all 15 checkers', no_progress: 'draw — a whole round without a single step',
+            round_cap: 'draw — 300 rounds played',
             timeout: 'time out', resignation: 'resignation', max_length: 'maximum game length'}[reason] ||
            (reason ? String(reason).replace(/_/g, ' ') : '');
   }

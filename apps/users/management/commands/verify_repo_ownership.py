@@ -40,7 +40,7 @@ class Command(BaseCommand):
 
         parser.add_argument(
             "--game-type",
-            choices=["chess", "breakthrough", "israelis"],
+            choices=["chess", "breakthrough", "israelis", "israelis_holdem"],
             default=None,
             help="Game type to target (required with --user-id).",
         )
@@ -73,7 +73,7 @@ class Command(BaseCommand):
         user_id = options["user_id"]
         game_types: list[str]
         if options["all_game_types"]:
-            game_types = ["chess", "breakthrough", "israelis"]
+            game_types = ["chess", "breakthrough", "israelis", "israelis_holdem"]
         elif options["game_type"]:
             game_types = [options["game_type"]]
         else:

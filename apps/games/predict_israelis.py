@@ -105,7 +105,8 @@ def play_turn(state: dict, hf_repo_id: str, ask=None) -> tuple[list[tuple[str, d
     ``(actions, elapsed)`` where *actions* are ``(action, data)`` pairs for
     ``israelis_engine.perform`` / ``make_action`` — Done is pressed automatically —
     or ``(None, elapsed)`` if the model failed to answer (the caller forfeits).
-    A turn that ends the game (bear-off win, stalemate draw) has no Done.
+    A turn that ends the game (bear-off win, zero-progress round) has no Done; a turn whose
+    remaining steps are blocked ends by itself, also without Done.
     *ask* replaces ``get_move`` (``ask(fen, player, repo) -> (answer, latency)``).
     """
     ask = ask or get_move

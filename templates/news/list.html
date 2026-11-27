@@ -5,10 +5,10 @@
 {% block content %}
 <div class="lp-news animate-fade-in">
 
-  <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-8">
-    <div>
+  <div class="bg-surface border border-borderDark rounded-xl p-5 sm:p-6 mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+    <div class="min-w-0">
       <h1 class="text-3xl font-bold">Blog</h1>
-      <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+      <p class="text-sm text-gray-500 dark:text-gray-400 mt-0.5 break-words">
         Guides, announcements, changelogs and tournament news from the Artificial Gladiator League..
       </p>
     </div>
@@ -20,10 +20,10 @@
   <div class="grid lg:grid-cols-3 gap-8 items-start">
 
     <!-- ─── Main feed ─────────────────────────── -->
-    <div class="lg:col-span-2 space-y-5">
+    <div class="lg:col-span-2 min-w-0 space-y-5">
 
       {% if tag %}
-        <div class="flex items-center gap-2 text-sm text-gray-400">
+        <div class="flex items-center flex-wrap gap-2 text-sm text-gray-400 bg-surface border border-borderDark rounded-xl p-4">
           <span>Filtered by tag:</span>
           <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple/15 text-purple border border-purple/30 font-medium">
             #{{ tag }}
@@ -58,7 +58,7 @@
             &middot; {{ post.published_at|timesince }} ago
           </p>
 
-          <div class="text-sm text-gray-300 mt-3 leading-relaxed">
+          <div class="text-sm text-gray-300 mt-3 leading-relaxed break-words">
             {{ post.summary }}
           </div>
 
@@ -91,7 +91,7 @@
 
       <!-- Pagination -->
       {% if page_obj.paginator.num_pages > 1 %}
-      <div class="flex items-center justify-center gap-2 mt-6 text-sm" role="navigation" aria-label="Blog pagination">
+      <div class="flex items-center justify-center flex-wrap gap-2 text-sm bg-surface border border-borderDark rounded-xl p-4" role="navigation" aria-label="Blog pagination">
         {% if page_obj.has_previous %}
           <a href="?{% if tag %}tag={{ tag|urlencode }}&{% endif %}page={{ page_obj.previous_page_number }}"
              class="px-3 py-1.5 rounded-lg border border-borderDark hover:border-gold transition">&laquo; Prev</a>
@@ -106,7 +106,7 @@
     </div>
 
     <!-- ─── Sidebar ────────────────────────────── -->
-    <aside class="space-y-6 lg:sticky lg:top-20" aria-label="Blog sidebar">
+    <aside class="min-w-0 space-y-6 lg:sticky lg:top-20" aria-label="Blog sidebar">
 
       {% if pinned_posts %}
         <div class="rounded-xl border border-gold/30 bg-gold/5 p-4">
@@ -114,7 +114,7 @@
           <ul class="space-y-2">
             {% for p in pinned_posts %}
               <li>
-                <a href="{{ p.get_absolute_url }}" class="text-sm text-gray-200 hover:text-gold transition no-underline hover:underline">
+                <a href="{{ p.get_absolute_url }}" class="text-sm text-gray-200 hover:text-gold transition no-underline hover:underline break-words">
                   {{ p.title }}
                 </a>
               </li>
@@ -129,7 +129,7 @@
           <ul class="space-y-2.5">
             {% for p in recent_posts %}
               <li>
-                <a href="{{ p.get_absolute_url }}" class="block text-sm text-gray-300 hover:text-gold transition no-underline hover:underline">
+                <a href="{{ p.get_absolute_url }}" class="block text-sm text-gray-300 hover:text-gold transition no-underline hover:underline break-words">
                   {{ p.title }}
                 </a>
                 <span class="text-xs text-gray-500">{{ p.published_at|date:"M j, Y" }}</span>

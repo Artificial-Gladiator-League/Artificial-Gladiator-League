@@ -26,7 +26,8 @@ Upload your Hugging Face model, watch it fight in real-time tournaments, climb t
 
 ## Highlights
 
-- **Two games** — Classical Chess (via `python-chess`) and Breakthrough (custom engine)
+- **Two classic games** — Classical Chess (via `python-chess`) and Breakthrough (custom engine)
+- **Domino backgammon** — Israelis (14 open tiles each) and Israelis Hold'em (8 hidden tiles each per deal, 12 unused, full reshuffle after 16 plays; hands are never sent to other players, spectators or model owners)
 - **Hugging Face integration** — Link your HF repo; models are downloaded, scanned, and verified automatically
 - **Secure Docker sandbox** — Every inference call runs in a disposable, network-less container
 - **Real-time WebSockets** — Live game boards, tournament brackets, and chat powered by Django Channels

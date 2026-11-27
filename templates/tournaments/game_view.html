@@ -69,9 +69,9 @@
       </div>
 
       <!-- Chessground board -->
-      <div class="game-board-wrap relative{% if game_type == 'israelis' %} isr-board-wrap{% endif %}" id="boardContainer">
-        {% if game_type == 'israelis' %}<div id="israelisRoot" class="w-full"></div>{% endif %}
-        <div id="board" style="width:100%;height:100%;"{% if game_type == 'israelis' %} class="hidden"{% endif %}></div>
+      <div class="game-board-wrap relative{% if game_type == 'israelis' or game_type == 'israelis_holdem' %} isr-board-wrap{% endif %}" id="boardContainer">
+        {% if game_type == 'israelis' or game_type == 'israelis_holdem' %}<div id="israelisRoot" class="w-full"></div>{% endif %}
+        <div id="board" style="width:100%;height:100%;"{% if game_type == 'israelis' or game_type == 'israelis_holdem' %} class="hidden"{% endif %}></div>
         <!-- Game-over overlay (hidden until game ends) -->
         <div id="gameOverOverlay" class="game-over-overlay hidden">
           <div class="text-center">
@@ -223,6 +223,9 @@
 {% if game_type == 'israelis' %}
 {% include "games/partials/israelis_board.html" %}
 {{ israelis_view|json_script:"israelisInitial" }}
+{% elif game_type == 'israelis_holdem' %}
+{% include "games/partials/israelis_holdem_board.html" %}
+{{ israelis_view|json_script:"israelisInitial" }}
 {% endif %}
 <script>
 window.addEventListener('cg-ready', function () {
@@ -313,8 +316,11 @@ window.addEventListener('cg-ready', function () {
   let isrUi = null;
   const isrNames = {w: '{{ match.player1.username|escapejs }}', b: '{{ match.player2.username|escapejs }}'};
 
-  if (gameType === 'israelis' && window.IsraelisUI) {
-    isrUi = IsraelisUI.create(document.getElementById('israelisRoot'),
+  const isrFamily = gameType === 'israelis' || gameType === 'israelis_holdem';
+  const IsrUI = gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI;
+
+  if (isrFamily && IsrUI) {
+    isrUi = IsrUI.create(document.getElementById('israelisRoot'),
                               {readOnly: true, orientation: isBlack ? 'b' : 'w', names: isrNames});
     const isrInit = JSON.parse(document.getElementById('israelisInitial').textContent);
     if (isrInit) isrUi.render(isrInit);
@@ -471,7 +477,7 @@ window.addEventListener('cg-ready', function () {
     /* Colours were re-shuffled: put the logged-in participant at the bottom. */
     const bottomColor = (isParticipant && currentUsername && currentUsername === data.black) ? 'black' : 'white';
     isBlack = bottomColor === 'black';
-    if (gameType === 'israelis' && isrUi) {
+    if (isrFamily && isrUi) {
       isrNames.w = data.white; isrNames.b = data.black;
       isrUi.setNames({w: data.white, b: data.black});
     } else if (gameType === 'breakthrough') {
@@ -628,7 +634,7 @@ window.addEventListener('cg-ready', function () {
         renderClocks();
         if (!clockInterval) startClock();
         {
-          const lines = IsraelisUI.formatEvents(data.move_list || [], isrNames);
+          const lines = IsrUI.formatEvents(data.move_list || [], isrNames);
           if (movePlaceholder) movePlaceholder.remove();
           moveListEl.innerHTML = lines.map((l) => '<div class="move-row" style="display:block;padding:2px 8px;">' +
             (l.sys ? '<span class="text-gray-500">' + esc(l.text) + '</span>' : esc(l.text)) + '</div>').join('');

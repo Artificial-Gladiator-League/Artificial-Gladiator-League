@@ -27,8 +27,8 @@
       {% else %}
       <span class="font-semibold text-gray-200">{% fide_badge user %} {{ user.username }}</span>
       {% endif %}
-      <span id="headerElo" class="font-bold {% if active_game_type == 'breakthrough' or active_game_type == 'israelis' %}text-purple-400{% else %}text-gold{% endif %}">
-        {% if active_game_type == "breakthrough" %}{{ user.elo_breakthrough }} BT Elo{% elif active_game_type == "israelis" %}{{ user.elo_israelis }} Israelis Elo{% else %}{{ user.elo_chess }} Chess Elo{% endif %}
+      <span id="headerElo" class="font-bold {% if active_game_type == 'breakthrough' or active_game_type == 'israelis' or active_game_type == 'israelis_holdem' %}text-purple-400{% else %}text-gold{% endif %}">
+        {% if active_game_type == "breakthrough" %}{{ user.elo_breakthrough }} BT Elo{% elif active_game_type == "israelis" %}{{ user.elo_israelis }} Israelis Elo{% elif active_game_type == "israelis_holdem" %}{{ user.elo_israelis_holdem }} Hold'em Elo{% else %}{{ user.elo_chess }} Chess Elo{% endif %}
       </span>
       <span class="{{ user.get_category.css }}">{{ user.get_category.icon }} {{ user.get_category.tier }}</span>
     </div>
@@ -74,6 +74,11 @@
                 data-game-type="israelis" id="gtIsraelis">
           🁣 Israelis
         </button>
+        <button class="px-4 py-1.5 rounded-lg text-sm font-semibold transition
+                       {% if active_game_type == 'israelis_holdem' %}bg-purple/20 text-purple border border-purple/30{% else %}text-gray-400 hover:bg-surfaceLight{% endif %}"
+                data-game-type="israelis_holdem" id="gtIsraelisHoldem">
+          🁣 Israelis Hold'em
+        </button>
       </div>
 
       <!-- Hidden tab list (keeps JS working, no visual) -->
@@ -95,7 +100,7 @@
         <tr>
           <th class="text-left !normal-case">AG Champion</th>
           <th class="!text-right whitespace-nowrap sortable sorted" data-col="elo" data-dir="desc">
-            <span id="eloColHeader">{% if active_game_type == "breakthrough" %}BT Elo{% elif active_game_type == "israelis" %}Israelis Elo{% else %}Chess Elo{% endif %}</span><span class="sort-arrow">▼</span>
+            <span id="eloColHeader">{% if active_game_type == "breakthrough" %}BT Elo{% elif active_game_type == "israelis" %}Israelis Elo{% elif active_game_type == "israelis_holdem" %}Hold'em Elo{% else %}Chess Elo{% endif %}</span><span class="sort-arrow">▼</span>
           </th>
           <th class="!text-center w-24 !normal-case">Title</th>
           <th class="!text-right sortable !normal-case" data-col="wins">Wins<span class="sort-arrow">▲</span></th>
@@ -109,8 +114,8 @@
         {% for p in players %}
         <tr data-username="{{ p.username }}">
           <td class="text-left text-gray-400 text-xs">{{ p.ai_name|default:"—" }}</td>
-          <td class="text-right font-bold tabular-nums {% if active_game_type == 'breakthrough' or active_game_type == 'israelis' %}text-purple-400{% else %}text-gold{% endif %}">
-            {% if active_game_type == "breakthrough" %}{{ p.elo_breakthrough }}{% elif active_game_type == "israelis" %}{{ p.elo_israelis }}{% else %}{{ p.elo_chess }}{% endif %}
+          <td class="text-right font-bold tabular-nums {% if active_game_type == 'breakthrough' or active_game_type == 'israelis' or active_game_type == 'israelis_holdem' %}text-purple-400{% else %}text-gold{% endif %}">
+            {% if active_game_type == "breakthrough" %}{{ p.elo_breakthrough }}{% elif active_game_type == "israelis" %}{{ p.elo_israelis }}{% elif active_game_type == "israelis_holdem" %}{{ p.elo_israelis_holdem }}{% else %}{{ p.elo_chess }}{% endif %}
           </td>
           <td class="text-center">
             <span class="{{ p.display_category.css }}" title="{{ p.display_category.tier }}">
@@ -197,6 +202,9 @@
       } else if (gt === 'israelis') {
         if (headerElo) { headerElo.textContent = '{{ user.elo_israelis }} Israelis Elo'; headerElo.className = 'font-bold text-purple-400'; }
         if (eloColHeader) eloColHeader.textContent = 'Israelis Elo';
+      } else if (gt === 'israelis_holdem') {
+        if (headerElo) { headerElo.textContent = '{{ user.elo_israelis_holdem }} Hold\'em Elo'; headerElo.className = 'font-bold text-purple-400'; }
+        if (eloColHeader) eloColHeader.textContent = 'Hold\'em Elo';
       } else {
         if (headerElo) { headerElo.textContent = '{{ user.elo_chess }} Chess Elo'; headerElo.className = 'font-bold text-gold'; }
         if (eloColHeader) eloColHeader.textContent = 'Chess Elo';

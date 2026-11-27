@@ -259,6 +259,15 @@
           </span>
           <span class="lp-perf-rating">{{ user_profile.elo_israelis }}</span>
         </div>
+        <div class="lp-perf">
+          <span class="lp-perf-ico" aria-hidden="true">&#127075;</span>
+          <span class="lp-perf-main">
+            <span class="lp-perf-name">Israelis Hold'em</span>
+            <span class="lp-perf-tier {{ category_israelis_holdem.css }}">{{ category_israelis_holdem.tier }}</span>
+            {% for gts in game_type_stats %}{% if gts.game_type == 'israelis_holdem' %}<span class="lp-perf-games">{{ gts.overall.total }} game{{ gts.overall.total|pluralize }}</span>{% endif %}{% endfor %}
+          </span>
+          <span class="lp-perf-rating">{{ user_profile.elo_israelis_holdem }}</span>
+        </div>
       </div>
 
       <!-- Statistics -->
@@ -268,9 +277,11 @@
           <div class="lp-row"><span>Chess ELO</span><span>{{ user_profile.elo_chess }}</span></div>
           <div class="lp-row"><span>Breakthrough ELO</span><span>{{ user_profile.elo_breakthrough }}</span></div>
           <div class="lp-row"><span>Israelis ELO</span><span>{{ user_profile.elo_israelis }}</span></div>
+          <div class="lp-row"><span>Israelis Hold'em ELO</span><span>{{ user_profile.elo_israelis_holdem }}</span></div>
           <div class="lp-row"><span>Chess Category</span><span class="{{ category_chess.css }}">{{ category_chess.tier }}</span></div>
           <div class="lp-row"><span>Breakthrough Category</span><span class="{{ category_breakthrough.css }}">{{ category_breakthrough.tier }}</span></div>
           <div class="lp-row"><span>Israelis Category</span><span class="{{ category_israelis.css }}">{{ category_israelis.tier }}</span></div>
+          <div class="lp-row"><span>Israelis Hold'em Category</span><span class="{{ category_israelis_holdem.css }}">{{ category_israelis_holdem.tier }}</span></div>
         </div>
       </div>
 
@@ -972,9 +983,9 @@
                 It should contain a <code>config_data.json</code> that lists the required data files.
               </span>
             </div>
-            {% elif game.type == 'israelis' %}
+            {% elif game.type == 'israelis' or game.type == 'israelis_holdem' %}
             <div class="form-group">
-              <label for="id_data_repo_israelis" class="flex items-center gap-2">
+              <label for="id_data_repo_{{ game.type }}" class="flex items-center gap-2">
                 Hugging Face Data Repo
                 {% if game.model %}
                   {% if game.model.data_repo_ownership_verified %}
@@ -991,13 +1002,13 @@
                 {% endif %}
               </label>
               <input type="text"
-                     id="id_data_repo_israelis"
+                     id="id_data_repo_{{ game.type }}"
                      name="hf_data_repo_id"
                      value="{{ game.model.hf_data_repo_id|default:'' }}"
-                     placeholder="e.g. YourUsername/israelis-data"
+                     placeholder="e.g. YourUsername/{% if game.type == 'israelis_holdem' %}israelis-holdem-data{% else %}israelis-data{% endif %}"
                      class="w-full rounded-lg border border-gray-600 bg-gray-800 text-gray-100 placeholder-gray-500 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition">
               <span class="text-xs text-gray-500 mt-1 block">
-                Any valid Hugging Face repo ID (e.g. <code>anyuser/my-israelis-data</code>). Must be set to <strong>public</strong> on Hugging Face.
+                Any valid Hugging Face repo ID (e.g. <code>anyuser/my-{% if game.type == 'israelis_holdem' %}israelis-holdem-data{% else %}israelis-data{% endif %}</code>). Must be set to <strong>public</strong> on Hugging Face.
                 It should contain a <code>config_data.json</code> that lists the required data files.
               </span>
             </div>
@@ -1089,7 +1100,7 @@
           </form>
           {% endif %}
 
-          {% if game.type == 'breakthrough' or game.type == 'chess' or game.type == 'israelis' %}
+          {% if game.type == 'breakthrough' or game.type == 'chess' or game.type == 'israelis' or game.type == 'israelis_holdem' %}
           <div id="repo-file-status-{{ game.type }}" class="mt-4 rounded-lg border border-gray-700 bg-gray-800/50 p-4 space-y-4">
             <h3 class="text-lg font-semibold text-gray-200">Repo File Status</h3>
 
@@ -1112,7 +1123,7 @@
 
         <script>
         (function () {
-          ['breakthrough','chess','israelis'].forEach(function(t) {
+          ['breakthrough','chess','israelis','israelis_holdem'].forEach(function(t) {
             const modelInput = document.getElementById('id_repo_' + t);
 
             // ── Access Settings link: update URL as user types repo ID ──
@@ -1169,7 +1180,7 @@
             return n;
           }
 
-          ['chess', 'breakthrough', 'israelis'].forEach(function (t) {
+          ['chess', 'breakthrough', 'israelis', 'israelis_holdem'].forEach(function (t) {
             var modelInput = document.getElementById('id_repo_' + t);
             var dataInput = document.getElementById('id_data_repo_' + t);
             if (!modelInput) return;
@@ -1534,7 +1545,7 @@
     var modelRepo = panel.dataset.modelRepo || '';
     var dataRepo  = panel.dataset.dataRepo  || '';
     var html = '';
-    var label = {chess: 'Chess', breakthrough: 'Breakthrough', israelis: 'Israelis'}[gameType] || gameType;
+    var label = {chess: 'Chess', breakthrough: 'Breakthrough', israelis: 'Israelis', israelis_holdem: 'Israelis Hold\'em'}[gameType] || gameType;
     var allOk = (data.model_files && data.model_files.length > 0) &&
                 (data.data_files  && data.data_files.length  > 0);
     if (allOk) {
@@ -1991,7 +2002,7 @@
       })
       .then(data => {
         console.log('[profile] loadReplay: received', data.moves?.length, 'moves,', data.fens?.length, 'fens');
-        if (data.game_type === 'israelis' && data.replay_url) {
+        if ((data.game_type === 'israelis' || data.game_type === 'israelis_holdem') && data.replay_url) {
           window.location.href = data.replay_url;
           return;
         }

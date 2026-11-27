@@ -51,7 +51,7 @@
         </div>
 
         <!-- Chessboard -->
-        {% if game.game_type == 'israelis' %}
+        {% if game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}
         <div id="israelisRoot" class="w-full"></div>
         {% else %}
         <div id="spectateBoard" class="w-full aspect-square rounded-lg overflow-hidden bg-gray-900" style="min-height:300px;"></div>
@@ -110,6 +110,8 @@
 {% block extra_js %}
 {% if game.game_type == 'israelis' %}
 {% include "games/partials/israelis_board.html" %}
+{% elif game.game_type == 'israelis_holdem' %}
+{% include "games/partials/israelis_holdem_board.html" %}
 {% endif %}
 <script>
 (function () {
@@ -143,14 +145,15 @@
   let replayMode = false;
 
   /* ── Israelis: read-only backgammon board, live state + snapshot replay ── */
-  if (gameType === 'israelis' && window.IsraelisUI) {
+  if ((gameType === 'israelis' && window.IsraelisUI) || (gameType === 'israelis_holdem' && window.IsraelisHoldemUI)) {
+    const IsrUI = gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI;
     const names = {w: '{{ game.white.username|default:"White"|escapejs }}', b: '{{ game.black.username|default:"Black"|escapejs }}'};
-    const ui = IsraelisUI.create(document.getElementById('israelisRoot'), {readOnly: true, names: names});
+    const ui = IsrUI.create(document.getElementById('israelisRoot'), {readOnly: true, names: names});
     let snaps = null, snapIdx = 0, liveView = null;
     let times = {white: null, black: null}, running = null, lastTick = Date.now();
 
     const renderIsrMoveList = (events) => {
-      const lines = IsraelisUI.formatEvents(events, names);
+      const lines = IsrUI.formatEvents(events, names);
       moveListEl.innerHTML = lines.length
         ? lines.map((l) => '<div class="' + (l.sys ? 'text-gray-500' : '') + '">' + l.text + '</div>').join('')
         : '<span class="text-gray-600 text-xs">Waiting for moves…</span>';
@@ -298,7 +301,8 @@
       armageddon_draw_odds: 'black wins on Armageddon draw odds',
       bot_error: 'bot error',
       bear_off: 'bearing off all 15 checkers',
-      no_legal_move: 'draw — no legal move with the tile played',
+      no_progress: 'draw — a whole round without a single step',
+      round_cap: 'draw — 300 rounds played',
     };
     return labels[reason] || (reason ? reason.replace(/_/g, ' ') : 'game over');
   }
@@ -509,14 +513,14 @@
   // ── Init board when Chessground is ready ────
   function initBoard() {
     if (gameType === 'breakthrough') {
-      const currentFen = '{{ game.current_fen|escapejs }}';
+      const currentFen = '{{ page_fen|escapejs }}';
       renderBtBoard(currentFen || BT_STARTING_FEN, null);
       return;
     }
     const el = document.getElementById('spectateBoard');
     if (!el || !window.Chessground) return;
     board = window.Chessground(el, {
-      fen: '{{ game.current_fen|escapejs }}',
+      fen: '{{ page_fen|escapejs }}',
       viewOnly: true,
       highlight: { lastMove: true, check: true },
       coordinates: true,

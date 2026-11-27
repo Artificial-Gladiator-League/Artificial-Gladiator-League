@@ -72,6 +72,7 @@ from pathlib import Path
 from django.conf import settings
 
 from apps.games import israelis_engine as _israelis_engine
+from apps.games import israelis_holdem_engine as _israelis_holdem_engine
 from apps.games.exceptions import SandboxUnavailableError
 
 log = logging.getLogger(__name__)
@@ -439,18 +440,26 @@ def _israelis_is_legal(fen, answer):
     return isinstance(answer, str) and answer.strip() in data.get("legal", [])
 
 
+def _israelis_holdem_sample_positions():
+    # Injected by the host (apps.games.israelis_holdem_engine.sample_model_positions): the REAL
+    # redacted format (mover's own hand only), one position per decision type.
+    return list(_ISRAELIS_HOLDEM_SAMPLES)
+
+
 def _sample_positions(game_type):
     if game_type == "breakthrough":
         return _breakthrough_sample_positions()
     if game_type == "israelis":
         return _israelis_sample_positions()
+    if game_type == "israelis_holdem":
+        return _israelis_holdem_sample_positions()
     return _chess_sample_positions()
 
 
 def _is_legal(game_type, fen, uci):
     if game_type == "breakthrough":
         return _breakthrough_is_legal(fen, uci)
-    if game_type == "israelis":
+    if game_type in ("israelis", "israelis_holdem"):
         return _israelis_is_legal(fen, uci)
     return _chess_is_legal(fen, uci)
 
@@ -535,6 +544,7 @@ if __name__ == "__main__":
 _CHECK_RUNNER_SCRIPT = (
     _COMMON_PRELUDE
     + "\n_ISRAELIS_SAMPLES = " + repr(_israelis_engine.sample_model_positions()) + "\n"
+    + "\n_ISRAELIS_HOLDEM_SAMPLES = " + repr(_israelis_holdem_engine.sample_model_positions()) + "\n"
     + _CHECK_MAIN
 )
 

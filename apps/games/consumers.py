@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 
 # Client actions of an Israelis turn (validated by apps.games.israelis_engine).
 ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done"}
+# Israelis and Israelis Hold'em share the table / bot-loop code; Hold'em views are private.
+ISRAELIS_FAMILY = ("israelis", "israelis_holdem")
 
 
 # ── Repo validation ────────────────────────────────────────────────────────
@@ -155,7 +157,7 @@ class LobbyConsumer(AsyncWebsocketConsumer):
         guest = bool(getattr(self.user, "is_guest", False))
         if guest:
             # Guests play unrated: no rating-lock check, no HF token, own queue.
-            if game_type not in ("chess", "breakthrough", "israelis"):
+            if game_type not in ("chess", "breakthrough", "israelis", "israelis_holdem"):
                 game_type = "chess"
             allowed, reason = True, ""
         else:
@@ -330,8 +332,10 @@ class LobbyConsumer(AsyncWebsocketConsumer):
         if entry.get("guest"):
             from . import breakthrough_engine as bt
             from . import israelis_engine as isr
+            from . import israelis_holdem_engine as holdem
             game_type = entry.get("game_type", "chess")
-            starting = {"breakthrough": bt.STARTING_FEN, "israelis": isr.AI_STARTING_FEN}
+            starting = {"breakthrough": bt.STARTING_FEN, "israelis": isr.AI_STARTING_FEN,
+                        "israelis_holdem": holdem.AI_STARTING_FEN}
             guest_fields = {
                 "is_guest_game": True,
                 "game_type": game_type,
@@ -499,12 +503,13 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         if self.user and not self.user.is_anonymous:
             self._prewarm_task = asyncio.ensure_future(self._prewarm_workers_both_if_waiting())
 
-        # Push full game state on connect
+        # Push full game state on connect: this user's own view to this user only; the group
+        # only ever gets the public view (a Hold'em hand never goes through the channel layer).
         state = await self._get_game_state()
         await self.send(text_data=json.dumps(state))
         await self.channel_layer.group_send(self.group_name, {
             "type": "broadcast_state",
-            "data": state if state.get("type") != "error" else await self._get_game_state(),
+            "data": await self._get_game_state(public=True),
         })
 
     async def disconnect(self, close_code):
@@ -778,17 +783,17 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
     async def _is_israelis(self) -> bool:
         if getattr(self, "_game_type_cache", None) is None:
             self._game_type_cache = await self._get_game_type()
-        return self._game_type_cache == "israelis"
+        return self._game_type_cache in ISRAELIS_FAMILY
 
     async def _needs_model(self) -> bool:
-        """False only for Israelis human tables; every other game is played by models."""
+        """False only for Israelis / Hold'em human tables; every other game is played by models."""
         if getattr(self, "_needs_model_cache", None) is None:
             from .models import Game
-            from . import israelis_engine as isr
+            from . import israelis_family as fam
 
             def load():
                 game = Game.objects.only("game_type", "current_fen").filter(pk=self.game_id).first()
-                return True if game is None else isr.uses_models(game)
+                return True if game is None else fam.uses_models(game)
             self._needs_model_cache = await database_sync_to_async(load)()
         return self._needs_model_cache
 
@@ -796,8 +801,8 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         result = await self._process_israelis(action, data)
         if result.get("error"):
             await self.send(text_data=json.dumps({"type": "error", "message": result["error"]}))
-            if result.get("state"):
-                await self.send(text_data=json.dumps(result["state"]))  # resync the board
+            if result.get("my_state"):
+                await self.send(text_data=json.dumps(result["my_state"]))  # resync the board (own view)
             return
         if result.get("quiet"):
             return
@@ -837,19 +842,24 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def _process_israelis(self, action: str, data: dict) -> dict:
-        """Validate and apply one Israelis action under a row lock. Return broadcast payloads."""
+        """Validate and apply one Israelis / Hold'em action under a row lock. Return payloads.
+
+        ``state`` is the PUBLIC view (safe for the channel group); ``my_state`` is the acting
+        user's own view and goes to that user only.
+        """
         from django.utils import timezone
         from .models import Game
-        from . import israelis_engine as isr
+        from . import israelis_family as fam
 
         with transaction.atomic():
             try:
                 game = Game.objects.select_related("white", "black", "winner").select_for_update().get(pk=self.game_id)
             except Game.DoesNotExist:
                 return {"error": "Game not found."}
-            if game.game_type != Game.GameType.ISRAELIS:
+            if not fam.is_family(game.game_type):
                 return {"error": "Not an Israelis game."}
-            if isr.uses_models(game):
+            isr = fam.engine(game.game_type)
+            if fam.uses_models(game):
                 # AI table / tournament game: the models play (bot loop), never the browser.
                 return {"quiet": True} if action in ("check_clock", "draft_auto") else {
                     "error": "The players' AI models play this game."}
@@ -874,19 +884,24 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                 color = isr.BLACK
             else:
                 return {"error": "Only the players can play in this game."}
-            if action == "draft_auto" and state["phase"] != "selection":
-                return {"quiet": True}  # both clients ask; the draft happens once
+            undealt = "deal" if game.game_type == "israelis_holdem" else "selection"
+            if action == "draft_auto" and state["phase"] != undealt:
+                return {"quiet": True}  # both clients ask; the deal happens once (row lock)
 
+            # Hold'em: clients never pass tiles, seeds or deal events; ``draft_auto`` carries no data.
+            if action == "draft_auto" and game.game_type == "israelis_holdem":
+                data = {}
             ok, err = isr.make_action(game, color, action, data)
             if not ok:
-                return {"error": err, "state": self._build_state(game)}
+                return {"error": err, "my_state": self._build_state(game, color)}
 
             if action == "draft_auto":
                 game.last_move_at = now  # White's clock starts once the tiles are dealt
-            elif action == "done" or game.is_finished:
+            elif action == "done" or game.is_finished or isr.load(game)["turns"] != state["turns"]:
+                # Also a tile whose remaining steps were blocked: it ends the turn without Done.
                 elapsed = (now - game.last_move_at).total_seconds() if game.last_move_at else 0.0
                 if game.is_finished:
-                    # Bear-off win / stalemate draw: stop the clock without re-deciding the game.
+                    # Bear-off win / zero-progress draw: stop the clock without re-deciding the game.
                     if color == isr.WHITE:
                         game.white_time = max(0.0, game.white_time - elapsed)
                     else:
@@ -904,7 +919,14 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
 
     # ── Group broadcast handlers ───────────────
     async def broadcast_state(self, event):
-        await self.send(text_data=json.dumps(event["data"]))
+        data = event["data"]
+        if data.get("game_type") == "israelis_holdem" and self.user and not self.user.is_anonymous:
+            # The group carries the public view only; a seated player gets their own view,
+            # built here from the database for the authenticated user.
+            mine = await self._get_game_state()
+            if mine.get("type") == "game_state":
+                data = mine
+        await self.send(text_data=json.dumps(data))
 
     async def broadcast_game_over(self, event):
         data = event["data"]
@@ -1107,7 +1129,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         if game_type == 'breakthrough':
             await self._run_bt_bot_loop()
             return
-        if game_type == 'israelis':
+        if game_type in ('israelis', 'israelis_holdem'):
             await self._run_isr_bot_loop()
             return
 
@@ -1976,8 +1998,8 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
 
         # Validate both players have an AI model configured (chess and Israelis AI tables;
         # Breakthrough falls back to a default repo, Israelis human tables have no models)
-        from . import israelis_engine as isr
-        if game.game_type != Game.GameType.BREAKTHROUGH and isr.uses_models(game):
+        from . import israelis_family as fam
+        if game.game_type != Game.GameType.BREAKTHROUGH and fam.uses_models(game):
             if not game.white.get_repo_for_game(game.game_type):
                 return {"error": f"{game.white.username} does not have an AI model configured."}
             if not game.black.get_repo_for_game(game.game_type):
@@ -1988,20 +2010,29 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         return {"state": self._build_state(game)}
 
     @database_sync_to_async
-    def _get_game_state(self) -> dict:
+    def _get_game_state(self, public: bool = False) -> dict:
+        """The game state for THIS consumer's authenticated user (``public``: no viewer at all).
+        The viewer is derived here from ``self.user``, never from client input."""
         from .models import Game
+        from . import israelis_family as fam
 
         try:
             game = Game.objects.select_related("white", "black", "winner").get(pk=self.game_id)
         except Game.DoesNotExist:
             return {"type": "error", "message": "Game not found."}
-        return self._build_state(game)
+        viewer = None
+        if not public and fam.is_holdem(game.game_type):
+            viewer = fam.human_viewer(game, self.user)
+        return self._build_state(game, viewer)
 
     # ── Payload builders ───────────────────────
     @staticmethod
     def _build_san_move_list(game) -> list[str]:
         if game.game_type in ('breakthrough', 'israelis'):
             return list(game.move_list)
+        if game.game_type == 'israelis_holdem':
+            from . import israelis_family as fam
+            return fam.public_events(game.game_type, game.move_list)
         board = chess.Board()
         san_moves: list[str] = []
         for uci in game.move_list:
@@ -2015,9 +2046,13 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         return san_moves
 
     @staticmethod
-    def _build_state(game) -> dict:
-        last_move = game.move_list[-1] if game.move_list else None
+    def _build_state(game, viewer=None) -> dict:
+        """Client payload. ``viewer`` ('w'/'b'/None) only matters for Hold'em: it never carries
+        ``current_fen`` or the raw ``move_list`` (they hold the hands and the deal)."""
+        holdem = game.game_type == "israelis_holdem"
         san_move_list = GameConsumer._build_san_move_list(game)
+        move_list = san_move_list if holdem else game.move_list
+        last_move = move_list[-1] if move_list else None
         white_fide = game.white.get_fide_title() if game.white else {}
         black_fide = game.black.get_fide_title() if game.black else {}
         def _ai_name(user):
@@ -2028,9 +2063,9 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         return {
             "type": "game_state",
             "game_id": game.pk,
-            "fen": game.current_fen,
+            "fen": "" if holdem else game.current_fen,
             "last_move": last_move,
-            "move_list": game.move_list,
+            "move_list": move_list,
             "san_move_list": san_move_list,
             "white": game.white.username if game.white else "?",
             "white_elo": game.white.elo if game.white else 0,
@@ -2053,24 +2088,25 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             "time_control": game.time_control,
             "is_armageddon": game.armageddon_of_id is not None,
             "game_type": game.game_type,
-            **GameConsumer._israelis_payload(game),
+            **GameConsumer._israelis_payload(game, viewer),
         }
 
     @staticmethod
-    def _israelis_payload(game) -> dict:
-        """Board view (hands, played tiles, legal steps …) and the running clock for Israelis."""
-        if game.game_type != "israelis":
+    def _israelis_payload(game, viewer=None) -> dict:
+        """Board view (hands, played tiles, legal steps …) and the running clock for Israelis /
+        Hold'em. Hold'em hands only for ``viewer``; Israelis hands are public."""
+        from . import israelis_family as fam
+        if not fam.is_family(game.game_type):
             return {}
         from django.utils import timezone
-        from . import israelis_engine as isr
 
-        state = isr.load(game)
+        state = fam.engine(game.game_type).load(game)
         running = (
             game.status == "ongoing" and state["phase"] == "play"
             and not state["result"] and game.last_move_at is not None
         )
         return {
-            "israelis": isr.client_view(state),
+            "israelis": fam.view_for(game.game_type, state, viewer),
             "clock_active": game.turn_color if running else None,
             "turn_elapsed": round((timezone.now() - game.last_move_at).total_seconds(), 3) if running else 0,
         }

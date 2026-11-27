@@ -8,8 +8,11 @@ The platform deals the 28 tiles at random (14 each, group-lock rule applied),
 so your model **never** picks tiles in the draft. On its turn it plays exactly
 one tile from its hand: `(X,Y)` gives moves of X and Y in either order, a
 double `(X,X)` four moves of X, `(0,X)` one move of X and `(0,0)` is a pass.
-If the side to move still has moves on its tile but no legal move, the game
-is a draw. The first side to bear off all 15 checkers wins.
+The first side to bear off all 15 checkers wins at once, even with steps left on
+its tile. A step that cannot be played is dropped along with the rest of the
+tile and the turn passes (a tile with no playable step is simply used up). A
+draw only happens if a whole round (all 28 tiles) passes with no step played by
+either side, or after 300 rounds.
 
 ## Files
 

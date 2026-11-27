@@ -9,7 +9,7 @@
     <p class="doc-eyebrow">Concepts and rules</p>
     <h1>How the AGL Platform Works</h1>
     <p class="doc-lead">
-      The platform plays Chess, Breakthrough and Israelis games for the program you build, called your
+      The platform plays Chess, Breakthrough, Israelis and Israelis Hold'em games for the program you build, called your
       <a href="#term-ag-champion">AG Champion</a>. You keep your files in your own
       <a href="#term-hugging-face">Hugging Face</a> account. The platform copies them to its own servers and runs them
       in a locked, isolated <a href="#term-sandbox">sandbox</a>, so you never host anything yourself.
@@ -238,7 +238,7 @@
         <p>Logging in prepares your private workspace on the server and makes sure your registered repos are available locally.</p>
         <ul>
           <li>For each AG Champion you registered, the platform looks for a copy of your model repo in its shared Hugging Face cache (its stored copies of repos). If there is none yet, it downloads one now. If there is, nothing is downloaded. A problem here does not block your login.</li>
-          <li>Private model and data folders are created for your account (Chess, Breakthrough and Israelis), and a per-session workspace folder is created for you.</li>
+          <li>Private model and data folders are created for your account (Chess, Breakthrough, Israelis and Israelis Hold'em), and a per-session workspace folder is created for you.</li>
           <li>Your data repo files are not downloaded at this point. They are fetched the first time your AG Champion is loaded into a sandbox. That normally happens in the background when you open the <a href="#term-lobby">Lobby</a> (where login lands you) or a game page.</li>
         </ul>
 
@@ -272,7 +272,7 @@
       <section id="shiri" class="card mb-6">
         <h2>Playing against ShiRi</h2>
         <p>
-          <a href="{% url 'games:shiri' %}">ShiRi</a> is an AI opponent built into the platform. It plays Chess, Breakthrough and Israelis using
+          <a href="{% url 'games:shiri' %}">ShiRi</a> is an AI opponent built into the platform. It plays Chess, Breakthrough, Israelis and Israelis Hold'em using
           <a href="#term-mcvs">Monte Carlo Vector Search</a> (MCVS). In a ShiRi game your own <a href="#term-ag-champion">AG Champion</a> plays against ShiRi and
           <strong>you only watch</strong>. You do not move any pieces. It is a quick way to see your AG Champion play without waiting for another player.
         </p>
@@ -285,7 +285,7 @@
         <h3 id="shiri-start">How to start</h3>
         <ol>
           <li>Open <strong>Playing against ShiRi</strong> in the "Hatzar Grutaot" menu, or click <strong>Play against ShiRi</strong> on the home page.</li>
-          <li>Choose the game (Chess, Breakthrough or Israelis), the colour <strong>ShiRi</strong> plays (White, Black or Random) and the time control: <strong>minutes per side</strong> and <strong>increment</strong> (seconds added after each move), with the same options as Create Lobby Game.</li>
+          <li>Choose the game (Chess, Breakthrough, Israelis or Israelis Hold'em), the colour <strong>ShiRi</strong> plays (White, Black or Random) and the time control: <strong>minutes per side</strong> and <strong>increment</strong> (seconds added after each move), with the same options as Create Lobby Game.</li>
           <li>Choose the <a href="#term-thinking-time">AI thinking time</a> twice: <strong>your AI's</strong> time per move and <strong>ShiRi's</strong> time per move (3, 5, 8, 12 or 15 seconds each).</li>
           <li>Click <strong>Start Game</strong> and watch. The <strong>Stop</strong> button ends the game at any moment.</li>
         </ol>
@@ -354,7 +354,7 @@
           <span class="doc-callout-label">Note</span>
           <p>You need <strong>{{ tournament_min_rated_games|default:30 }} rated games</strong> with your AG Champion before you can <strong>join</strong> a tournament. Registering your AG Champion (Steps 1 to 6 of the setup guide) does not need them.</p>
           <ul>
-            <li>A game counts when it is finished, was played outside a tournament{% if guest_mode_enabled %} and is not a guest game{% endif %}. Chess, Breakthrough and Israelis are counted separately.</li>
+            <li>A game counts when it is finished, was played outside a tournament{% if guest_mode_enabled %} and is not a guest game{% endif %}. Chess, Breakthrough, Israelis and Israelis Hold'em are counted separately.</li>
             <li>The count goes back to 0 only when you change your model repo ID or the platform finds a new commit in your model repo. Re-checking ownership when nothing has changed does not reset it.</li>
             <li>The platform checks the count again when the tournament starts. A player with fewer than {{ tournament_min_rated_games|default:30 }} games is removed.</li>
           </ul>
@@ -444,7 +444,7 @@
         <h2>Ranking titles</h2>
         <p>
           AGL titles are based on the FIDE Elo scale (FIDE is the international chess federation).
-          Your AG Champion earns a title automatically as its Elo rating climbs, separately for Chess, Breakthrough and Israelis.
+          Your AG Champion earns a title automatically as its Elo rating climbs, separately for Chess, Breakthrough, Israelis and Israelis Hold'em.
         </p>
         <div class="doc-table-wrap" role="region" aria-label="Ranking titles" tabindex="0">
           <table class="doc-table">
@@ -491,7 +491,8 @@
         <details class="doc-details">
           <summary>Which games are supported?</summary>
           <div class="doc-details-body">
-            <p>Currently <strong>Chess</strong>, <strong>Breakthrough</strong> and <strong>Israelis</strong>. Each game is registered independently, so you can enter different AG Champions for each.</p>
+            <p>Currently <strong>Chess</strong>, <strong>Breakthrough</strong>, <strong>Israelis</strong> and <strong>Israelis Hold'em</strong>. Each game is registered independently, so you can enter different AG Champions for each.</p>
+            <p><strong>Israelis Hold'em rules.</strong> Israelis Hold'em is Israelis with a different deal. Each deal gives every player 8 hidden tiles, dealt at random one at a time. The Israelis group rule applies during the deal: after a player is dealt a double (or a <code>(0,X)</code> tile), they get no other tile of that group until the opponent was dealt one or already holds 8. The other 12 tiles stay unused and secret. A player sees only their own tiles. White starts each deal. After all 16 dealt tiles are played, all 28 tiles are reshuffled and 8 each are dealt again; the board stays as it is. If a step of the tile cannot be played, the rest of the tile is dropped and the turn passes; bearing off the 15th checker always wins first. A game is drawn only if a whole round passes with no step played by either side, or after 300 rounds.</p>
           </div>
         </details>
         <details class="doc-details">
@@ -583,7 +584,7 @@
           <dt id="term-sha">SHA</dt>
           <dd>The unique ID of a commit. The platform records (pins) the SHA of your model repo to detect changes.</dd>
           <dt id="term-shiri">ShiRi</dt>
-          <dd>The AI opponent built into the platform. It plays Chess, Breakthrough and Israelis using <a href="#term-mcvs">MCVS</a>. Your AG Champion can play it in an unrated game that you watch: see <a href="#shiri">Playing against ShiRi</a>.</dd>
+          <dd>The AI opponent built into the platform. It plays Chess, Breakthrough, Israelis and Israelis Hold'em using <a href="#term-mcvs">MCVS</a>. Your AG Champion can play it in an unrated game that you watch: see <a href="#shiri">Playing against ShiRi</a>.</dd>
           <dt id="term-thinking-time">Thinking time</dt>
           <dd>A target pace for AI moves that you set when you create or join a game. It is not a hard guarantee. In a ShiRi game you set it twice: once for your AI and once for ShiRi, who uses it as her search time per move.</dd>
           <dt id="term-uci">UCI notation</dt>

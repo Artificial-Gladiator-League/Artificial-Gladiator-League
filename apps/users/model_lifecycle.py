@@ -67,12 +67,13 @@ def ensure_user_dirs(user_id: int) -> Path:
       {root}/user_{id}/chess/{model,data}/
       {root}/user_{id}/breakthrough/{model,data}/
       {root}/user_{id}/israelis/{model,data}/
+      {root}/user_{id}/israelis_holdem/{model,data}/
 
     Returns the base user dir Path.
     """
     base = _user_base_dir(user_id)
     try:
-        for game in ("chess", "breakthrough", "israelis"):
+        for game in ("chess", "breakthrough", "israelis", "israelis_holdem"):
             game_dir = base / game
             model_dir = game_dir / "model"
             data_dir = game_dir / "data"

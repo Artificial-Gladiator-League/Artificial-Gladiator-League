@@ -119,6 +119,7 @@ class Tournament(models.Model):
         CHESS = "chess", "Chess"
         BREAKTHROUGH = "breakthrough", "Breakthrough"
         ISRAELIS = "israelis", "Israelis"
+        ISRAELIS_HOLDEM = "israelis_holdem", "Israelis Hold'em"
 
     description = models.TextField(blank=True)
     type = models.CharField(

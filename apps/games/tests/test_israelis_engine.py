@@ -1,7 +1,8 @@
-"""Rules of apps.games.israelis_engine: draft locks, tile moves, bar entry, bearing off."""
+"""Rules of apps.games.israelis_engine: draft locks, tile moves, bar entry, bearing off, blocked steps."""
 from django.test import SimpleTestCase
 
 from apps.games import israelis_engine as E
+from apps.games import israelis_holdem_engine as H
 
 
 def _play_state(points: dict, hand_w=("12",), hand_b=("34",), bar=None):
@@ -77,11 +78,103 @@ class TileMoveTests(SimpleTestCase):
         E.play_tile(s, "w", "05")
         self.assertEqual(s["pending"]["dice"], [5])
 
-    def test_stuck_with_moves_left_is_a_draw(self):
+
+class BlockedStepTests(SimpleTestCase):
+    """Blocked steps are dropped; a win beats everything; draws need a round with no step."""
+
+    def test_bar_checker_with_blocked_entry_drops_the_tile_and_passes_the_turn(self):
         # White on the bar, Black holds every entry point 19..24.
-        s = _play_state({p: -2 for p in range(19, 25)} | {6: 2}, hand_w=("12",), bar={"w": 1})
+        s = _play_state({p: -2 for p in range(19, 25)} | {6: 2}, hand_w=("12", "56"), bar={"w": 1})
+        before = list(s["points"])
         self.assertTrue(E.play_tile(s, "w", "12")[0])
-        self.assertEqual(s["result"], {"winner": None, "reason": "no_legal_move"})
+        self.assertIsNone(s["result"])
+        self.assertIsNone(s["pending"])
+        self.assertEqual(s["turn"], "b")
+        self.assertEqual(s["points"], before)
+        self.assertEqual(s["bar"]["w"], 1)
+        self.assertEqual(s["hands"]["w"], ["56"])
+        self.assertEqual(s["played"][-1], {"player": "w", "tile": "12"})
+        self.assertFalse(s["round_steps"])
+
+    def test_double_with_only_two_of_four_steps_playable(self):
+        # 12 -> 9 -> 6 can be played, 6 -> 3 is blocked by two Black checkers.
+        s = _play_state({12: 1, 3: -2, 20: -2}, hand_w=("33", "12"))
+        self.assertTrue(E.play_tile(s, "w", "33")[0])
+        self.assertTrue(E.move(s, "w", 12, 9)[0])
+        self.assertIsNotNone(s["pending"])
+        self.assertTrue(E.move(s, "w", 9, 6)[0])                 # the 3rd and 4th steps are lost
+        self.assertIsNone(s["result"])
+        self.assertIsNone(s["pending"])
+        self.assertEqual(s["turn"], "b")
+        self.assertEqual(s["points"][6], 1)
+        self.assertEqual(s["points"][12], 0)
+        self.assertTrue(s["round_steps"])
+        self.assertFalse(E.done(s, "w")[0])                      # nothing left to confirm
+
+    def test_last_checker_borne_off_with_the_first_step_is_a_win_not_a_draw(self):
+        s = _play_state({2: 1, 19: -2}, hand_w=("33", "12"))
+        s["off"]["w"] = 14
+        self.assertTrue(E.play_tile(s, "w", "33")[0])
+        self.assertIsNone(s["result"])
+        self.assertTrue(E.move(s, "w", 2, "off")[0])             # three steps of the tile stay unplayed
+        self.assertEqual(s["result"], {"winner": "w", "reason": "bear_off"})
+
+    def test_round_without_any_step_is_a_draw(self):
+        # Both players are on the bar and every entry point is blocked.
+        points = {p: 2 for p in range(1, 7)} | {p: -2 for p in range(19, 25)}
+        s = _play_state(points, hand_w=("12",), hand_b=("34",), bar={"w": 1, "b": 1})
+        self.assertTrue(E.play_tile(s, "w", "12")[0])
+        self.assertIsNone(s["result"])
+        self.assertEqual(s["turn"], "b")
+        self.assertTrue(E.play_tile(s, "b", "34")[0])
+        self.assertEqual(s["result"], {"winner": None, "reason": "no_progress"})
+
+    def test_round_with_a_step_starts_a_new_selection(self):
+        s = _play_state({13: 1, 1: -1}, hand_w=("05",), hand_b=("05",))
+        E.play_tile(s, "w", "05")
+        self.assertTrue(E.move(s, "w", 13, 8)[0])
+        self.assertTrue(E.done(s, "w")[0])
+        self.assertTrue(E.play_tile(s, "b", "05")[0])
+        self.assertTrue(E.move(s, "b", 1, 6)[0])
+        self.assertTrue(E.done(s, "b")[0])
+        self.assertIsNone(s["result"])
+        self.assertEqual(s["phase"], "selection")
+        self.assertFalse(s["round_steps"])                       # reset for the new round
+
+    def test_draw_after_the_round_cap(self):
+        s = _play_state({13: 1, 1: -1}, hand_w=("05",), hand_b=())
+        s["rounds"] = E.MAX_ROUNDS - 1
+        E.play_tile(s, "w", "05")
+        E.move(s, "w", 13, 8)
+        E.done(s, "w")
+        self.assertEqual(s["result"], {"winner": None, "reason": "round_cap"})
+
+    def test_holdem_round_without_any_step_is_a_draw(self):
+        points = {p: 2 for p in range(1, 7)} | {p: -2 for p in range(19, 25)}
+        s = H.new_state()
+        s["phase"] = "play"
+        s["points"] = [0] * 25
+        for p, n in points.items():
+            s["points"][p] = n
+        s["bar"] = {"w": 1, "b": 1}
+        s["hands"] = {"w": ["12"], "b": ["34"]}
+        self.assertTrue(H.play_tile(s, "w", "12")[0])
+        self.assertTrue(H.play_tile(s, "b", "34")[0])
+        self.assertEqual(s["result"], {"winner": None, "reason": "no_progress"})
+
+    def test_holdem_blocked_tile_passes_the_turn_and_the_deal_goes_on(self):
+        s = H.new_state()
+        s["phase"] = "play"
+        s["points"] = [0] * 25
+        for p in range(19, 25):
+            s["points"][p] = -2
+        s["points"][6] = 2
+        s["bar"] = {"w": 1, "b": 0}
+        s["hands"] = {"w": ["12", "56"], "b": ["34"]}
+        self.assertTrue(H.play_tile(s, "w", "12")[0])
+        self.assertIsNone(s["pending"])
+        self.assertEqual(s["turn"], "b")
+        self.assertIsNone(s["result"])
 
 
 class BarEntryTests(SimpleTestCase):

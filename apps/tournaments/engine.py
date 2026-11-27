@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from apps.games.breakthrough_engine import STARTING_FEN as BT_STARTING_FEN
 from apps.games.israelis_engine import AI_STARTING_FEN as ISR_STARTING_FEN
+from apps.games.israelis_holdem_engine import AI_STARTING_FEN as ISH_STARTING_FEN  # undealt
 
 if TYPE_CHECKING:
     from apps.users.models import CustomUser
@@ -38,6 +39,8 @@ def _starting_fen(game_type: str) -> str:
         return BT_STARTING_FEN
     if game_type == "israelis":
         return ISR_STARTING_FEN
+    if game_type == "israelis_holdem":
+        return ISH_STARTING_FEN
     return chess.STARTING_FEN
 
 

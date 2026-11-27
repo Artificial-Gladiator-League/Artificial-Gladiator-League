@@ -23,8 +23,18 @@
 #     (0,X) = one move of X, (0,0) = pass.
 #   • When all 28 tiles are played a new Selection
 #     phase starts.
-#   • If the mover still has moves to make with the
-#     tile but no legal move, the game is a draw.
+#   • Blocked steps are dropped: the mover plays as
+#     many steps of the tile as legally possible, in
+#     order.  When a step cannot be played, the rest
+#     of the tile is lost and the turn passes (a tile
+#     with no playable step is simply used up).  There
+#     is no "play the larger die" rule.
+#   • Bearing off the 15th checker wins at once, even
+#     with steps left on the tile (checked first).
+#   • A draw happens only if a whole round (all 28
+#     tiles played) passes with no step played by
+#     either player, or, as a safety net, after
+#     MAX_ROUNDS rounds.
 #
 # Board encoding (absolute points 1..24):
 #   points[p] > 0 → White checkers, < 0 → Black.
@@ -66,6 +76,7 @@ FEN_PREFIX = "israelis"
 
 CHECKERS = 15
 HAND_SIZE = 14
+MAX_ROUNDS = 300  # safety net for AI playouts: a draw after this many rounds
 BAR = "bar"
 OFF = "off"
 
@@ -153,6 +164,8 @@ def new_state(ai: bool = False) -> dict:
         "selected": None,
         "pending": None,
         "turns": 0,
+        "rounds": 0,          # rounds completed so far
+        "round_steps": False,  # True once any step was played in the current round
         "result": None,
     }
 
@@ -251,6 +264,7 @@ def _start_new_selection(state: dict) -> None:
     state["played"] = []
     state["draft_log"] = []
     state["selected"] = None
+    state["round_steps"] = False
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -386,12 +400,33 @@ def _check_turn(state: dict, color: str) -> str:
     return ""
 
 
-def _after_step_or_tile(state: dict, color: str) -> None:
-    """Win / stalemate-draw checks after the board or the remaining moves changed."""
+def end_turn(state: dict, color: str, new_round=None) -> None:
+    """Clear the tile, pass the turn; when both hands are empty the round is over.
+
+    A round without a single step played is a draw, as is the ``MAX_ROUNDS``-th round;
+    otherwise ``new_round`` (default: a new Selection phase) starts the next one.
+    """
+    state["pending"] = None
+    state["turns"] += 1
+    state["turn"] = opponent(color)
+    if state["hands"][WHITE] or state["hands"][BLACK]:
+        return
+    state["rounds"] = state.get("rounds", 0) + 1
+    if not state.get("round_steps", True):
+        state["result"] = {"winner": None, "reason": "no_progress"}
+    elif state["rounds"] >= MAX_ROUNDS:
+        state["result"] = {"winner": None, "reason": "round_cap"}
+    else:
+        (new_round or _start_new_selection)(state)
+
+
+def _after_step_or_tile(state: dict, color: str, new_round=None) -> None:
+    """Win first (even with steps left on the tile); then a blocked step drops the rest of
+    the tile and the turn passes."""
     if state["off"][color] >= CHECKERS:
         state["result"] = {"winner": color, "reason": "bear_off"}
     elif state["pending"]["dice"] and not legal_steps(state):
-        state["result"] = {"winner": None, "reason": "no_legal_move"}
+        end_turn(state, color, new_round)
 
 
 def select_tile(state: dict, color: str, tile) -> tuple[bool, str]:
@@ -410,7 +445,7 @@ def select_tile(state: dict, color: str, tile) -> tuple[bool, str]:
     return True, ""
 
 
-def play_tile(state: dict, color: str, tile) -> tuple[bool, str]:
+def play_tile(state: dict, color: str, tile, new_round=None) -> tuple[bool, str]:
     err = _check_turn(state, color)
     if err:
         return False, err
@@ -423,11 +458,11 @@ def play_tile(state: dict, color: str, tile) -> tuple[bool, str]:
     state["played"].append({"player": color, "tile": tile})
     state["selected"] = None
     state["pending"] = {"tile": tile, "dice": tile_dice(tile), "steps": []}
-    _after_step_or_tile(state, color)
+    _after_step_or_tile(state, color, new_round)
     return True, ""
 
 
-def move(state: dict, color: str, frm, to) -> tuple[bool, str]:
+def move(state: dict, color: str, frm, to, new_round=None) -> tuple[bool, str]:
     err = _check_turn(state, color)
     if err:
         return False, err
@@ -443,21 +478,18 @@ def move(state: dict, color: str, frm, to) -> tuple[bool, str]:
     hit = apply_step(state, color, frm, to)
     pending["dice"].remove(die)
     pending["steps"].append({"from": frm, "to": to, "die": die, "hit": hit})
-    _after_step_or_tile(state, color)
+    state["round_steps"] = True
+    _after_step_or_tile(state, color, new_round)
     return True, ""
 
 
-def done(state: dict, color: str) -> tuple[bool, str]:
+def done(state: dict, color: str, new_round=None) -> tuple[bool, str]:
     err = _check_turn(state, color)
     if err:
         return False, err
     if not awaiting_done(state):
         return False, "Use all of the tile's moves before pressing Done."
-    state["pending"] = None
-    state["turns"] += 1
-    state["turn"] = opponent(color)
-    if not state["hands"][WHITE] and not state["hands"][BLACK]:
-        _start_new_selection(state)
+    end_turn(state, color, new_round)
     return True, ""
 
 
@@ -617,10 +649,10 @@ def sample_model_positions() -> list[tuple[str, str]]:
     tile = next(t for t in sorted(s["hands"][WHITE]) if len(tile_dice(t)) == 2)
     play_tile(s, WHITE, tile)
     out.append((model_position(s), s["turn"]))                   # move
-    while s["pending"]["dice"] and not s["result"]:
+    while s["pending"] and s["pending"]["dice"] and not s["result"]:
         st = legal_steps(s)[0]
         move(s, WHITE, st["from"], st["to"])
-    if not s["result"]:
+    if s["pending"] and not s["result"]:
         out.append((model_position(s), s["turn"]))               # done
     return out
 
@@ -639,7 +671,7 @@ def load(game: Game) -> dict:
 def make_action(game: Game, color: str, action: str, data: dict | None = None, rng=None) -> tuple[bool, str]:
     """Validate and apply an action to a Game instance (caller saves).
 
-    The outcome (bear-off win / stalemate draw) is written onto the game.
+    The outcome (bear-off win / zero-progress or round-cap draw) is written onto the game.
     """
     if game.is_finished:
         return False, "Game is already finished."

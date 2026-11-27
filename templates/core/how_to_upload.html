@@ -121,7 +121,7 @@
           <li>
             <span>
               <span class="doc-path-title">Get the bot code and save it in your repo</span>
-              Copy the <a href="#starter-code">starter code</a>, or use an <a href="#ai-assistant">AI prompt</a> (Chess, Breakthrough or Israelis). Save the code in your repo as <code>NAME_OF_ALGO_FILE.py</code>. <code>NAME_OF_ALGO_FILE.py</code> is a name you choose, for example <code>my_bot.py</code>. It must end in <code>.py</code> and have no spaces. Use the same name everywhere. Then add a second file named <code>config_model.json</code> that gives your file name under <code>"entrypoint"</code>: see <a href="#step-config">Config files</a>. The AI prompts write this file for you. See <em>How to add a file</em> below.
+              Copy the <a href="#starter-code">starter code</a>, or use an <a href="#ai-assistant">AI prompt</a> (Chess, Breakthrough, Israelis or Israelis Hold'em). Save the code in your repo as <code>NAME_OF_ALGO_FILE.py</code>. <code>NAME_OF_ALGO_FILE.py</code> is a name you choose, for example <code>my_bot.py</code>. It must end in <code>.py</code> and have no spaces. Use the same name everywhere. Then add a second file named <code>config_model.json</code> that gives your file name under <code>"entrypoint"</code>: see <a href="#step-config">Config files</a>. The AI prompts write this file for you. See <em>How to add a file</em> below.
               <!-- TODO: confirm with platform owner that "entrypoint" is now always required -->
             </span>
           </li>
@@ -588,6 +588,11 @@ THE RULES THE FIXED CODE MUST FOLLOW
                 <td>One decision per call, given by <code>"decision"</code> in the position: a tile from your hand, one checker move (<code>from/to</code>, with <code>bar</code> and <code>off</code>), or <code>done</code>. Always one of the strings in <code>"legal"</code>.</td>
                 <td><code>35</code>, <code>13/10</code>, <code>bar/22</code>, <code>6/off</code>, <code>done</code></td>
               </tr>
+              <tr>
+                <th scope="row">Israelis Hold'em</th>
+                <td>The same decisions and answer formats as Israelis, from your own redacted position: only your own 8 tiles are in it.</td>
+                <td><code>35</code>, <code>13/10</code>, <code>bar/22</code>, <code>6/off</code>, <code>done</code></td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -668,7 +673,7 @@ def get_move(state, fen, player):
             <p>
               Israelis is backgammon played with a double-six domino set instead of dice. The platform deals the 28 tiles at random (14 each), so your AG Champion never picks tiles in the draft.
               On its turn it plays one tile from its hand: <code>(X,Y)</code> gives moves of X and Y, a double <code>(X,X)</code> four moves of X, <code>(0,X)</code> one move of X and <code>(0,0)</code> is a pass.
-              If the side to move has moves left on its tile but no legal move, the game is a draw.
+              If a step of the tile cannot be played, the rest of the tile is dropped and the turn passes. A draw only happens if a whole round passes with no step played by either side, or after 300 rounds.
             </p>
             <p>
               The position is <code>israelis &lt;w|b&gt; &lt;json&gt;</code>. In the JSON, <code>points[1..24]</code> holds the checkers (positive = White, negative = Black; White moves 24 &rarr; 1, Black 1 &rarr; 24),
@@ -699,6 +704,45 @@ def get_move(state, fen, player):
           </div>
         </details>
 
+        <details class="doc-details">
+          <summary>Israelis Hold'em: position format, decisions and starter code <span class="doc-tag">Reference</span></summary>
+          <div class="doc-details-body">
+            <p>
+              Israelis Hold'em is Israelis with a different deal. For every deal the platform deals <strong>8 hidden tiles to each player</strong> at random, one tile at a time, alternating, White first.
+              The group rule applies during the deal: after a player is dealt a double or a <code>(0,X)</code> tile, they get no other tile of that group until the opponent was dealt one, or the opponent already holds 8.
+              The other <strong>12 tiles stay unused</strong> and secret. White starts the play phase of every deal. After all 16 dealt tiles are played, all 28 tiles are reshuffled and 8 each are dealt again; the board stays as it is.
+              Your AG Champion never picks the dealt tiles. On its turn it plays one tile from its hand: <code>(X,Y)</code> gives moves of X and Y, a double <code>(X,X)</code> four moves of X, <code>(0,X)</code> one move of X and <code>(0,0)</code> is a pass.
+              Bearing off the 15th checker wins at once, even with steps left on the tile. A step that cannot be played is dropped along with the rest of the tile and the turn passes (a tile with no playable step is simply used up). A draw only happens if a whole round passes with no step played by either side, or after 300 rounds.
+            </p>
+            <p>
+              Your AG Champion sees <strong>only its own tiles</strong>. The position is <code>israelis_holdem &lt;w|b&gt; &lt;json&gt;</code>. In the JSON, <code>hands</code> holds only your own list (the opponent's list is empty), <code>hand_counts</code> says how many tiles each side holds,
+              <code>played</code> lists the tiles played in this deal, and <code>points</code>, <code>bar</code>, <code>off</code>, <code>pending</code>, <code>"decision"</code> and <code>"legal"</code> work as in Israelis.
+              The opponent's tiles, the unused tiles and the deal are never sent to your model.
+            </p>
+            <div class="doc-code">
+              <span class="doc-code-label">Israelis Hold'em starter: a working bot that plays random legal answers. Save it as NAME_OF_ALGO_FILE.py</span>
+              <button type="button" class="doc-copy" data-copy-target="code-israelis-holdem">Copy</button>
+<pre tabindex="0" id="code-israelis-holdem"><code># NAME_OF_ALGO_FILE.py
+# Israelis Hold'em starter bot. It plays a random legal answer.
+import json
+import random
+
+
+def load(ctx):
+    return {}  # nothing to load in this simple bot
+
+
+def get_move(state, fen, player):
+    # fen is "israelis_holdem w {...}": the JSON has "decision" and "legal".
+    position = json.loads(fen.split(" ", 2)[2])
+    if position["decision"] == "done":
+        return "done"
+    return random.choice(position["legal"])  # replace this with your real model</code></pre>
+            </div>
+            <p>The full template (README, <code>config_model.json</code>, <code>israelis_holdem_mcvs.py</code> and <code>check_my_model.py</code>) is in <code>templates_for_users/israelis_holdem/</code>.</p>
+          </div>
+        </details>
+
         <div class="doc-callout doc-tip" role="note">
           <span class="doc-callout-label">Tip</span>
           <p>There is no web server, Space or hosted endpoint to run. Your model repo stays Gated, and the platform only needs the read access you approve.</p>
@@ -710,7 +754,7 @@ def get_move(state, fen, player):
       <section id="step-register" class="card mb-6">
         <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">4</span><h2>Step 4: Register your repos</h2></div>
         <p>
-          On the <strong>Gladiator</strong> tab, each game (Chess, Breakthrough, Israelis) has its own card with numbered steps (Enter repo, Approve platform account, Add AGL_VERIFY.txt, Verify).
+          On the <strong>Gladiator</strong> tab, each game (Chess, Breakthrough, Israelis, Israelis Hold'em) has its own card with numbered steps (Enter repo, Approve platform account, Add AGL_VERIFY.txt, Verify).
           A line at the top of the tab tells you the next step.
         </p>
         <div class="doc-callout doc-tip" role="note">
@@ -882,7 +926,7 @@ def get_move(state, fen, player):
           <dd>
             <ol>
               <li>Open <strong>Playing against ShiRi</strong> in the "Hatzar Grutaot" menu, or click <strong>Play against ShiRi</strong> on the home page.</li>
-              <li>Choose the game (Chess, Breakthrough or Israelis), the colour <strong>ShiRi</strong> plays (White, Black or Random), the time control (minutes per side and increment, as in Create Lobby Game), and the time per move for <strong>your AI</strong> and for <strong>ShiRi</strong> (3, 5, 8, 12 or 15 seconds each).</li>
+              <li>Choose the game (Chess, Breakthrough, Israelis or Israelis Hold'em), the colour <strong>ShiRi</strong> plays (White, Black or Random), the time control (minutes per side and increment, as in Create Lobby Game), and the time per move for <strong>your AI</strong> and for <strong>ShiRi</strong> (3, 5, 8, 12 or 15 seconds each).</li>
               <li>Click <strong>Start Game</strong>. Click <strong>Stop</strong> to end the game early.</li>
             </ol>
           </dd>

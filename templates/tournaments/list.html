@@ -30,7 +30,7 @@
           <span class="text-xs text-gray-500 uppercase font-semibold">
             {{ tournament.get_type_display }}
           </span>
-          <span class="text-xs font-semibold px-2 py-0.5 rounded {% if tournament.game_type == 'breakthrough' %}bg-blue-900/40 text-blue-300{% elif tournament.game_type == 'israelis' %}isr-badge{% else %}bg-green-900/40 text-green-300{% endif %}">
+          <span class="text-xs font-semibold px-2 py-0.5 rounded {% if tournament.game_type == 'breakthrough' %}bg-blue-900/40 text-blue-300{% elif tournament.game_type == 'israelis' or tournament.game_type == 'israelis_holdem' %}isr-badge{% else %}bg-green-900/40 text-green-300{% endif %}">
             {{ tournament.get_game_type_display }}
           </span>
         </div>

@@ -4,7 +4,8 @@ Board state: the site's Israelis state dict (or its ``"israelis w {...}"`` FEN s
 start of a turn (Play phase, no tile being played).
 Moves: a whole turn = one tile plus the checker moves made with it, as the opaque tuple
 ``(tile, ((from, to), ...))``; wire format ``"35:13/10,10/5"`` (``bar`` / ``off`` literal).
-A turn that stops before the tile's moves are used up is the stalemate draw of the rules.
+A turn that stops before the tile's moves are used up is a blocked tile: its remaining steps are
+dropped and the turn passes (only a whole round without any step is a draw, see ``push``).
 Selection phases are not decisions for ShiRi: the site drafts at random, so a new Selection
 inside the search is a (seeded) random draft as well.
 
@@ -62,6 +63,8 @@ def _clone(s: dict) -> dict:
         "selected": None,
         "pending": None,
         "turns": s.get("turns", 0),
+        "rounds": s.get("rounds", 0),
+        "round_steps": bool(s.get("round_steps", True)),
         "result": None,
     }
 
@@ -101,22 +104,19 @@ class IsraelisState(GameState):
 
     # ---------------------------------------------------------------- move generation
     def _sequences(self, color: str, dice: list[int]):
-        """Every distinct end position of a full use of ``dice`` (or a bear-off win), plus one
-        sequence that gets stuck early (the stalemate draw), if any."""
+        """Every distinct end position of playing ``dice`` as far as legally possible: a full
+        use, a bear-off win, or a sequence that gets blocked (its remaining steps are dropped)."""
         finals: dict = {}
-        stuck = None
         visited = set()
         start = _board(self.s)
 
         def rec(board, remaining, steps):
-            nonlocal stuck
             if board["off"][color] >= E.CHECKERS or not remaining:
                 finals.setdefault(_key(board), steps)
                 return
             opts = _steps_from(board, color, remaining)
             if not opts:
-                if stuck is None or len(steps) < len(stuck):
-                    stuck = steps
+                finals.setdefault(_key(board), steps)
                 return
             for o in opts:
                 child = {"points": board["points"][:], "bar": dict(board["bar"]), "off": dict(board["off"])}
@@ -130,7 +130,7 @@ class IsraelisState(GameState):
                 rec(child, rem, steps + ((o["from"], o["to"]),))
 
         rec(start, list(dice), ())
-        return list(finals.values()), stuck
+        return list(finals.values())
 
     def legal_moves(self) -> list:
         if self._moves is None:
@@ -142,10 +142,7 @@ class IsraelisState(GameState):
                     if not dice:
                         moves.append((tile, ()))
                         continue
-                    full, stuck = self._sequences(color, dice)
-                    moves.extend((tile, steps) for steps in full)
-                    if stuck is not None:
-                        moves.append((tile, stuck))
+                    moves.extend((tile, steps) for steps in self._sequences(color, dice))
             self._moves = moves
         return self._moves
 
@@ -157,18 +154,21 @@ class IsraelisState(GameState):
         s["played"].append({"player": color, "tile": tile})
         for frm, to in steps:
             E.apply_step(s, color, frm, to)
+        if steps:
+            s["round_steps"] = True
         self._moves = None
         self._uci = None
         if s["off"][color] >= E.CHECKERS:
             self._result = WHITE if color == E.WHITE else BLACK
             return
-        if len(steps) < len(E.tile_dice(tile)):
-            self._result = DRAW  # stuck with moves left: the stalemate rule
-            return
         s["turn"] = E.opponent(color)
         s["turns"] = s.get("turns", 0) + 1
         self._ply += 1
         if not s["hands"][E.WHITE] and not s["hands"][E.BLACK]:
+            s["rounds"] = s.get("rounds", 0) + 1
+            if not s["round_steps"] or s["rounds"] >= E.MAX_ROUNDS:
+                self._result = DRAW
+                return
             E._start_new_selection(s)
             E.draft_auto(s, random.Random(hash((_key(s), self._ply))))
             s["draft_log"] = []
@@ -244,9 +244,8 @@ class IsraelisState(GameState):
 
     # ---------------------------------------------------------------- playouts
     def _walk(self, color: str, dice: list[int], rng):
-        """One random use of ``dice`` that prefers bearing off, then landing on own points
-        (hitting / leaving blots makes the stalemate draw far more likely); returns
-        (steps, complete)."""
+        """One random use of ``dice`` that prefers bearing off, then landing on own points;
+        returns (steps, complete). An incomplete walk is a blocked tile: its rest is dropped."""
         board = _board(self.s)
         remaining = list(dice)
         steps = []

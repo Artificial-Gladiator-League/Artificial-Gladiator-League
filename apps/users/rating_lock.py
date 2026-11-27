@@ -34,7 +34,7 @@ MANDATORY_RATED_GAMES = 30
 
 # Game types without a legacy CustomUser fallback: with no UserGameModel there is no
 # model to lock, and the legacy (chess) counters on CustomUser are never touched.
-NO_LEGACY_FALLBACK_GAME_TYPES = frozenset({"israelis"})
+NO_LEGACY_FALLBACK_GAME_TYPES = frozenset({"israelis", "israelis_holdem"})
 
 
 def _get_game_model(user: CustomUser, game_type: str) -> UserGameModel | None:

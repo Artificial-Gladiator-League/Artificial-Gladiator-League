@@ -43,16 +43,21 @@ TIME_CONTROLS = [
 
 # Game types whose featured lobby boards / "next live AI game" are AI-vs-AI chess boards.
 AI_GAME_TYPES = (Game.GameType.CHESS, Game.GameType.BREAKTHROUGH)
+ISRAELIS_TYPES = (Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM)
+LOBBY_GAME_TYPES = {Game.GameType.CHESS, Game.GameType.BREAKTHROUGH, *ISRAELIS_TYPES}
 
 
 def _starting_fen(game_type: str, ai: bool = True) -> str:
     from . import breakthrough_engine as bt
     from . import israelis_engine as isr
+    from . import israelis_holdem_engine as holdem
 
     if game_type == Game.GameType.BREAKTHROUGH:
         return bt.STARTING_FEN
     if game_type == Game.GameType.ISRAELIS:
         return isr.AI_STARTING_FEN if ai else isr.STARTING_FEN
+    if game_type == Game.GameType.ISRAELIS_HOLDEM:
+        return holdem.AI_STARTING_FEN if ai else holdem.STARTING_FEN  # undealt: each game deals its own
     return chess.STARTING_FEN
 
 
@@ -70,14 +75,14 @@ def _classify_time_control(tc: str) -> str:
 
 
 def _isr_uses_models(game) -> bool:
-    from . import israelis_engine as isr
-    return isr.uses_models(game)
+    from . import israelis_family as fam
+    return fam.uses_models(game)
 
 
 def _player_name(user, game) -> str:
     """Name shown for a player: the AI's name, or the username at Israelis human tables."""
-    from . import israelis_engine as isr
-    if not isr.uses_models(game):
+    from . import israelis_family as fam
+    if not fam.uses_models(game):
         return user.username
     return user.ai_name or user.username
 
@@ -106,7 +111,7 @@ def _build_waiting_game_data(game, user=None) -> dict | None:
         "variant": _classify_time_control(game.time_control).capitalize(),
         "game_type": game.game_type,
         "game_type_label": Game.GameType(game.game_type).label,
-        "israelis_human": game.game_type == Game.GameType.ISRAELIS and not _isr_uses_models(game),
+        "israelis_human": game.game_type in ISRAELIS_TYPES and not _isr_uses_models(game),
         "table_full": table_full,
         "is_host": user is not None and host.pk == user.pk,
         "join_url": reverse("games:join_game", args=[game.pk]),
@@ -221,6 +226,7 @@ def _serialize_live_ai_games(games):
 def _random_finished_game(guest: bool = False):
     qs = (
         Game.objects.exclude(result=Game.Result.NONE)
+        .exclude(game_type=Game.GameType.ISRAELIS_HOLDEM)  # its current_fen holds the hands
         .filter(white__isnull=False, black__isnull=False, is_guest_game=guest)
         .select_related("white", "black", "winner")
     )
@@ -268,11 +274,12 @@ _DEMO_SEQUENCES = [
 
 
 def _serialize_display_game(game, *, is_live, slot=0):
+    holdem = game.game_type == Game.GameType.ISRAELIS_HOLDEM  # hands live in current_fen / move_list
     white_name = game.white.ai_name or game.white.username
     black_name = game.black.ai_name or game.black.username
     white_fide = game.white.get_fide_title()
     black_fide = game.black.get_fide_title()
-    preview_moves = _preview_moves(game)
+    preview_moves = [] if holdem else _preview_moves(game)
     base_seconds, increment_seconds = game.parse_time_control()
 
     # Fall back to a demo opening if the game has fewer than 2 recorded moves
@@ -296,7 +303,7 @@ def _serialize_display_game(game, *, is_live, slot=0):
         "black_time": int(game.black_time),
         "base_seconds": int(base_seconds),
         "increment_seconds": int(increment_seconds),
-        "current_fen": game.current_fen or chess.STARTING_FEN,
+        "current_fen": "" if holdem else (game.current_fen or chess.STARTING_FEN),
         "is_live": is_live,
         "spectate_url": reverse("games:spectate", args=[game.pk]),
         "preview_moves_json": json.dumps(preview_moves),
@@ -545,6 +552,7 @@ def shiri_page(request):
     )
     initial_game = request.GET.get("game", "chess")
     from . import israelis_engine as isr
+    from . import israelis_holdem_engine as holdem
     return render(request, "games/shiri.html", {
         "thinking_choices": THINKING_CHOICES,
         "base_minutes_choices": BASE_MINUTES_CHOICES,
@@ -553,6 +561,7 @@ def shiri_page(request):
         "default_increment": DEFAULT_INCREMENT,
         "initial_game": initial_game if initial_game in SUPPORTED_GAMES else "chess",
         "israelis_preview": isr.client_view(isr.new_state()),
+        "israelis_holdem_preview": holdem.view_for(holdem.new_state(), None),
     })
 
 
@@ -563,9 +572,14 @@ def israelis_replay(request, game_id):
     """
     from . import israelis_engine as isr
 
-    game = get_object_or_404(Game, pk=game_id, game_type=Game.GameType.ISRAELIS)
+    game = get_object_or_404(Game, pk=game_id, game_type__in=ISRAELIS_TYPES)
     if not can_view_game(request.user, game):
         raise Http404
+    if game.game_type == Game.GameType.ISRAELIS_HOLDEM:
+        # Replayed in full on the server, redacted afterwards: board and played tiles only.
+        from . import israelis_holdem_engine as holdem
+        events, views = holdem.replay_views(game.move_list)
+        return JsonResponse({"snapshots": views, "events": ["Start"] + events})
     keep = ("phase", "turn", "points", "bar", "off", "hands", "played", "pending", "turns", "result", "pool")
     state = isr.new_state()
 
@@ -594,17 +608,17 @@ def create_lobby_game(request):
     ajax = _wants_json(request)
     from .consumers import has_repo_for_game_type
     game_type = request.POST.get("game_type", Game.GameType.CHESS)
-    if game_type not in {Game.GameType.CHESS, Game.GameType.BREAKTHROUGH, Game.GameType.ISRAELIS}:
+    if game_type not in LOBBY_GAME_TYPES:
         game_type = Game.GameType.CHESS
     # Israelis modes: Human vs Human (human table), Human vs ShiRi (ShiRi page) or AI vs AI.
     israelis_mode = request.POST.get("israelis_mode")
-    if game_type == Game.GameType.ISRAELIS and israelis_mode == "shiri":
-        dest = reverse("games:shiri") + "?game=israelis"
+    if game_type in ISRAELIS_TYPES and israelis_mode == "shiri":
+        dest = reverse("games:shiri") + "?game=" + str(game_type)
         if ajax:
             return JsonResponse({"redirect": dest})
         return redirect(dest)
     # Israelis human tables need no model, so the model gates below do not apply.
-    human_table = game_type == Game.GameType.ISRAELIS and israelis_mode != "ai"
+    human_table = game_type in ISRAELIS_TYPES and israelis_mode != "ai"
     # Primary gate: user must have a repo for this specific game type
     if not human_table and not has_repo_for_game_type(request.user, game_type):
         _game_label = Game.GameType(game_type).label
@@ -685,7 +699,7 @@ def create_game(request):
     ajax = _wants_json(request)
     from .consumers import has_repo_for_game_type
     game_type = request.POST.get("game_type", Game.GameType.CHESS)
-    if game_type not in {Game.GameType.CHESS, Game.GameType.BREAKTHROUGH, Game.GameType.ISRAELIS}:
+    if game_type not in LOBBY_GAME_TYPES:
         game_type = Game.GameType.CHESS
     # Primary gate: user must have a repo for this specific game type
     if not has_repo_for_game_type(request.user, game_type):
@@ -754,8 +768,8 @@ def join_game(request, game_id):
     # Primary gate: user must have a repo for this specific game type
     # (not for Israelis human tables: no model plays there)
     from .consumers import has_repo_for_game_type
-    from . import israelis_engine as isr
-    human_table = not isr.uses_models(game)
+    from . import israelis_family as fam
+    human_table = not fam.uses_models(game)
     if not human_table and not has_repo_for_game_type(request.user, game.game_type):
         _game_label = Game.GameType(game.game_type).label
         _no_repo_msg = f"You can not create or join a game of {_game_label}. Please submit your Artificial Gladiator first."
@@ -892,18 +906,22 @@ def game_detail(request, game_id):
     paginator = Paginator(top_comments, 20)
     page_obj = paginator.get_page(request.GET.get("page", 1))
 
-    from . import israelis_engine as isr
+    from . import israelis_family as fam
 
     def _ai_name(user):
         if not user:
             return ""
-        if not isr.uses_models(game):
+        if not fam.uses_models(game):
             return user.username  # Israelis human table: people play, not AI models
         return user.ai_name or user.username
 
     israelis_view = None
-    if game.game_type == Game.GameType.ISRAELIS:
-        israelis_view = isr.client_view(isr.load(game))
+    israelis_events = []
+    if fam.is_family(game.game_type):
+        # Hold'em: the viewer is the seated player (never the owner of a bot, a spectator or a
+        # third party); events never contain the deal.
+        israelis_view = fam.game_view(game, fam.human_viewer(game, request.user))
+        israelis_events = fam.public_events(game.game_type, game.move_list)
 
     return render(request, "games/game_view.html", {
         "game": game,
@@ -914,7 +932,9 @@ def game_detail(request, game_id):
         "white_ai_name": _ai_name(game.white),
         "black_ai_name": _ai_name(game.black),
         "israelis_view": israelis_view,
-        "israelis_ai": game.game_type == Game.GameType.ISRAELIS and isr.uses_models(game),
+        "israelis_events": israelis_events,
+        "page_fen": "" if game.game_type == Game.GameType.ISRAELIS_HOLDEM else game.current_fen,
+        "israelis_ai": fam.is_family(game.game_type) and fam.uses_models(game),
     })
 
 
@@ -946,6 +966,7 @@ def spectate_game(request, game_id):
 
     return render(request, "games/spectate.html", {
         "game": game,
+            "page_fen": "" if game.game_type == Game.GameType.ISRAELIS_HOLDEM else game.current_fen,
         "base_seconds": base_sec,
         "increment": increment,
         "white_rank": white_rank,

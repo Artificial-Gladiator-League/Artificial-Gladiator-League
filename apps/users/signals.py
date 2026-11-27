@@ -30,7 +30,7 @@ from django.utils import timezone
 from apps.games.chess_engine import compute_elo_deltas
 from apps.games.models import Game
 from apps.users.models import CustomUser, UserGameModel
-from apps.games.israelis_engine import uses_models
+from apps.games.israelis_holdem_engine import uses_models  # dispatches by game_type
 
 log = logging.getLogger(__name__)
 

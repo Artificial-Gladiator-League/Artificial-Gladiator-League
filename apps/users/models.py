@@ -121,6 +121,11 @@ class CustomUser(AbstractUser):
         db_default=1200,
         help_text="ELO rating for Israelis games only.",
     )
+    elo_israelis_holdem = models.IntegerField(
+        default=1200,
+        db_default=1200,
+        help_text="ELO rating for Israelis Hold'em games only.",
+    )
     wins = models.IntegerField(default=0)
     losses = models.IntegerField(default=0)
     draws = models.IntegerField(default=0)
@@ -380,6 +385,7 @@ class CustomUser(AbstractUser):
         "chess": "elo_chess",
         "breakthrough": "elo_breakthrough",
         "israelis": "elo_israelis",
+        "israelis_holdem": "elo_israelis_holdem",
     }
 
     @classmethod
@@ -508,6 +514,7 @@ class UserGameModel(models.Model):
         CHESS = "chess", "Chess"
         BREAKTHROUGH = "breakthrough", "Breakthrough"
         ISRAELIS = "israelis", "Israelis"
+        ISRAELIS_HOLDEM = "israelis_holdem", "Israelis Hold'em"
 
     user = models.ForeignKey(
         CustomUser,

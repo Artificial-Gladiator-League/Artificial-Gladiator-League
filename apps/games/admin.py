@@ -14,6 +14,19 @@ class GameAdmin(admin.ModelAdmin):
         "elo_change_white", "elo_change_black",
         "current_fen", "move_list", "pgn",
     )
+    _HOLDEM_HIDDEN = ("current_fen", "move_list")  # the hands and the deal live here
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if obj is not None and obj.game_type == "israelis_holdem":
+            return tuple(f for f in fields if f not in self._HOLDEM_HIDDEN)
+        return fields
+
+    def get_exclude(self, request, obj=None):
+        exclude = list(super().get_exclude(request, obj) or [])
+        if obj is not None and obj.game_type == "israelis_holdem":
+            exclude += list(self._HOLDEM_HIDDEN)
+        return exclude or None
 
 
 @admin.register(Comment)
