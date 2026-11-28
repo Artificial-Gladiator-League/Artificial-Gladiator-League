@@ -59,7 +59,7 @@
     var orient = opts.orientation || myColor || W;
     var names = opts.names || {w: 'White', b: 'Black'};
     var readOnly = !!opts.readOnly;
-    var view = null, queued = null, selectedFrom = null, localSel = null;
+    var view = null, queue = [], selectedFrom = null, localSel = null;
     var lastRound = null, animating = false, animTimer = null, draftAsked = null, showDraft = false;
 
     root.innerHTML =
@@ -87,6 +87,7 @@
           '<div class="isr-buttons" data-ref="buttons">' +
             '<button type="button" class="btn-brand isr-btn" data-ref="playBtn" disabled>Play</button>' +
             '<button type="button" class="btn-outline isr-btn" data-ref="doneBtn" disabled>Done</button>' +
+            '<button type="button" class="btn-outline isr-btn" data-ref="backBtn" disabled title="Take back your last move">Back</button>' +
           '</div>' +
           '<button type="button" class="isr-link" data-ref="draftToggle">Show tile selection</button>' +
         '</div>' +
@@ -105,6 +106,9 @@
     }
     function canMove() { return myTurn() && !!view.pending && view.pending.dice.length > 0; }
     function canChoose() { return myTurn() && !view.pending; }
+    function canBack() {
+      return !readOnly && !!send && !!myColor && !!view && !animating && !view.result && view.undo_by === myColor;
+    }
     function steps() { return canMove() ? (view.legal_steps || []) : []; }
 
     /* ── board ─────────────────────────────── */
@@ -218,6 +222,13 @@
       ref.doneBtn.disabled = true;
       send({type: 'done'});
     });
+    ref.backBtn.addEventListener('click', function () {
+      if (!canBack()) return;
+      ref.backBtn.disabled = true;
+      localSel = null;
+      selectedFrom = null;
+      send({type: 'undo'});
+    });
     ref.draftToggle.addEventListener('click', function () {
       showDraft = !showDraft;
       if (view) render(view);
@@ -237,7 +248,8 @@
           .map(function (p) { return tileHtml(p.tile, '', c); }).join('');
       });
       ref.draftInfo.textContent = v.phase === 'selection' ? '— dealing tiles at random…' :
-        '— round ' + v.draft_round + ' · taking from A or B locks that group until the opponent takes from it';
+        '— round ' + v.draft_round + (v.starter && names[v.starter] ? ' · ' + names[v.starter] + ' starts' : '') +
+        ' · taking from A or B locks that group until the opponent takes from it';
     }
 
     function animateDraft(v) {
@@ -251,9 +263,8 @@
           animTimer = setTimeout(function () {
             animating = false;
             animTimer = null;
-            var next = queued || v;
-            queued = null;
-            render(next);
+            show(v);
+            replayQueue();
           }, 900);
           return;
         }
@@ -274,19 +285,45 @@
       var mover = names[v.turn], mine = !!myColor && v.turn === myColor && !readOnly;
       if (!v.pending) return mine ? 'Your turn — click a tile in your hand, then press Play.' : mover + ' is choosing a tile…';
       var label = tileLabel(v.pending.tile);
+      var played = ((v.pending.steps || []).map(function (s) { return s.from + '/' + s.to; })).join(', ');
       if (!v.pending.dice.length) {
-        return label + (v.pending.tile === '00' ? ' — pass. ' : ' — all moves used. ') +
+        return (mine ? '' : mover + ' played ') + label + (v.pending.tile === '00' ? ' — pass. ' : ' — all moves used' +
+               (played ? ' (' + played + ')' : '') + '. ') +
                (mine ? 'Press Done to end your turn.' : 'Waiting for ' + mover + ' to press Done…');
       }
-      return 'Playing ' + label + ' — moves left: ' + v.pending.dice.join(' · ') +
+      return (mine ? 'Playing ' : mover + ' plays ') + label + ' — moves left: ' + v.pending.dice.join(' · ') +
+             (!mine && played ? ' — played: ' + played : '') +
              (mine ? ' — click a checker, then its target.' : '');
     }
 
+    var REPLAY_STEP_MS = 700;
+
+    // States that arrive while the deal animation or a replay runs are kept in order and shown one
+    // by one afterwards, so the opponent's (ShiRi's) tile and steps after a re-deal are visible.
     function render(v) {
       if (!v) return;
-      if (animating) { queued = v; return; }
+      if (animating) { queue.push(v); return; }
+      show(v);
+    }
+
+    function replayQueue() {
+      if (animTimer || animating || !queue.length) return;
+      animating = true;
+      animTimer = setTimeout(function () {
+        animTimer = null;
+        animating = false;
+        var next = queue.shift();
+        if (next) show(next);
+        replayQueue();
+      }, REPLAY_STEP_MS);
+    }
+
+    function show(v) {
+      if (!v) return;
       if (lastRound === null) {
         lastRound = v.draft_round;
+      } else if (v.draft_round < lastRound) {
+        lastRound = v.draft_round;  // Back reversed a move across a re-deal
       } else if (v.draft_round > lastRound) {
         lastRound = v.draft_round;
         view = v;
@@ -316,6 +353,7 @@
       ref.playBtn.disabled = !(canChoose() && (localSel || v.selected));
       ref.doneBtn.disabled = !(myTurn() && v.can_done);
       ref.doneBtn.classList.toggle('isr-btn-ready', !ref.doneBtn.disabled);
+      ref.backBtn.disabled = !canBack();
     }
 
     return {
@@ -327,7 +365,7 @@
         ref.buttons.classList.toggle('hidden', !c || readOnly);
         if (view && !animating) render(view);
       },
-      destroy: function () { if (animTimer) clearTimeout(animTimer); root.innerHTML = ''; },
+      destroy: function () { if (animTimer) clearTimeout(animTimer); queue = []; root.innerHTML = ''; },
     };
   }
 

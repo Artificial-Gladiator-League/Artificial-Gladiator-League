@@ -152,7 +152,8 @@ def play_game(seed, strict=True, max_actions=100000):
             if strict and not st["result"] and st["phase"] == "play":
                 check(I.legal_answers(st), "no legal answers although the game is not over")
             events += new
-    return {"state": st, "events": events, "deals": deals, "round_steps": round_steps,
+    return {"state": st, "events": events, "deals": max(deals, st.get("draft_round", 0)),  # re-deals are immediate
+            "round_steps": round_steps,
             "blocked": blocked, "problem": None}
 
 

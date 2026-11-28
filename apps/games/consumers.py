@@ -15,7 +15,7 @@ from apps.tournaments.models import Tournament
 log = logging.getLogger(__name__)
 
 # Client actions of an Israelis turn (validated by apps.games.israelis_engine).
-ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done"}
+ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done", "undo"}
 # Israelis and Israelis Hold'em share the table / bot-loop code; Hold'em views are private.
 ISRAELIS_FAMILY = ("israelis", "israelis_holdem")
 
@@ -884,6 +884,21 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                 color = isr.BLACK
             else:
                 return {"error": "Only the players can play in this game."}
+            if action == "undo":
+                ok, err = isr.undo_last_move(game, color)
+                if not ok:
+                    return {"error": err, "my_state": self._build_state(game, color)}
+                if isr.load(game)["turns"] != state["turns"]:
+                    # The reversed move had passed the turn: take back its increment; the side
+                    # to move again has its clock running from now.
+                    if color == isr.WHITE:
+                        game.white_time = max(0.0, game.white_time - game.increment)
+                    else:
+                        game.black_time = max(0.0, game.black_time - game.increment)
+                    game.last_move_at = now
+                game.save()
+                return {"state": self._build_state(game)}
+
             undealt = "deal" if game.game_type == "israelis_holdem" else "selection"
             if action == "draft_auto" and state["phase"] != undealt:
                 return {"quiet": True}  # both clients ask; the deal happens once (row lock)
@@ -2101,12 +2116,14 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         from django.utils import timezone
 
         state = fam.engine(game.game_type).load(game)
+        view = fam.view_for(game.game_type, state, viewer)
+        view["undo_by"] = fam.undo_by(game)
         running = (
             game.status == "ongoing" and state["phase"] == "play"
             and not state["result"] and game.last_move_at is not None
         )
         return {
-            "israelis": fam.view_for(game.game_type, state, viewer),
+            "israelis": view,
             "clock_active": game.turn_color if running else None,
             "turn_elapsed": round((timezone.now() - game.last_move_at).total_seconds(), 3) if running else 0,
         }

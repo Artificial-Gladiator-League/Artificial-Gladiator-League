@@ -191,6 +191,28 @@ class BarEntryTests(SimpleTestCase):
         self.assertEqual(s["points"][22], 1)
         self.assertTrue(E.move(s, "w", 13, 11)[0])               # then free to move
 
+    def test_only_tiles_that_can_enter_may_be_chosen(self):
+        # White enters on 25-d: points 24 (d=1) and 23 (d=2) are blocked, 22 (d=3) is open.
+        s = _play_state({13: 2, 24: -2, 23: -2}, hand_w=("00", "11", "12", "03", "22", "13"), bar={"w": 1})
+        self.assertEqual(E.legal_answers(s), ["03", "13"])      # (0,3) single step, (1,3) via its 3
+        self.assertFalse(E.can_enter(s, "w", "00"))
+        self.assertFalse(E.can_enter(s, "w", "11"))
+        self.assertFalse(E.can_enter(s, "w", "12"))
+        self.assertTrue(E.can_enter(s, "w", "03"))
+        self.assertFalse(E.play_tile(s, "w", "11")[0])
+        self.assertFalse(E.select_tile(s, "w", "12")[0])
+        self.assertEqual(len(s["hands"]["w"]), 6)
+        self.assertTrue(E.play_tile(s, "w", "13")[0])
+
+    def test_any_tile_may_be_burned_when_none_can_enter(self):
+        s = _play_state({13: 2, 24: -2, 23: -2}, hand_w=("00", "11", "12"), bar={"w": 1})
+        self.assertEqual(E.legal_answers(s), ["00", "11", "12"])
+        self.assertTrue(E.play_tile(s, "w", "00")[0])
+
+    def test_tile_choice_is_free_without_a_checker_on_the_bar(self):
+        s = _play_state({13: 2, 24: -2, 23: -2}, hand_w=("00", "11", "03"))
+        self.assertEqual(E.legal_answers(s), ["00", "03", "11"])
+
 
 class BearOffTests(SimpleTestCase):
     def test_exact_and_overshoot_bear_off(self):
@@ -209,3 +231,69 @@ class BearOffTests(SimpleTestCase):
         E.play_tile(s, "w", "26")
         self.assertNotIn("off", [st["to"] for st in E.legal_steps(s)])
         self.assertFalse(E.move(s, "w", 2, "off")[0])
+
+
+class AlternatingStarterTests(SimpleTestCase):
+    @staticmethod
+    def _play_rounds(eng, rounds, seed=1):
+        """Play random legal turns until ``rounds`` deals were made; returns (state, events)."""
+        import random
+        rng = random.Random(seed)
+        s = eng.new_state(ai=True)
+        s["seed"] = "fixed"
+        events = list(eng.perform(s, "w", "draft_auto", {})[2])
+        while not s["result"] and s["draft_round"] < rounds:
+            answers = E.legal_answers(s)
+            act = E.answer_to_action(s, rng.choice(answers))
+            ok, err, new = eng.perform(s, s["turn"], act[0], act[1])
+            assert ok, err
+            events += new
+        return s, events
+
+    def test_starter_alternates_and_redeal_is_immediate(self):
+        for eng in (E, H):
+            with self.subTest(engine=eng.FEN_PREFIX):
+                s = eng.new_state()
+                s["seed"] = "fixed"
+                eng.perform(s, "w", "draft_auto", {})
+                self.assertEqual((s["phase"], s["turn"], s["starter"]), ("play", "w", "w"))
+                starters = [s["starter"]]
+                for _ in range(2):
+                    s, _events = self._play_rounds(eng, s["draft_round"] + 1)
+                    if s["result"]:
+                        break
+                    starters.append(s["turn"])
+                    self.assertEqual(s["phase"], "play")      # dealt at once, no idle Selection
+                self.assertEqual(starters[:2], ["w", "b"])
+
+    def test_replay_reproduces_every_redeal(self):
+        for eng in (E, H):
+            with self.subTest(engine=eng.FEN_PREFIX):
+                s, events = self._play_rounds(eng, 3)
+                if s["result"]:
+                    self.skipTest("random game ended before the third deal")
+                last = eng.replay(events)[-1]
+                self.assertEqual(last["hands"], s["hands"])
+                self.assertEqual((last["turn"], last["starter"], last["draft_round"]),
+                                 (s["turn"], s["starter"], s["draft_round"]))
+                self.assertEqual(s["starter"], "w")           # round 3: White again
+
+    def test_same_seed_deals_the_same_tiles(self):
+        for eng in (E, H):
+            with self.subTest(engine=eng.FEN_PREFIX):
+                a, b = eng.new_state(), eng.new_state()
+                a["seed"] = b["seed"] = "same"
+                eng.draft_auto(a)
+                eng.draft_auto(b)
+                self.assertEqual(a["hands"], b["hands"])
+                self.assertEqual(eng.new_state()["seed"], None)  # the shared start FEN carries no seed
+
+    def test_seed_is_never_sent_to_clients(self):
+        s = E.new_state()
+        E.draft_auto(s)
+        self.assertNotIn("seed", E.client_view(s))
+        self.assertNotIn("seed", E.loads(E.model_position(s)))
+        h = H.new_state()
+        H.draft_auto(h)
+        self.assertNotIn("seed", H.view_for(h, "w"))
+        self.assertEqual(H.view_for(h, "w")["starter"], "w")

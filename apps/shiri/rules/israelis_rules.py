@@ -51,6 +51,7 @@ def _clone(s: dict) -> dict:
         "v": 1,
         "phase": s["phase"],
         "turn": s["turn"],
+        "starter": E.starter(s),
         "points": s["points"][:],
         "bar": dict(s["bar"]),
         "off": dict(s["off"]),
@@ -138,6 +139,8 @@ class IsraelisState(GameState):
             if self._result is None and self.s["phase"] == "play":
                 color = self.s["turn"]
                 for tile in sorted(set(self.s["hands"][color])):
+                    if not E.tile_allowed(self.s, color, tile):
+                        continue
                     dice = E.tile_dice(tile)
                     if not dice:
                         moves.append((tile, ()))
@@ -233,7 +236,8 @@ class IsraelisState(GameState):
 
     def fen(self) -> str:
         s = self.s
-        return json.dumps([s["turn"], s["points"][1:], s["bar"], s["off"], s["hands"]], separators=(",", ":"))
+        return json.dumps([s["turn"], s["points"][1:], s["bar"], s["off"], s["hands"], E.starter(s)],
+                          separators=(",", ":"))
 
     def material_score(self, perspective: int) -> float:
         me = _SITE[perspective]
@@ -267,7 +271,7 @@ class IsraelisState(GameState):
 
     def playout_move(self, rng):
         color = self.s["turn"]
-        tiles = sorted(set(self.s["hands"][color]))
+        tiles = sorted(t for t in set(self.s["hands"][color]) if E.tile_allowed(self.s, color, t))
         rng.shuffle(tiles)
         fallback = None
         for tile in tiles:

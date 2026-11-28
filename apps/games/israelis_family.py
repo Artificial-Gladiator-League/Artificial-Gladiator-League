@@ -51,8 +51,19 @@ def view_for(game_type: str, state: dict, viewer) -> dict:
     return _isr.client_view(state)
 
 
+def undo_by(game) -> str | None:
+    """Color ('w' / 'b') that may press Back right now, else None (public: it is the author of the
+    game's last move; None when the game is over, played by models, or the move is final)."""
+    if game.status != "ongoing" or game.is_finished or uses_models(game):
+        return None
+    last = engine(game.game_type).last_move_event(game.move_list)
+    return last[1] if last else None
+
+
 def game_view(game, viewer) -> dict:
-    return view_for(game.game_type, engine(game.game_type).load(game), viewer)
+    view = view_for(game.game_type, engine(game.game_type).load(game), viewer)
+    view["undo_by"] = undo_by(game)
+    return view
 
 
 def public_events(game_type: str, events) -> list:

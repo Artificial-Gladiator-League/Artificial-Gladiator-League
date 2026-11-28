@@ -42,6 +42,7 @@ def _clone(s: dict) -> dict:
         "v": 1,
         "phase": s["phase"],
         "turn": s["turn"],
+        "starter": E.starter(s),
         "points": s["points"][:],
         "bar": dict(s["bar"]),
         "off": dict(s["off"]),
@@ -138,7 +139,8 @@ class IsraelisHoldemState(IsraelisState):
         counts = {c: len(s["hands"][c]) for c in E.COLORS}
         if self.hidden:
             counts[E.opponent(self.me)] = self.opp_count
-        return json.dumps([s["turn"], s["points"][1:], s["bar"], s["off"], counts], separators=(",", ":"))
+        return json.dumps([s["turn"], s["points"][1:], s["bar"], s["off"], counts, E.starter(s)],
+                          separators=(",", ":"))
 
     def board_state(self):
         """The redacted view of ShiRi's side: its own hand, the opponent's COUNT and the board.
@@ -147,7 +149,7 @@ class IsraelisHoldemState(IsraelisState):
         me, opp = self.me, E.opponent(self.me)
         counts = {me: len(s["hands"][me]), opp: self.opp_count if self.hidden else len(s["hands"][opp])}
         return {
-            "v": 1, "game": H.FEN_PREFIX, "phase": s["phase"], "turn": s["turn"],
+            "v": 1, "game": H.FEN_PREFIX, "phase": s["phase"], "turn": s["turn"], "starter": E.starter(s),
             "points": s["points"][:], "bar": dict(s["bar"]), "off": dict(s["off"]),
             "hands": {me: sorted(s["hands"][me]), opp: []},
             "hand_counts": counts, "deal": s.get("draft_round", 0),
@@ -189,7 +191,7 @@ class IsraelisHoldemRules(IsraelisRules):
         hands = {me: list(v["hands"][me]), opp: []}
         counts = v.get("hand_counts") or {}
         s = {
-            "v": 1, "phase": "play", "turn": me,
+            "v": 1, "phase": "play", "turn": me, "starter": v.get("starter", E.WHITE),
             "points": list(v["points"]), "bar": dict(v["bar"]), "off": dict(v["off"]),
             "hands": hands, "draft_round": v.get("deal", 0),
             "played": [dict(p) for p in v.get("played", [])],

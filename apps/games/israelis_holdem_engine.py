@@ -16,10 +16,14 @@
 #     be dealt from it again until the opponent was,
 #     or the opponent already holds 8.
 #   • The other 12 tiles stay unused and secret.
-#   • White starts the play phase of every deal.
+#   • White starts the play phase of the first deal.  The
+#     starter then alternates with every re-deal (Black
+#     starts deal 2, White deal 3, …) and is also dealt
+#     first.
 #   • After all 16 dealt tiles are played, all 28 tiles
-#     are reshuffled and 8 each are dealt again; the
-#     board stays as it is.  That is one round.
+#     are reshuffled and 8 each are dealt again at once
+#     (the dealing events follow the last move's event);
+#     the board stays as it is.  That is one round.
 #   • Blocked steps are dropped (see israelis_engine):
 #     the rest of a tile that cannot be played is lost
 #     and the turn passes.  A draw only happens if a
@@ -32,7 +36,10 @@
 # the full state, ``current_fen`` and ``move_list``
 # never leave the server.  The pool and the group
 # locks exist only inside ``draft_auto`` and are not
-# stored.
+# stored.  Deals are seeded (``E.deal_rng``: the stored
+# nonce ``state["seed"]``, the deal number and the server
+# secret) and replay never re-rolls: ``d:`` events carry
+# the exact tiles.
 #
 # Storage: Game.current_fen = "israelis_holdem <w|b> <json>"
 #   Game.move_list = replayable events (server only):
@@ -82,6 +89,8 @@ def new_state(ai: bool = False) -> dict:
         "off": {WHITE: 0, BLACK: 0},
         "hands": {WHITE: [], BLACK: []},
         "draft_round": 0,  # number of deals made so far = the current deal's number
+        "starter": WHITE,  # who is dealt first and moves first this deal; alternates per re-deal
+        "seed": None,      # nonce of the deal generator (server only: see ``E.deal_rng``)
         "played": [],      # tiles played in the current deal (public)
         "selected": None,
         "pending": None,
@@ -166,21 +175,22 @@ def draft_take(state: dict, ctx: dict, color: str, tile: str) -> tuple[bool, str
 def _finish_deal_if_full(state: dict) -> None:
     if all(len(state["hands"][c]) >= HAND_SIZE for c in COLORS):
         state["phase"] = PHASE_PLAY
-        state["turn"] = WHITE
+        state["turn"] = E.starter(state)
         state["draft_round"] += 1
         state["played"] = []
         state["selected"] = None
 
 
 def draft_auto(state: dict, rng=None) -> list[str]:
-    """Deal 8 tiles to each player at random. Idempotent: returns [] unless the tiles are
-    undealt. Returns the ``d:`` events in order (server-only, kept for replay)."""
+    """Deal 8 tiles to each player at random (the starter first). Idempotent: returns [] unless
+    the tiles are undealt. Without ``rng`` the seeded ``E.deal_rng`` deals. Returns the ``d:``
+    events in order (server-only, kept for replay)."""
     if state["phase"] != PHASE_DEAL or state["result"]:
         return []
-    rng = rng or random.SystemRandom()
+    rng = rng or E.deal_rng(state)
     ctx = _new_deal_ctx()
     state["hands"] = {WHITE: [], BLACK: []}
-    mover = WHITE
+    mover = E.starter(state)
     events: list[str] = []
     idle = 0
     while state["phase"] == PHASE_DEAL:
@@ -213,8 +223,10 @@ def _apply_dealt(state: dict, color: str, tile: str) -> tuple[bool, str]:
 
 
 def _start_new_deal(state: dict) -> None:
+    """A re-deal: the starting side alternates (White → Black → White …)."""
+    state["starter"] = opponent(E.starter(state))
     state["phase"] = PHASE_DEAL
-    state["turn"] = WHITE
+    state["turn"] = state["starter"]
     state["hands"] = {WHITE: [], BLACK: []}
     state["played"] = []
     state["selected"] = None
@@ -250,9 +262,10 @@ def move(state: dict, color: str, frm, to) -> tuple[bool, str]:
 
 
 def done(state: dict, color: str) -> tuple[bool, str]:
-    """End the turn. Never deals: after the last tile of a deal it only marks the next deal as
-    due, so replay stays deterministic (the ``d:`` events do the dealing). A tile whose rest
-    is blocked ends the turn by itself (``E.end_turn``), without Done."""
+    """End the turn. Never deals by itself: after the last tile of a deal it only marks the next
+    deal as due (``perform`` deals it at once and logs the ``d:`` events), so replay stays
+    deterministic (the ``d:`` events do the dealing). A tile whose rest is blocked ends the turn
+    by itself (``E.end_turn``), without Done."""
     err = _check_turn(state, color)
     if err:
         return False, err
@@ -295,9 +308,16 @@ def replay(events) -> list[dict]:
     return states
 
 
+def _redeal_events(state: dict, rng=None) -> list[str]:
+    """Deal the next deal at once when the last tile of a deal has just been resolved."""
+    return draft_auto(state, rng) if state["phase"] == PHASE_DEAL else []
+
+
 def perform(state: dict, color: str, action: str, data: dict | None = None, rng=None) -> tuple[bool, str, list[str]]:
     """Apply one client action to ``state``. Returns (ok, error, events_for_move_list).
-    ``draft_auto`` takes no data: tiles, seeds and ``d:`` events never come from a client."""
+    ``draft_auto`` takes no data: tiles, seeds and ``d:`` events never come from a client.
+    The action that resolves a deal's last tile also deals the next one (its ``d:`` events
+    follow the action's own event), and the alternate starter is on move."""
     data = data or {}
     if action == "draft_auto":
         if state["result"]:
@@ -309,14 +329,14 @@ def perform(state: dict, color: str, action: str, data: dict | None = None, rng=
     if action == "play_tile":
         tile = normalize_tile(data.get("tile"))
         ok, err = play_tile(state, color, tile)
-        return ok, err, [f"p:{color}:{tile}"] if ok else []
+        return ok, err, [f"p:{color}:{tile}"] + _redeal_events(state, rng) if ok else []
     if action == "move":
         frm, to = E.parse_point(data.get("from")), E.parse_point(data.get("to"))
         ok, err = move(state, color, frm, to)
-        return ok, err, [f"m:{color}:{frm}:{to}"] if ok else []
+        return ok, err, [f"m:{color}:{frm}:{to}"] + _redeal_events(state, rng) if ok else []
     if action == "done":
         ok, err = done(state, color)
-        return ok, err, [f"x:{color}"] if ok else []
+        return ok, err, [f"x:{color}"] + _redeal_events(state, rng) if ok else []
     return False, "Unknown action.", []
 
 
@@ -338,6 +358,7 @@ def view_for(state: dict, viewer) -> dict:
         "ai": bool(state.get("ai")),
         "phase": state["phase"],
         "turn": state["turn"],
+        "starter": E.starter(state),
         "points": list(state["points"]),
         "bar": dict(state["bar"]),
         "off": dict(state["off"]),
@@ -467,3 +488,14 @@ def make_action(game: Game, color: str, action: str, data: dict | None = None, r
     if state["result"]:
         E._apply_outcome(game, state["result"])
     return True, ""
+
+
+def last_move_event(events) -> tuple[int, str] | None:
+    """The move a Back may reverse. Once a move has triggered the next (secret) deal it is final:
+    taking it back would let the player look at the new hand first."""
+    return E.last_move_event(events, across_deal=False)
+
+
+def undo_last_move(game: Game, color: str) -> tuple[bool, str]:
+    """Reverse ``color``'s last move (see ``E.undo_last_move``); the caller saves."""
+    return E.undo_last_move(game, color, replay, load, dumps, across_deal=False)

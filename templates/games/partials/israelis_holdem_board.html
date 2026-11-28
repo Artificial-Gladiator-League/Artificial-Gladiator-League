@@ -81,6 +81,7 @@
           '<div class="isr-buttons" data-ref="buttons">' +
             '<button type="button" class="btn-brand isr-btn" data-ref="playBtn" disabled>Play</button>' +
             '<button type="button" class="btn-outline isr-btn" data-ref="doneBtn" disabled>Done</button>' +
+            '<button type="button" class="btn-outline isr-btn" data-ref="backBtn" disabled title="Take back your last move">Back</button>' +
           '</div>' +
         '</div>' +
         '<div class="isr-panel isr-played-panel">' +
@@ -98,6 +99,9 @@
     }
     function canMove() { return myTurn() && !!view.pending && view.pending.dice.length > 0; }
     function canChoose() { return myTurn() && !view.pending; }
+    function canBack() {
+      return !readOnly && !!send && !!myColor && !!view && !view.result && view.undo_by === myColor;
+    }
     function steps() { return canMove() ? (view.legal_steps || []) : []; }
 
     /* ── board ─────────────────────────────── */
@@ -214,17 +218,28 @@
       send({type: 'done'});
     });
 
+    ref.backBtn.addEventListener('click', function () {
+      if (!canBack()) return;
+      ref.backBtn.disabled = true;
+      localSel = null;
+      selectedFrom = null;
+      send({type: 'undo'});
+    });
+
     function statusText(v) {
       if (v.result) return '';
       if (v.phase === 'deal') return 'Dealing tiles…';
       var mover = names[v.turn], mine = !!myColor && v.turn === myColor && !readOnly;
       if (!v.pending) return mine ? 'Your turn — click a tile in your hand, then press Play.' : mover + ' is choosing a tile…';
       var label = tileLabel(v.pending.tile);
+      var played = ((v.pending.steps || []).map(function (s) { return s.from + '/' + s.to; })).join(', ');
       if (!v.pending.dice.length) {
-        return label + (v.pending.tile === '00' ? ' — pass. ' : ' — all moves used. ') +
+        return (mine ? '' : mover + ' played ') + label + (v.pending.tile === '00' ? ' — pass. ' : ' — all moves used' +
+               (played ? ' (' + played + ')' : '') + '. ') +
                (mine ? 'Press Done to end your turn.' : 'Waiting for ' + mover + ' to press Done…');
       }
-      return 'Playing ' + label + ' — moves left: ' + v.pending.dice.join(' · ') +
+      return (mine ? 'Playing ' : mover + ' plays ') + label + ' — moves left: ' + v.pending.dice.join(' · ') +
+             (!mine && played ? ' — played: ' + played : '') +
              (mine ? ' — click a checker, then its target.' : '');
     }
 
@@ -241,7 +256,8 @@
         dealAskedAt = Date.now();
         setTimeout(function () { send({type: 'draft_auto'}); }, 300);
       }
-      ref.dealInfo.textContent = v.phase === 'deal' ? '' : 'New deal #' + v.deal + ', ' + HAND_SIZE + ' tiles each';
+      ref.dealInfo.textContent = v.phase === 'deal' ? '' : 'New deal #' + v.deal + ', ' + HAND_SIZE + ' tiles each' +
+        (v.starter && names[v.starter] ? ' · ' + names[v.starter] + ' starts' : '');
       renderHand(ref.handTop, other(orient), v);
       renderHand(ref.handBottom, orient, v);
       renderBoard(v);
@@ -252,6 +268,7 @@
       ref.playBtn.disabled = !(canChoose() && (localSel || v.selected));
       ref.doneBtn.disabled = !(myTurn() && v.can_done);
       ref.doneBtn.classList.toggle('isr-btn-ready', !ref.doneBtn.disabled);
+      ref.backBtn.disabled = !canBack();
     }
 
     return {

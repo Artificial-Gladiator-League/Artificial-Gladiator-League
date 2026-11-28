@@ -17,7 +17,8 @@ Client -> server
      "model_thinking": 3|5|8|12|15}          # the user's AI thinking time (target pace per move)
     {"type": "stop"}
     Israelis only (the human's turn): {"type": "draft_auto"}, {"type": "select_tile", "tile"},
-    {"type": "play_tile", "tile"}, {"type": "move", "from", "to"}, {"type": "done"}
+    {"type": "play_tile", "tile"}, {"type": "move", "from", "to"}, {"type": "done"},
+    {"type": "undo"} (Back: take back the turn's last tile / step before Done)
 Server -> client
     {"type": "start_refused", "code", "message"}
     {"type": "game_state", "game_type", "fen", "last_move", "turn", "moves", "status",
@@ -42,6 +43,7 @@ import random
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import chess
 from channels.db import database_sync_to_async
@@ -85,7 +87,7 @@ _COLOR_NAME = {WHITE: "white", BLACK: "black"}
 _GAME_LABEL = {"chess": "Chess", "breakthrough": "Breakthrough", "israelis": "Israelis",
                "israelis_holdem": "Israelis Hold'em"}
 _ISR_TYPES = (GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM)
-_ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done"}
+_ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done", "undo"}
 _ISR_COLOR = {WHITE: isr_engine.WHITE, BLACK: isr_engine.BLACK}
 _ISR_REASON_TEXT = {
     "bear_off": "{who} bore off all 15 checkers.",
@@ -721,9 +723,12 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         if self.isr["phase"] != "play" or self._isr_mover() != color:
             await self._send_json({"type": "error", "message": "It is not your turn."})
             return
-        if kind == "done" and self._spent() >= self.clocks[color]:
+        if kind in ("done", "undo") and self._spent() >= self.clocks[color]:
             self._flag(color)
             self.isr_wake.set()
+            return
+        if kind == "undo":
+            await self._israelis_undo(color)
             return
         turns0 = self.isr["turns"]
         ok, err, events = self._eng().perform(self.isr, _ISR_COLOR[color], kind, data)
@@ -741,6 +746,35 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             self.clock_color = None
             self.turn_ended = now   # ShiRi's clock starts at exactly this instant
             self._isr_start_next_clock()
+        self.isr_wake.set()
+        await self._send_state()
+
+    def _isr_undo_by(self):
+        """Site colour ('w' / 'b') whose Back works now: the human, during their own turn and before
+        Done, once they have played a tile or a step. ShiRi's moves are never taken back."""
+        human = _ISR_COLOR[1 - self.shiri_color]
+        if (self.status != "ongoing" or self.isr is None or self.isr_model or self.isr["result"]
+                or self.isr["phase"] != "play" or self._isr_mover() == self.shiri_color):
+            return None
+        last = self._eng().last_move_event(self.isr_events)
+        return human if last and last[1] == human else None
+
+    async def _israelis_undo(self, color):
+        """Back: take back the human's last tile / step of the running turn (the clock keeps running)."""
+        human = _ISR_COLOR[color]
+        if self._isr_undo_by() != human:
+            await self._send_json({"type": "error", "message": "There is no move to take back."})
+            await self._send_state()
+            return
+        eng = self._eng()
+        game = SimpleNamespace(is_finished=False, move_list=list(self.isr_events), current_fen=eng.dumps(self.isr))
+        ok, err = eng.undo_last_move(game, human)
+        if not ok:
+            await self._send_json({"type": "error", "message": err})
+            await self._send_state()
+            return
+        self.isr = eng.loads(game.current_fen)
+        self.isr_events = game.move_list
         self.isr_wake.set()
         await self._send_state()
 
@@ -813,6 +847,7 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             view = isr_engine.client_view(self.isr)
             fen = isr_engine.dumps(self.isr)
             events = self.isr_events
+        view["undo_by"] = self._isr_undo_by()
         await self._send_json({
             "type": "game_state",
             "game_type": self.game_type,

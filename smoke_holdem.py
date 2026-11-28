@@ -54,15 +54,16 @@ def walk_keys(obj):
             yield from walk_keys(v)
 
 
-def check_deal(events):
+def check_deal(events, first="w"):
     deal = [e.split(":") for e in events]
     check(len(deal) == 16 and all(p[0] == "d" for p in deal), "deal is not 16 tiles")
     check(len({p[2] for p in deal}) == 16, "a tile was dealt twice")
     check(all(p[2] in ALL28 for p in deal), f"unexpected tile name in deal events: {[p[2] for p in deal]}")
     count, lock = {"w": 0, "b": 0}, {"A": None, "B": None}
+    order = (first, "b" if first == "w" else "w")
     for i, (_, c, t) in enumerate(deal):
         other = "b" if c == "w" else "w"
-        check(c == "wb"[i % 2], "deal does not alternate from White")
+        check(c == order[i % 2], "deal does not alternate from the starter")
         g = group(t)
         if g in lock:
             check(lock[g] != c or count[other] >= 8, f"group {g} rule broken")
@@ -175,10 +176,19 @@ for game in range(300):
             ok, err, new = H.perform(state, color, action, data, rng)
             check(ok, err)
             round_steps += sum(e.startswith("m:") for e in new)
+            redeal = [e for e in new if e.startswith("d:")]
+            if redeal:  # the next deal follows the last tile at once; the alternate starter is on move
+                check_deal(redeal, state["starter"])
+                dealt = {e.split(":")[2] for e in redeal}
+                deals += 1
+                round_steps = 0
+                check(state["turn"] == state["starter"] == "wb"[(deals - 1) % 2], "the alternate side does not start")
             if action != "done" and state["turns"] != turns_before and not state["result"]:
                 blocked_tiles += 1
                 check(state["pending"] is None, "turn passed but the pending tile state is not empty")
-                check(state["turn"] != color or state["phase"] != "play", "blocked tile did not pass the turn")
+                check(state["turn"] != color or state["phase"] != "play"
+                      or any(e.startswith("d:") for e in new),  # a re-deal hands the move to the alternate starter
+                      "blocked tile did not pass the turn")
             if not state["result"] and state["phase"] == "play":
                 check(I.legal_answers(state), "no legal answers although the game is not over")
         events += new
@@ -235,6 +245,9 @@ def run_game(seed, max_actions=200000):
             if not ok:
                 return None, evs, ndeals, rsteps, f"stuck: {err}"
             rsteps += sum(e.startswith("m:") for e in new)
+            if any(e.startswith("d:") for e in new):  # the re-deal follows the last tile at once
+                ndeals += 1
+                rsteps = 0
         evs += new
     return st, evs, ndeals, rsteps, None
 

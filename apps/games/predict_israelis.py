@@ -114,7 +114,8 @@ def play_turn(state: dict, hf_repo_id: str, ask=None) -> tuple[list[tuple[str, d
     s = isr.copy_state(state)
     color = s["turn"]
     actions: list[tuple[str, dict]] = []
-    while not s["result"] and s["phase"] == "play" and s["turn"] == color:
+    turns0 = s["turns"]  # the next round is dealt at once, so the same side may be on move again
+    while not s["result"] and s["phase"] == "play" and s["turns"] == turns0:
         d = isr.decision(s)
         if d == isr.DECISION_DONE:
             act = ("done", {})  # the platform presses Done for the model
