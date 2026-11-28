@@ -7,15 +7,13 @@
 # a different deal and hidden hands.
 #
 # Deal:
-#   • All 28 tiles; the server deals at random, one
-#     tile at a time, White first, alternating, until
-#     each player holds 8 (HAND_SIZE).  Nobody picks.
-#   • The Israelis group rule applies during the deal:
-#     A = doubles, B = (0,1)…(0,6), C = the rest.
-#     After a player is dealt from A (or B) they cannot
-#     be dealt from it again until the opponent was,
-#     or the opponent already holds 8.
-#   • The other 12 tiles stay unused and secret.
+#   • All 28 tiles in three groups: A = doubles (7),
+#     B = (0,1)…(0,6) (6), C = the rest (15).  The server
+#     deals at random, without replacement, each player
+#     2 from A, 2 from B and 4 from C = 8 (HAND_SIZE).
+#     Nobody picks.  The events alternate, starter first.
+#   • The other 12 tiles (3 A, 2 B, 7 C) stay unused and
+#     secret.
 #   • White starts the play phase of the first deal.  The
 #     starter then alternates with every re-deal (Black
 #     starts deal 2, White deal 3, …) and is also dealt
@@ -34,8 +32,7 @@
 # unplayed tiles.  Every client / model view comes
 # from ``view_for(state, viewer)`` (an allowlist);
 # the full state, ``current_fen`` and ``move_list``
-# never leave the server.  The pool and the group
-# locks exist only inside ``draft_auto`` and are not
+# never leave the server.  The undealt tiles are not
 # stored.  Deals are seeded (``E.deal_rng``: the stored
 # nonce ``state["seed"]``, the deal number and the server
 # secret) and replay never re-rolls: ``d:`` events carry
@@ -56,7 +53,7 @@ from typing import TYPE_CHECKING
 from apps.games import israelis_engine as E
 from apps.games.israelis_engine import (  # pure movement / turn helpers, reused as they are
     ALL_TILES, BAR, BLACK, CHECKERS, COLORS, DECISION_DONE, DECISION_MOVE, DECISION_TILE,
-    GROUP_A, GROUP_B, GROUP_C, GROUPS, LOCKED_GROUPS, OFF, WHITE,
+    GROUP_A, GROUP_B, GROUP_C, GROUPS, OFF, WHITE,
     answer_to_action, apply_increment, apply_time_spent, awaiting_done, copy_state, decision,
     legal_answers, legal_steps, normalize_tile, opponent, pip_count, tile_dice, tile_group,
 )
@@ -68,6 +65,8 @@ if TYPE_CHECKING:
 FEN_PREFIX = "israelis_holdem"
 HAND_SIZE = 8
 DEAL_SIZE = 2 * HAND_SIZE
+# Tiles each player is dealt per group (A doubles, B zeros, C standard); the rest stay undealt.
+DEAL_QUOTA = {GROUP_A: 2, GROUP_B: 2, GROUP_C: 4}
 PHASE_DEAL, PHASE_PLAY = "deal", "play"
 
 
@@ -132,46 +131,8 @@ def uses_models(game) -> bool:
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Deal (server-random, group rule, 8 each)
+#  Deal (server-random, fixed group quotas, 8 each)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-def _new_deal_ctx() -> dict:
-    return {"pool": {g: list(tiles) for g, tiles in GROUPS.items()},
-            "locks": {GROUP_A: None, GROUP_B: None}}
-
-
-def _group_open(ctx: dict, hands: dict, color: str, group: str) -> bool:
-    if group == GROUP_C:
-        return True
-    return ctx["locks"][group] != color or len(hands[opponent(color)]) >= HAND_SIZE
-
-
-def draft_options(ctx: dict, hands: dict, color: str) -> list[str]:
-    """Tiles ``color`` may be dealt right now (group rule applied)."""
-    if len(hands[color]) >= HAND_SIZE:
-        return []
-    out: list[str] = []
-    for group in (GROUP_A, GROUP_B, GROUP_C):
-        if _group_open(ctx, hands, color, group):
-            out.extend(ctx["pool"][group])
-    return out
-
-
-def _give(state: dict, ctx: dict, color: str, tile: str) -> None:
-    group = tile_group(tile)
-    ctx["pool"][group].remove(tile)
-    state["hands"][color].append(tile)
-    if group in LOCKED_GROUPS:
-        ctx["locks"][group] = color
-    _finish_deal_if_full(state)
-
-
-def draft_take(state: dict, ctx: dict, color: str, tile: str) -> tuple[bool, str]:
-    if tile not in draft_options(ctx, state["hands"], color):
-        return False, f"Tile {tile} cannot be dealt now."
-    _give(state, ctx, color, tile)
-    return True, ""
-
-
 def _finish_deal_if_full(state: dict) -> None:
     if all(len(state["hands"][c]) >= HAND_SIZE for c in COLORS):
         state["phase"] = PHASE_PLAY
@@ -182,30 +143,29 @@ def _finish_deal_if_full(state: dict) -> None:
 
 
 def draft_auto(state: dict, rng=None) -> list[str]:
-    """Deal 8 tiles to each player at random (the starter first). Idempotent: returns [] unless
-    the tiles are undealt. Without ``rng`` the seeded ``E.deal_rng`` deals. Returns the ``d:``
-    events in order (server-only, kept for replay)."""
+    """Deal each player 2 Doubles, 2 Zeros and 4 Standard tiles (``DEAL_QUOTA``) at random, without
+    replacement. Idempotent: returns [] unless the tiles are undealt. Without ``rng`` the seeded
+    ``E.deal_rng`` deals. Returns the ``d:`` events in order, the starter first and alternating
+    (server-only, kept for replay)."""
     if state["phase"] != PHASE_DEAL or state["result"]:
         return []
     rng = rng or E.deal_rng(state)
-    ctx = _new_deal_ctx()
+    dealt: dict[str, list[str]] = {WHITE: [], BLACK: []}
+    for group, quota in DEAL_QUOTA.items():
+        picked = rng.sample(GROUPS[group], 2 * quota)
+        dealt[WHITE] += picked[:quota]
+        dealt[BLACK] += picked[quota:]
+    for color in COLORS:
+        rng.shuffle(dealt[color])
     state["hands"] = {WHITE: [], BLACK: []}
     mover = E.starter(state)
     events: list[str] = []
-    idle = 0
-    while state["phase"] == PHASE_DEAL:
-        options = draft_options(ctx, state["hands"], mover)
-        if not options and len(state["hands"][mover]) < HAND_SIZE and idle >= 2:
-            # Nobody can be dealt under the group rule: lift it rather than stall forever.
-            options = [t for g in ctx["pool"] for t in ctx["pool"][g]]
-        if options:
-            tile = rng.choice(options)
-            _give(state, ctx, mover, tile)
-            events.append(f"d:{mover}:{tile}")
-            idle = 0
-        else:
-            idle += 1
+    for i in range(DEAL_SIZE):
+        tile = dealt[mover].pop()
+        state["hands"][mover].append(tile)
+        events.append(f"d:{mover}:{tile}")
         mover = opponent(mover)
+    _finish_deal_if_full(state)
     return events
 
 

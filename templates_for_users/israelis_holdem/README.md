@@ -4,13 +4,14 @@ This folder is a working example of everything the platform expects from an
 Israelis Hold'em model repo. Copy it, replace the model logic, and upload.
 
 Israelis Hold'em is backgammon played with a double-six domino set instead of dice.
-For every deal the platform deals **8 hidden tiles to each player** at random (one tile at
-a time, alternating, White first; the Israelis group rule applies during the deal:
-after a player is dealt a double or a `(0,X)` tile, they get no other tile of that group
-until the opponent was dealt one, or the opponent already holds 8). The other **12 tiles
-stay unused and secret**. White starts the play phase of every deal. After all 16 dealt
-tiles are played, all 28 tiles are reshuffled and 8 each are dealt again (the board stays
-as it is).
+For every deal the platform deals **8 hidden tiles to each player** at random from fixed
+groups: **2 Doubles** (`(0,0)`..`(6,6)`), **2 Zeros** (`(0,1)`..`(0,6)`) and **4 Standard**
+tiles (the other 15), without replacement. White is dealt first in the first deal and the
+starter alternates with every re-deal. The other **12 tiles
+stay unused and secret** (3 Doubles, 2 Zeros, 7 Standard). White starts the play phase of
+the first deal. After all 16 dealt
+tiles are played, all 28 tiles are reshuffled and 8 each are dealt again with the same quotas
+(the board stays as it is).
 
 Your model **never** chooses dealt tiles. On its turn it plays exactly one tile from its
 own hand: `(X,Y)` gives moves of X and Y in either order, a double `(X,X)` four moves of X,

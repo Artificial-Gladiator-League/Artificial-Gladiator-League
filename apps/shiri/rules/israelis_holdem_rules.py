@@ -7,7 +7,9 @@ hidden state (the opponent's tiles, the undealt tiles, the deal log).
 
 A position built from such a view is ``hidden``: the opponent's tiles are unknown, so it cannot
 be searched directly. ``sample_world(rng)`` returns a playable *world*: the opponent holds
-``hand_counts[opponent]`` tiles drawn uniformly from (all 28 - own hand - tiles played this deal).
+``hand_counts[opponent]`` tiles drawn from (all 28 - own hand - tiles played this deal) with the
+deal's group quotas: each player is dealt 2 Doubles, 2 Zeros and 4 Standard tiles, so the opponent
+holds 2 / 2 / 4 minus what it has already played from each group.
 ``ShiRi.get_move`` searches several independent worlds (determinizations) and votes; it never
 writes a sample back into anything real.
 
@@ -17,7 +19,7 @@ as for Israelis. Root moves come only from ShiRi's real hand. A turn that stops 
 moves are used up is a blocked tile: the rest is dropped and the turn passes (only a whole
 deal without any step is a draw).
 
-A new deal inside a search (after the 16th tile of a deal) deals 8 tiles each with a search-only
+A new deal inside a search (after the 16th tile of a deal) deals 8 tiles each (2 Doubles, 2 Zeros, 4 Standard) with a search-only
 random generator derived from the world's own seed: never the live game's generator or future.
 
 ``fen()`` / ``board_state()`` contain no hands of the opponent (neither real nor sampled).
@@ -75,17 +77,35 @@ class IsraelisHoldemState(IsraelisState):
 
     # ---------------------------------------------------------------- hidden information
     def sample_world(self, rng) -> "IsraelisHoldemState":
-        """A playable world: the opponent's hand is a uniform sample of the unseen tiles. The
-        sample lives only inside the returned search state."""
+        """A playable world: the opponent's hand is sampled from the unseen tiles respecting the
+        deal's group quotas. The sample lives only inside the returned search state."""
         s = _clone(self.s)
         if self.hidden:
             me, opp = self.me, E.opponent(self.me)
-            played = {p["tile"] for p in s["played"]}
-            unseen = [t for t in E.ALL_TILES if t not in s["hands"][me] and t not in played]
-            s["hands"][opp] = rng.sample(unseen, min(self.opp_count, len(unseen)))
+            s["hands"][opp] = self._sample_opp_hand(s, me, opp, rng)
         return IsraelisHoldemState(s, self._ply, self.rules, self._result,
                                    me=self.me, hidden=False, opp_count=self.opp_count,
                                    seed=rng.getrandbits(48))
+
+    def _sample_opp_hand(self, s: dict, me: str, opp: str, rng) -> list:
+        """The opponent was dealt DEAL_QUOTA tiles per group; what it still holds is that quota
+        minus its tiles already played this deal, drawn from the group's tiles that are neither
+        in ShiRi's hand nor played by either side."""
+        played = {p["tile"] for p in s["played"]}
+        opp_played = [p["tile"] for p in s["played"] if p["player"] == opp]
+        seen = played | set(s["hands"][me])
+        hand: list = []
+        for group, quota in H.DEAL_QUOTA.items():
+            need = quota - sum(1 for t in opp_played if E.tile_group(t) == group)
+            pool = [t for t in E.GROUPS[group] if t not in seen]
+            hand += rng.sample(pool, max(0, min(need, len(pool))))
+        # Keep the hand size equal to the known count if the view disagrees with the quotas.
+        if len(hand) > self.opp_count:
+            hand = rng.sample(hand, self.opp_count)
+        elif len(hand) < self.opp_count:
+            rest = [t for t in E.ALL_TILES if t not in seen and t not in hand]
+            hand += rng.sample(rest, min(self.opp_count - len(hand), len(rest)))
+        return hand
 
     # ---------------------------------------------------------------- game flow
     def legal_moves(self) -> list:

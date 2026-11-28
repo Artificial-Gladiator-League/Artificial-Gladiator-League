@@ -3,7 +3,7 @@
 
 Part 1: 300 random games (rules, deal, views, replay) + a per-turn hidden-information scan.
 Part 2: draw paths (round cap and no-progress round) by temporarily patching the engine.
-Part 3: deal randomness (SystemRandom, no seed / client input, uniformity, concurrent deal requests).
+Part 3: deal randomness (SystemRandom, no seed / client input, 2/2/4 group quotas, uniformity, concurrent deal requests).
 """
 import inspect
 import json
@@ -54,21 +54,36 @@ def walk_keys(obj):
             yield from walk_keys(v)
 
 
+QUOTA = {"A": 2, "B": 2, "C": 4}  # tiles per player per deal: 2 Doubles, 2 Zeros, 4 Standard
+GROUP_SIZE = {"A": 7, "B": 6, "C": 15}
+
+
+def check_quota(state, dealt):
+    """Every deal gives each player exactly 2 Doubles, 2 Zeros and 4 Standard tiles, 12 stay undealt."""
+    held = []
+    for c in "wb":
+        tiles = [tkey(x) for x in state["hands"][c]]
+        got = {g: sum(group(t) == g for t in tiles) for g in QUOTA}
+        check(got == QUOTA, f"player {c} was dealt {got}, expected {QUOTA}")
+        held += tiles
+    check(len(set(held)) == 16, "a tile is in both hands")
+    check(set(held) == set(dealt), "hands differ from the dealt tiles")
+    undealt = set(ALL28) - set(held)
+    left = {g: sum(group(t) == g for t in undealt) for g in QUOTA}
+    check(left == {"A": 3, "B": 2, "C": 7}, f"undealt tiles per group wrong: {left}")
+
+
 def check_deal(events, first="w"):
     deal = [e.split(":") for e in events]
     check(len(deal) == 16 and all(p[0] == "d" for p in deal), "deal is not 16 tiles")
     check(len({p[2] for p in deal}) == 16, "a tile was dealt twice")
     check(all(p[2] in ALL28 for p in deal), f"unexpected tile name in deal events: {[p[2] for p in deal]}")
-    count, lock = {"w": 0, "b": 0}, {"A": None, "B": None}
+    got = {"w": {g: 0 for g in QUOTA}, "b": {g: 0 for g in QUOTA}}
     order = (first, "b" if first == "w" else "w")
     for i, (_, c, t) in enumerate(deal):
-        other = "b" if c == "w" else "w"
         check(c == order[i % 2], "deal does not alternate from the starter")
-        g = group(t)
-        if g in lock:
-            check(lock[g] != c or count[other] >= 8, f"group {g} rule broken")
-            lock[g] = c
-        count[c] += 1
+        got[c][group(t)] += 1
+    check(got["w"] == QUOTA and got["b"] == QUOTA, f"deal events break the 2/2/4 quotas: {got}")
 
 
 def check_view(view, viewer):
@@ -151,6 +166,7 @@ for game in range(300):
             check(ok, err)
             check_deal(new)
             dealt = {e.split(":")[2] for e in new}
+            check_quota(state, dealt)
             check(all(len(state["hands"][c]) == 8 for c in "wb"), "not 8 tiles each")
             check(state["turn"] == "w", "White does not start")
             check(board == (state["points"], state["bar"], state["off"]), "deal changed the board")
@@ -180,6 +196,7 @@ for game in range(300):
             if redeal:  # the next deal follows the last tile at once; the alternate starter is on move
                 check_deal(redeal, state["starter"])
                 dealt = {e.split(":")[2] for e in redeal}
+                check_quota(state, dealt)
                 deals += 1
                 round_steps = 0
                 check(state["turn"] == state["starter"] == "wb"[(deals - 1) % 2], "the alternate side does not start")
@@ -353,17 +370,23 @@ for i in range(50):
 check(len(seen) != 1, "client data seems to control the deal (identical hands every time)")
 print("PART 3c PASS: client-supplied seed/tiles/events do not control the deal")
 
-# 3d. Uniformity: the first tile dealt to White is uniform over 28 tiles (no lock yet).
+# 3d. Quotas and uniformity: every deal gives each player 2 Doubles, 2 Zeros and 4 Standard tiles,
+# and within a group every tile is equally likely to land in White's hand (2/7, 2/6, 4/15).
 N = 5600
-counts = {t: 0 for t in ALL28}
+white_counts = {t: 0 for t in ALL28}
 for i in range(N):
     st = H.new_state(ai=True)
     ok, err, new = deal_no_rng(st)
-    counts[new[0].split(":")[2]] += 1
-expected = N / 28
-chi2 = sum((c - expected) ** 2 / expected for c in counts.values())
-check(chi2 < 60, f"first dealt tile is not uniform (chi2={chi2:.1f}, limit 60, 27 dof)")
-print(f"PART 3d PASS: first tile uniform (chi2={chi2:.1f})")
+    check(ok, f"deal without rng failed: {err}")
+    check_quota(st, {e.split(":")[2] for e in new})
+    for t in st["hands"]["w"]:
+        white_counts[tkey(t)] += 1
+chi2 = 0.0
+for t, c in white_counts.items():
+    p = QUOTA[group(t)] / GROUP_SIZE[group(t)]
+    chi2 += (c - N * p) ** 2 / (N * p * (1 - p))
+check(chi2 < 60, f"White's hand is not uniform within the groups (chi2={chi2:.1f}, limit 60, 28 dof)")
+print(f"PART 3d PASS: {N} deals all 2/2/4, per-group uniform (chi2={chi2:.1f})")
 
 # 3e. Concurrent draft_auto on the same state object (engine level; the real lock is in the view/consumer).
 bad_trials = 0
@@ -391,6 +414,36 @@ if bad_trials:
          "around draft_auto, and test it with two browser tabs.")
 else:
     print("PART 3e PASS: 8 simultaneous draft_auto calls produced exactly one deal (60 trials)")
+
+# ------------------------------------------------------------------------------------------
+# Part 4: ShiRi samples the opponent's hidden hand with the same 2/2/4 quotas
+# ------------------------------------------------------------------------------------------
+from apps.shiri.rules.israelis_holdem_rules import IsraelisHoldemRules  # noqa: E402
+
+rules, rng4, worlds = IsraelisHoldemRules(), random.Random(4), 0
+for game in range(60):
+    st = H.new_state(ai=True)
+    H.draft_auto(st, rng4)
+    for _ in range(rng4.randrange(0, 15)):  # play a few tiles so some opponent tiles are already played
+        if st["result"] or st["phase"] != "play":
+            break
+        action, data = I.answer_to_action(st, rng4.choice(I.legal_answers(st)))
+        H.perform(st, st["turn"], action, data, rng4)
+    if st["phase"] != "play" or st["pending"] or st["result"]:
+        continue
+    me, opp = st["turn"], "b" if st["turn"] == "w" else "w"
+    hidden = rules.state_from(H.view_for(st, me))
+    played_opp = [p["tile"] for p in st["played"] if p["player"] == opp]
+    for _ in range(20):
+        hand = [tkey(t) for t in hidden.sample_world(rng4).s["hands"][opp]]
+        check(len(hand) == len(st["hands"][opp]), "sampled hand has the wrong size")
+        check(not set(hand) & (set(tkey(t) for t in st["hands"][me]) | {p["tile"] for p in st["played"]}),
+              "sampled hand holds a tile that is seen")
+        got = {g: sum(group(t) == g for t in hand + played_opp) for g in QUOTA}
+        check(got == QUOTA, f"sampled opponent hand breaks the 2/2/4 quotas: {got}")
+        worlds += 1
+game = -1
+print(f"PART 4 PASS: {worlds} sampled worlds respect the 2/2/4 quotas")
 
 # ------------------------------------------------------------------------------------------
 print("\nDONE. Part 1:", totals, "redeals:", redeals, "blocked tiles:", blocked_tiles)

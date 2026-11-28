@@ -12,8 +12,8 @@ Contract
   answer = get_move(state, fen, player)  # called once per decision you're asked for.
 
 Israelis Hold'em is backgammon played with a double-six domino set. For every deal the
-platform picks 8 tiles at random for each player (one at a time, alternating, with the
-Israelis group rule); the other 12 tiles stay unused. You see YOUR 8 tiles only. You never
+platform picks 8 tiles at random for each player (2 Doubles, 2 Zeros and 4 Standard tiles,
+without replacement); the other 12 tiles stay unused. You see YOUR 8 tiles only. You never
 see the opponent's tiles or the unused ones — the position holds the opponent's tile COUNT
 (``hand_counts``) and the tiles already played in this deal (``played``). After all 16 tiles
 of a deal are played, all 28 tiles are reshuffled and 8 each are dealt again.
