@@ -18,6 +18,29 @@ def is_protected_account(user) -> bool:
     return bool(getattr(user, "is_official_bot", False))
 
 
+def delete_abandoned_guest_israelis_games() -> int:
+    """Delete finished (or aborted) guest Israelis / Israelis Hold'em games once BOTH players have
+    logged out of the site (only registered accounts keep their games). A game still running or
+    waiting for the start is kept, and so is a game with a registered or never-logged-out player.
+    Never raises; returns how many games were deleted."""
+    try:
+        from apps.games.models import Game
+
+        deleted, _ = Game.objects.filter(
+            is_guest_game=True,
+            game_type__in=[Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM],
+            status__in=list(Game.TERMINAL_STATUSES),
+            white__guest_logged_out_at__isnull=False,
+            black__guest_logged_out_at__isnull=False,
+        ).delete()
+        if deleted:
+            log.info("Deleted %s guest Israelis games whose players both left", deleted)
+        return deleted
+    except Exception:
+        log.exception("Could not delete the abandoned guest Israelis games")
+        return 0
+
+
 def delete_guest_snapshots(user_id: int) -> bool:
     """Delete a guest's downloaded files; keep repo ids and pinned SHAs.
 
@@ -141,10 +164,16 @@ def purge_expired_guests(now=None, *, dry_run: bool = False) -> list[dict]:
                     continue
                 entry["action"] = "abort games and delete"
                 if not dry_run:
-                    Game.objects.filter(
+                    stuck = Game.objects.filter(
                         Q(white_id=user_id) | Q(black_id=user_id),
                         status__in=[Game.Status.ONGOING, Game.Status.WAITING],
-                    ).update(status=Game.Status.ABORTED, result_reason="guest expired")
+                    )
+                    instant_ids = list(stuck.filter(is_instant_game=True).values_list("pk", flat=True))
+                    stuck.update(status=Game.Status.ABORTED, result_reason="guest expired")
+                    if instant_ids:
+                        from apps.games.instant_lobby import broadcast_removed
+                        for game_pk in instant_ids:
+                            broadcast_removed(game_pk)
             if not dry_run and not delete_guest_account(user_id):
                 entry["action"] = "failed"
             report.append(entry)

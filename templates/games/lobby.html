@@ -2,8 +2,10 @@
 {% load core_tags %}
 {% block title %}Artificial Gladiator League - Hatzar Grutaot, Lobby, Games & Tournaments | agladiator.com{% endblock %}
 
+{% block extra_head %}{% if instant_screen %}{% include "games/partials/instant_style.html" %}{% elif instant_quick %}{% include "games/partials/instant_style.html" with wait_only=True %}{% endif %}{% endblock %}
+
 {% block content %}
-<div class="lp-lobby animate-fade-in space-y-8">
+<div class="lp-lobby animate-fade-in space-y-8{% if instant_screen %} instant-screen{% endif %}">
 
   <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
     <div>
@@ -19,6 +21,22 @@
     <span class="flex-shrink-0">⚠️</span>
     <span id="noRepoAlertMsg"></span>
   </div>
+
+  {% if instant_quick %}
+  <p id="instantError" class="hidden text-sm text-red-300"></p>
+
+  <div id="instantWait" class="instant-wait hidden" role="dialog" aria-modal="true" aria-labelledby="instantWaitText">
+    <div class="instant-wait-box">
+      <span class="spinner"></span>
+      <p id="instantWaitText" class="text-base font-semibold mt-3">Looking for an opponent…</p>
+      <p id="instantWaitGame" class="text-xs text-gray-400 mt-1"></p>
+      <div class="instant-wait-actions">
+        <button type="button" id="instantShiriInstead" class="btn-brand instant-btn hidden">Play ShiRi instead</button>
+        <button type="button" id="instantCancel" class="btn-outline instant-btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+  {% endif %}
 
   <section class="space-y-6">
     <div class="border-b border-gray-800">
@@ -115,7 +133,7 @@
                       <span class="{{ game.fide_css }} font-bold text-xs mr-1" title="{{ game.fide_title }}">{{ game.fide_abbr }}</span>
                     {% endif %}
                     {{ game.white_name }}
-                    <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30">Host</span>
+                    {% if not game.instant %}<span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30">Host</span>{% endif %}
                     {% if game.table_full %}
                       <span class="text-gray-500 font-normal text-xs">vs</span>
                       {% if game.joiner_fide_abbr %}
@@ -126,8 +144,12 @@
                   </p>
                 </div>
                 <div>
+                  {% if not game.instant %}
                   <span class="text-sm font-semibold text-brand">{{ game.white_elo }}</span>
                   <span class="text-xs text-gray-500 ml-1">ELO</span>
+                  {% else %}
+                  <span class="text-xs text-gray-500">Unrated</span>
+                  {% endif %}
                 </div>
                 <div>
                   <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold
@@ -147,7 +169,17 @@
                   </span>
                 </div>
                 <div class="text-right">
-                  {% if game.is_host %}
+                  {% if game.instant %}
+                    {% if not game.queued %}
+                      <span class="text-sm text-amber-300">Starting…</span>
+                    {% elif game.uid == instant_uid %}
+                      <span class="text-sm text-gray-400">Waiting…</span>
+                    {% elif instant_can_pair %}
+                      <a href="{{ game.quick_url }}" class="btn-outline text-sm py-2 px-5 inline-block">Quick Pairing</a>
+                    {% else %}
+                      <span class="text-xs text-gray-500">Guests only</span>
+                    {% endif %}
+                  {% elif game.is_host %}
                     <a href="{{ game.game_url }}" class="btn-outline text-sm py-2 px-5 inline-block">Return to Game</a>
                   {% elif game.table_full %}
                     <a href="{{ game.game_url }}" class="btn-outline text-sm py-2 px-5 inline-block text-amber-300 border-amber-600/50 hover:border-amber-400">Waiting…</a>
@@ -192,7 +224,7 @@
                       <span class="{{ game.white_fide_css }} font-bold text-xs mr-1" title="{{ game.white_fide_title }}">{{ game.white_fide_abbr }}</span>
                     {% endif %}
                     {{ game.white_name }}
-                    <span class="text-gray-500 font-normal text-xs">({{ game.white_elo }})</span>
+                    {% if not game.instant %}<span class="text-gray-500 font-normal text-xs">({{ game.white_elo }})</span>{% endif %}
                     {% if game.host_color == 'white' %}
                       <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30">Host</span>
                     {% endif %}
@@ -204,7 +236,7 @@
                       <span class="{{ game.black_fide_css }} font-bold text-xs mr-1" title="{{ game.black_fide_title }}">{{ game.black_fide_abbr }}</span>
                     {% endif %}
                     {{ game.black_name }}
-                    <span class="text-gray-500 font-normal text-xs">({{ game.black_elo }})</span>
+                    {% if not game.instant %}<span class="text-gray-500 font-normal text-xs">({{ game.black_elo }})</span>{% endif %}
                     {% if game.host_color == 'black' %}
                       <span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30">Host</span>
                     {% endif %}
@@ -276,6 +308,12 @@
         </div>
 
         <!-- Animated board (square via padding-bottom aspect-ratio trick) -->
+        {% if item.instant %}
+        <div class="flex flex-col items-center justify-center gap-2 px-3 py-8 text-center">
+          <span class="isr-badge inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold">🁣 {{ item.game_type_label }}</span>
+          <span class="text-xs text-gray-400">{{ item.move_count }} moves · Unrated</span>
+        </div>
+        {% else %}
         <div class="relative w-full overflow-hidden" style="padding-bottom:100%;">
           <div class="absolute inset-0 js-lobby-board"
                data-game-id="{{ item.pk|default:'' }}"
@@ -285,6 +323,7 @@
                data-base-seconds="{{ item.base_seconds }}"
                data-preview-moves='{{ item.preview_moves_json }}'></div>
         </div>
+        {% endif %}
 
         <!-- White player (bottom of board) -->
         <div class="flex items-center justify-between gap-2 px-3 py-2.5 border-t border-gray-800">
@@ -995,6 +1034,8 @@
   }
 
   const HOST_BADGE_HTML = '<span class="inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-400/30 ml-1">Host</span>';
+  // Quick Pairing rows in Open Tables: who may pair with a waiting guest, and which row is the viewer's own.
+  const INSTANT_VIEWER = {canPair: {{ instant_can_pair|yesno:"true,false" }}, uid: {{ instant_uid|default_if_none:"null" }}};
 
   function _buildWaitingRowInner(game) {
     const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1007,7 +1048,15 @@
     const joinerHtml = game.table_full && game.joiner_name
       ? ' <span class="text-gray-500 font-normal text-xs">vs</span> ' + joinerFideHtml + esc(game.joiner_name)
       : '';
-    const actionHtml = game.is_host
+    const actionHtml = game.instant
+      ? (!game.queued
+          ? '<span class="text-sm text-amber-300">Starting\u2026</span>'
+          : game.uid === INSTANT_VIEWER.uid
+            ? '<span class="text-sm text-gray-400">Waiting\u2026</span>'
+            : INSTANT_VIEWER.canPair
+              ? '<a href="' + esc(game.quick_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block">Quick Pairing</a>'
+              : '<span class="text-xs text-gray-500">Guests only</span>')
+      : game.is_host
       ? '<a href="' + esc(game.game_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block">Return to Game</a>'
       : game.table_full
         ? '<a href="' + esc(game.game_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block text-amber-300 border-amber-600/50 hover:border-amber-400">Waiting\u2026</a>'
@@ -1024,12 +1073,14 @@
     return (
       '<div class="min-w-0 flex items-center gap-2">' +
         '<p class="text-sm font-semibold text-gray-100 truncate flex items-center gap-1 flex-wrap">' +
-          fideHtml + esc(game.white_name) + HOST_BADGE_HTML + joinerHtml +
+          fideHtml + esc(game.white_name) + (game.instant ? '' : HOST_BADGE_HTML) + joinerHtml +
         '</p>' +
       '</div>' +
       '<div>' +
-        '<span class="text-sm font-semibold text-brand">' + esc(String(game.white_elo || '')) + '</span>' +
-        '<span class="text-xs text-gray-500 ml-1">ELO</span>' +
+        (game.instant
+          ? '<span class="text-xs text-gray-500">Unrated</span>'
+          : '<span class="text-sm font-semibold text-brand">' + esc(String(game.white_elo || '')) + '</span>' +
+            '<span class="text-xs text-gray-500 ml-1">ELO</span>') +
       '</div>' +
       '<div>' +
         '<span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ' + gameTypeCss + '"' +
@@ -1123,7 +1174,7 @@
         break;
 
       case 'ongoing_game_added':
-        addLiveGame(data.game);
+        if (!data.game || !data.game.instant) addLiveGame(data.game);  // instant games never join the live boards
         addOngoingGame(data.game);
         break;
 
@@ -1540,4 +1591,90 @@
   }
 })();
 </script>
+
+{% if instant_quick %}
+{% include "games/partials/instant_client.html" %}
+<script>
+(function () {
+  var SHIRI_URL = '{% url "games:shiri" %}';
+  var LABELS = { israelis: 'Israelis', israelis_holdem: "Israelis Hold'em" };
+  var wait = document.getElementById('instantWait');
+  var waitText = document.getElementById('instantWaitText');
+  var waitGame = document.getElementById('instantWaitGame');
+  var shiriInstead = document.getElementById('instantShiriInstead');
+  var errorEl = document.getElementById('instantError');
+  var sock = null, current = null, cancelled = false, shiriUrl = null;
+
+  function showError(msg) {
+    errorEl.textContent = msg;
+    errorEl.classList.toggle('hidden', !msg);
+  }
+  function closeSock() {
+    var s = sock; sock = null;
+    if (s) { s.onclose = null; try { s.close(); } catch (e) { /* already closed */ } }
+  }
+  function hideWait() {
+    wait.classList.add('hidden');
+    shiriInstead.classList.add('hidden');
+    closeSock();
+    current = null;
+  }
+  function failWait(msg) { hideWait(); showError(msg); }
+
+  function startQuick(gameType) {
+    if (current) return;
+    current = gameType; cancelled = false; shiriUrl = null;
+    showError('');
+    waitText.textContent = 'Starting…';
+    waitGame.textContent = (LABELS[gameType] || gameType) + ' · 10+0 · unrated';
+    shiriInstead.classList.add('hidden');
+    wait.classList.remove('hidden');
+    AGLInstant.ensureGuest().then(function () {
+      if (cancelled) { hideWait(); return; }
+      sock = new WebSocket(AGLInstant.socketUrl());
+      sock.onopen = function () { sock.send(JSON.stringify({ action: 'queue', game_type: gameType })); };
+      sock.onmessage = function (e) {
+        var d; try { d = JSON.parse(e.data); } catch (err) { return; }
+        if (d.type === 'queued') {
+          waitText.textContent = 'Looking for an opponent…';
+        } else if (d.type === 'matched' || d.type === 'in_game') {
+          waitText.textContent = d.type === 'matched' ? 'Opponent found!' : 'Returning to your game…';
+          closeSock();
+          window.location.href = d.url;
+        } else if (d.type === 'offer_shiri') {
+          shiriUrl = d.url;
+          shiriInstead.classList.remove('hidden');
+        } else if (d.type === 'queue_cancelled') {
+          hideWait();
+        } else if (d.type === 'error') {
+          failWait(d.message || 'Something went wrong. Please try again.');
+        }
+      };
+      sock.onclose = function () { failWait('Connection lost. Please try again.'); };
+    }).catch(function (err) {
+      failWait(err && err.message ? err.message : 'Could not start. Please try again.');
+    });
+  }
+
+  document.getElementById('instantCancel').addEventListener('click', function () {
+    cancelled = true;
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(JSON.stringify({ action: 'cancel' }));  // the server answers queue_cancelled
+      setTimeout(function () { if (current) hideWait(); }, 1500);
+    } else {
+      hideWait();
+    }
+  });
+  shiriInstead.addEventListener('click', function () {
+    var url = shiriUrl, type = current;
+    hideWait();  // closing the socket removes the guest from the queue
+    window.location.href = (url || (SHIRI_URL + '?game=' + type)) + '&start=1';
+  });
+
+  // Quick Pairing from the menus and "Play again" from a finished game: /games/lobby/?quick=<game type>
+  var quick = new URLSearchParams(window.location.search).get('quick');
+  if (quick && LABELS[quick]) startQuick(quick);
+})();
+</script>
+{% endif %}
 {% endblock %}

@@ -466,6 +466,13 @@ def _notify_user_verification_failed(user, game_type: str, error_msg: str):
 
 
 @receiver(user_logged_in)
+def clear_guest_logged_out_on_login(sender, request, user, **kwargs):
+    """A guest who signs in again is back on the site: their games are no longer abandoned."""
+    if getattr(user, "is_guest", False) and getattr(user, "guest_logged_out_at", None) is not None:
+        CustomUser.objects.filter(pk=user.pk).update(guest_logged_out_at=None)
+
+
+@receiver(user_logged_in)
 def preload_breakthrough_on_login(sender, request, user, **kwargs):
     """Verify local model files for the user after login.
 
@@ -481,6 +488,8 @@ def preload_breakthrough_on_login(sender, request, user, **kwargs):
     """
     if user is None:
         return
+    if getattr(user, "is_instant_guest", False):
+        return  # instant guests have no models: no folders, no verification
 
     user_pk = getattr(user, "pk", None)
     if user_pk is None:
@@ -537,7 +546,9 @@ def clear_breakthrough_on_logout(sender, request, user, **kwargs):
 
         if getattr(user, "is_guest", False):
             # Synchronous; leaves everything in place while the guest is in a game.
-            from apps.users.guest_lifecycle import delete_guest_snapshots
+            from apps.users.guest_lifecycle import delete_abandoned_guest_israelis_games, delete_guest_snapshots
+            CustomUser.objects.filter(pk=user_id).update(guest_logged_out_at=timezone.now())
+            delete_abandoned_guest_israelis_games()
             delete_guest_snapshots(user_id)
             return
 
@@ -561,6 +572,8 @@ def clear_breakthrough_on_logout(sender, request, user, **kwargs):
 def create_user_dirs_on_create(sender, instance, created, **kwargs):
     if not created:
         return
+    if getattr(instance, "is_instant_guest", False):
+        return  # instant guests never get model folders
     try:
         from apps.users.model_lifecycle import ensure_user_dirs
         ensure_user_dirs(instance.pk)

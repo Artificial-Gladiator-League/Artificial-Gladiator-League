@@ -73,6 +73,14 @@ def public_events(game_type: str, events) -> list:
     return list(events or [])
 
 
+def clock_start_delay(game_type: str, round_before: int, state_after: dict) -> float:
+    """Seconds a client spends showing the deal an action just made (0 if it made none): the
+    running clock starts only after them. Hold'em deals instantly, so it never waits."""
+    if game_type == HOLDEM or state_after["draft_round"] == round_before:
+        return 0.0
+    return _isr.deal_animation_seconds(state_after)
+
+
 def human_viewer(game, user) -> str | None:
     """Viewer for a human-table game: the seat of ``user``. AI tables (models play): never a
     seat, so an owner watching their bot gets no hand either."""

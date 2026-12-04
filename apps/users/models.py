@@ -254,6 +254,13 @@ class CustomUser(AbstractUser):
     )
     guest_hf_username = models.CharField(max_length=255, blank=True, default="")
 
+    # ── Instant guest (no sign-up, no Hugging Face; Israelis games only) ──
+    # Always combined with is_guest=True. Never has repos, model folders or e-mail.
+    is_instant_guest = models.BooleanField(default=False)
+    # Set when a guest logs out (cleared on the next login): their Israelis games are deleted
+    # once every guest who played them has logged out.
+    guest_logged_out_at = models.DateTimeField(null=True, blank=True)
+
     # ── Country of residence (convenience layer) ─────────────
     # Set once (registration, or once from profile settings for older accounts) and
     # then locked. It never replaces the IP geo gate, the per-tournament residency

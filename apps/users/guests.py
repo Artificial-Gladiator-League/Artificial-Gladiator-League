@@ -86,7 +86,14 @@ def registered_required(view):
 
 
 def can_view_game(user, game) -> bool:
-    """Guest games are visible to guests (and their players) only; other games never to guests."""
+    """Guest games are visible to guests (and their players) only; other games never to guests.
+
+    Instant games are visible to everyone; instant guests see no other game.
+    """
+    if getattr(game, "is_instant_game", False):
+        return True
+    if is_guest(user) and getattr(user, "is_instant_guest", False):
+        return False
     if getattr(user, "is_authenticated", False) and user.pk in (game.white_id, game.black_id):
         return True
     return bool(game.is_guest_game) == is_guest(user)

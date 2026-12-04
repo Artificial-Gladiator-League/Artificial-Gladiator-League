@@ -12,6 +12,7 @@ from django.urls import Resolver404, resolve
 from django.utils import timezone
 
 from apps.users.guests import guest_blocked_response, guest_mode_enabled, is_guest
+from apps.users.instant import is_instant_guest
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +48,27 @@ GUEST_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     "games:history": GET, "games:game_comments": GET,
 }
 
+# Instant guests get their OWN, much smaller allowlist (they do not depend on
+# GUEST_MODE_ENABLED). No profile, upgrade, create, join, cancel or history.
+INSTANT_ALLOWED_VIEWS: dict[str, frozenset | None] = {
+    # public information
+    "core:home": GET, "core:privacy": GET, "core:about": GET, "core:terms": GET,
+    "core:accessibility": GET, "core:cookies": GET, "core:how_to_upload": GET,
+    "core:how_it_works": GET, "core:contact": GET, "core:presence": GET,
+    # play and watch
+    "games:lobby": GET, "games:game_detail": GET, "games:spectate": GET, "games:shiri": GET,
+    "games:experimental": GET, "games:israelis_replay": GET, "games:game_comments": GET,
+    # read-only pages that stay in the navbar: Blog, Leaderboards, Forum, Arena Tournaments
+    "tournaments:list": GET, "tournaments:detail": GET, "tournaments:fair_play": GET,
+    "tournaments:how_it_works": GET, "tournaments:gauntlet": GET,
+    "tournaments:gauntlet_by_pk": GET, "tournaments:gauntlet_standings_partial": GET,
+    "core:leaderboard": GET, "core:leaderboard_json": GET,
+    "news:list": GET, "news:detail": GET,
+    "forum:category_list": GET, "forum:topic_list": GET, "forum:topic_detail": GET,
+    # leave guest mode, and the instant-guest endpoint itself
+    "users:logout": ANY, "users:instant_start": frozenset({"POST"}),
+}
+
 
 def _is_static_path(path: str) -> bool:
     for prefix in (getattr(settings, "STATIC_URL", "/static/"), getattr(settings, "MEDIA_URL", "/media/")):
@@ -67,13 +89,14 @@ class GuestAccessMiddleware:
         if not is_guest(user):
             return self.get_response(request)
 
-        if not guest_mode_enabled():
+        instant = is_instant_guest(user)
+        if not instant and not guest_mode_enabled():
             logout(request)
             return redirect("/")
 
         self._touch(user)
 
-        if not self._allowed(request):
+        if not self._allowed(request, INSTANT_ALLOWED_VIEWS if instant else GUEST_ALLOWED_VIEWS):
             response = guest_blocked_response(request)
         else:
             response = self.get_response(request)
@@ -81,7 +104,7 @@ class GuestAccessMiddleware:
         return response
 
     @staticmethod
-    def _allowed(request) -> bool:
+    def _allowed(request, table=GUEST_ALLOWED_VIEWS) -> bool:
         path = request.path_info
         if _is_static_path(path):
             return True
@@ -89,7 +112,7 @@ class GuestAccessMiddleware:
             match = resolve(path)
         except Resolver404:
             return True  # a 404 leaks nothing
-        methods = GUEST_ALLOWED_VIEWS.get(match.view_name, False)
+        methods = table.get(match.view_name, False)
         if methods is False:
             return False
         return methods is None or request.method in methods

@@ -19,7 +19,7 @@ from apps.games.exceptions import (
     SandboxDataMissingError,
     SandboxUnavailableError,
 )
-from apps.games.shiri_consumer import ShiRiConsumer
+from apps.games.shiri_consumer import _INSTANT_SHIRI, ShiRiConsumer, running_instant_shiri_game
 from apps.shiri import ShiRi
 
 MOD = "apps.games.shiri_consumer"
@@ -524,3 +524,114 @@ class ShiRiVsModelTests(SimpleTestCase):
                 close.assert_called_once()
 
         asyncio.run(run())
+
+
+class _InstantUser(_User):
+    pk = 88
+    username = "guest_abc"
+    is_guest = True
+    is_instant_guest = True
+
+
+class _SlowClockConsumer(_FastConsumer):
+    clock_scale = 0.002  # 10 real minutes -> about 1.2 s, so a game left alone runs out of time quickly
+
+
+class InstantShiriResumeTests(SimpleTestCase):
+    """An instant guest's Israelis game against ShiRi survives the socket closing and is resumed."""
+
+    def setUp(self):
+        _INSTANT_SHIRI.clear()
+        self.addCleanup(_INSTANT_SHIRI.clear)
+
+    def test_left_game_keeps_running_and_the_next_connection_continues_it(self):
+        async def run():
+            user = _InstantUser()
+            first = _comm(_SlowShiRiConsumer, user)
+            await first.connect()
+            await _start(first, "israelis_holdem", "white")
+            await _until(first, _is_state(status="ongoing"))
+            self.assertEqual(running_instant_shiri_game(88), "israelis_holdem")
+            await first.disconnect()  # closed tab / lost connection / navigated away
+            self.assertEqual(running_instant_shiri_game(88), "israelis_holdem")
+
+            second = _comm(_SlowShiRiConsumer, user)  # the nav link opens the page, which reconnects
+            await second.connect()
+            state = await _until(second, _is_state(status="ongoing"))
+            self.assertEqual(state["game_type"], "israelis_holdem")
+            owner = _INSTANT_SHIRI[88]
+            token = owner.token
+            await second.send_json_to({"type": "new_game", "auto": True, "game_type": "israelis", "color": "white"})
+            await asyncio.sleep(0.3)
+            self.assertEqual((owner.token, owner.game_type), (token, "israelis_holdem"))  # not restarted
+
+            await second.send_json_to({"type": "stop"})
+            await _until(second, _is_state(status="stopped"))
+            self.assertIsNone(running_instant_shiri_game(88))  # the link disappears when the game ends
+            await second.disconnect()
+            self.assertNotIn(88, _INSTANT_SHIRI)
+
+        asyncio.run(run())
+
+    def test_game_left_alone_ends_on_time_and_is_released(self):
+        async def run():
+            comm = _comm(_SlowClockConsumer, _InstantUser())
+            await comm.connect()
+            await _start(comm, "israelis", "white")
+            await _until(comm, _is_state(status="ongoing"))
+            owner = _INSTANT_SHIRI[88]
+            await comm.disconnect()
+            for _ in range(150):
+                if 88 not in _INSTANT_SHIRI:
+                    break
+                await asyncio.sleep(0.1)
+            self.assertNotIn(88, _INSTANT_SHIRI)
+            self.assertIsNone(running_instant_shiri_game(88))
+            self.assertEqual(owner.status, "finished")
+
+        asyncio.run(run())
+
+    def test_registered_users_game_still_ends_with_the_socket(self):
+        async def run():
+            with _Patches():
+                comm = _comm(_SlowShiRiConsumer)
+                await comm.connect()
+                await _start(comm, "chess", "white")
+                await _until(comm, _is_state(thinking_side="shiri"))
+                await comm.disconnect()
+                self.assertIsNone(running_instant_shiri_game(77))
+
+        asyncio.run(run())
+
+
+class IsraelisDealClockTests(SimpleTestCase):
+    def _consumer(self, game_type):
+        from apps.games import israelis_engine as isr_engine
+        from apps.games import israelis_holdem_engine as holdem_engine
+
+        consumer = ShiRiConsumer.__new__(ShiRiConsumer)
+        consumer.game_type = game_type
+        consumer.isr = (holdem_engine if game_type == "israelis_holdem" else isr_engine).new_state()
+        consumer._isr_dealt_round = 0
+        consumer.clock_color = None
+        consumer.turn_started = None
+        return consumer
+
+    def test_clock_starts_after_the_deal_is_shown(self):
+        from apps.games import israelis_engine as isr_engine
+
+        consumer = self._consumer("israelis")
+        isr_engine.draft_auto(consumer.isr)
+        consumer._start_clock(0, at=time.monotonic())
+        self.assertAlmostEqual(consumer._until_clock_start(), isr_engine.deal_animation_seconds(consumer.isr), delta=0.1)
+        self.assertEqual(consumer._spent(), 0.0)
+        consumer._start_clock(1, at=time.monotonic())  # same deal: no second wait
+        self.assertEqual(consumer._until_clock_start(), 0.0)
+
+    def test_holdem_clock_starts_at_once(self):
+        from apps.games import israelis_holdem_engine as holdem_engine
+
+        consumer = self._consumer("israelis_holdem")
+        holdem_engine.draft_auto(consumer.isr)
+        consumer._start_clock(0, at=time.monotonic())
+        self.assertEqual(consumer._until_clock_start(), 0.0)

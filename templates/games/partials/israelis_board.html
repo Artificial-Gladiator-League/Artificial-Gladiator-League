@@ -61,6 +61,24 @@
     var readOnly = !!opts.readOnly;
     var view = null, queue = [], selectedFrom = null, localSel = null;
     var lastRound = null, animating = false, animTimer = null, draftAsked = null, showDraft = false;
+    var oppMarks = {}, oppMarkTurn = null;
+
+    // Marks (for the player only) the points the opponent's moves changed, kept until the opponent moves again.
+    function trackOpponent(prev, next) {
+      if (!prev || !next || readOnly || !myColor || !prev.points || !next.points) return;
+      if (prev.turn === myColor || next.turns < prev.turns) return;  // my own move, or my Back
+      // Only where the opponent's checkers arrived (a point with more of them, or the opponent's off
+      // cell), never where they left from.
+      var opp = other(myColor), sign = opp === W ? 1 : -1, changed = {}, any = false;
+      for (var i = 1; i < next.points.length; i++) {
+        if (sign * (next.points[i] - prev.points[i]) > 0) { changed[i] = true; any = true; }
+      }
+      if (next.off[opp] > prev.off[opp]) { changed['off' + opp] = true; any = true; }
+      if (!any) return;
+      if (oppMarkTurn !== prev.turns) oppMarks = {};  // the opponent's next turn replaces the old marks
+      oppMarkTurn = prev.turns;
+      Object.keys(changed).forEach(function (k) { oppMarks[k] = true; });
+    }
 
     root.innerHTML =
       '<div class="isr-wrap">' +
@@ -144,13 +162,14 @@
           if (col === 6) {
             var mineBar = myColor === side;
             h += '<div class="isr-bar ' + pos + (mineBar && sources.bar ? ' isr-src' : '') +
-                 (mineBar && selectedFrom === 'bar' ? ' isr-sel' : '') + '" data-p="' + (mineBar ? 'bar' : '') + '">' +
+                                  (mineBar && selectedFrom === 'bar' ? ' isr-sel' : '') + '" data-p="' + (mineBar ? 'bar' : '') + '">' +
                  checkers(side, v.bar[side], 4) + '</div>';
             continue;
           }
           if (col === 13) {
             var mineOff = myColor === side;
-            h += '<div class="isr-off ' + pos + (mineOff && targets.off ? ' isr-dst' : '') + '" data-p="' +
+            h += '<div class="isr-off ' + pos + (mineOff && targets.off ? ' isr-dst' : '') +
+                 (oppMarks['off' + side] ? ' isr-opp-moved' : '') + '" data-p="' +
                  (mineOff ? 'off' : '') + '">' + chip(side) + '<span class="isr-off-count">' + v.off[side] +
                  '</span><span class="isr-off-label">off</span></div>';
             continue;
@@ -160,7 +179,7 @@
           var val = v.points[p];
           var cls = 'isr-point ' + pos + ((c % 2 === 0) === (row === 0) ? ' dark' : ' light') +
                     (sources[p] ? ' isr-src' : '') + (String(selectedFrom) === String(p) ? ' isr-sel' : '') +
-                    (targets[p] ? ' isr-dst' : '') + (moved[p] ? ' isr-moved' : '');
+                    (targets[p] ? ' isr-dst' : '') + (moved[p] ? ' isr-moved' : '') + (oppMarks[p] ? ' isr-opp-moved' : '');
           h += '<div class="' + cls + '" data-p="' + p + '"><span class="isr-num">' + p + '</span>' +
                (val ? checkers(val > 0 ? W : B, Math.abs(val), 5) : '') + '</div>';
         }
@@ -320,6 +339,7 @@
 
     function show(v) {
       if (!v) return;
+      trackOpponent(view, v);
       if (lastRound === null) {
         lastRound = v.draft_round;
       } else if (v.draft_round < lastRound) {

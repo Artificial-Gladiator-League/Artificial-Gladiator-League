@@ -148,6 +148,43 @@ class LogoutTests(GuestCleanupBase):
         self.assertTrue(self.model_dir().exists())
         self.assertTrue(self.user_dir().exists())
 
+    def test_games_are_deleted_only_after_both_guests_logged_out(self):
+        rival = self.make_guest("guest_life0006", "erin")
+        done = {"white": self.guest, "black": rival, "status": Game.Status.WHITE_WINS,
+                "result": Game.Result.WHITE_WIN, "is_guest_game": True}
+        israelis = Game.objects.create(game_type="israelis", **done)
+        holdem = Game.objects.create(game_type="israelis_holdem", **done)
+        chess_game = Game.objects.create(game_type="chess", **done)
+        other = self.make_guest("guest_life0007", "fay")
+        others = Game.objects.create(game_type="israelis", **{**done, "white": rival, "black": other})
+        client = Client()
+        client.force_login(self.guest)
+        client.post(reverse("users:logout"))
+        self.assertTrue(Game.objects.filter(pk__in=[israelis.pk, holdem.pk]).count() == 2)  # rival is still here
+        rival_client = Client()
+        rival_client.force_login(rival)
+        rival_client.post(reverse("users:logout"))
+        self.assertFalse(Game.objects.filter(pk__in=[israelis.pk, holdem.pk]).exists())
+        self.assertTrue(Game.objects.filter(pk=chess_game.pk).exists())
+        self.assertTrue(Game.objects.filter(pk=others.pk).exists())  # its other guest never left
+
+    def test_a_guest_who_signs_in_again_is_not_gone(self):
+        self.guest.guest_logged_out_at = timezone.now()
+        self.guest.save()
+        Client().force_login(self.guest)
+        self.guest.refresh_from_db()
+        self.assertIsNone(self.guest.guest_logged_out_at)
+
+    def test_logout_keeps_an_ongoing_israelis_game(self):
+        rival = self.make_guest("guest_life0008", "gil")
+        live = Game.objects.create(
+            white=self.guest, black=rival, game_type="israelis", status=Game.Status.ONGOING, is_guest_game=True)
+        for guest in (self.guest, rival):
+            client = Client()
+            client.force_login(guest)
+            client.post(reverse("users:logout"))
+        self.assertTrue(Game.objects.filter(pk=live.pk).exists())
+
     def test_registered_logout_is_unchanged(self):
         reg = User.objects.create_user("regular", password="pw")
         UserGameModel.objects.create(user=reg, game_type="chess", hf_model_repo_id="regular/m")

@@ -53,6 +53,7 @@ from django.db import connections
 
 from apps.games import breakthrough_engine as bt_engine
 from apps.games import israelis_engine as isr_engine
+from apps.games import israelis_family
 from apps.games import israelis_holdem_engine as holdem_engine
 from apps.games.chess_engine import is_legal_move as chess_is_legal_move
 from apps.games.exceptions import (
@@ -68,8 +69,28 @@ from apps.shiri.constants import (
     INCREMENT_CHOICES, SUPPORTED_GAMES, THINKING_CHOICES, WHITE,
 )
 from apps.users.guests import guest_snapshot_block, is_guest
+from apps.users.instant import is_instant_guest
 
 log = logging.getLogger(__name__)
+
+# Instant guests (no sign-up): Israelis games against ShiRi in person only, ShiRi thinks at most
+# this many seconds, and only a few such games run at once so registered users are not starved.
+INSTANT_SHIRI_MAX_THINKING = 5
+_INSTANT_SHIRI_TYPES = (GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM)
+_INSTANT_SHIRI: dict[int, "ShiRiConsumer"] = {}   # user id -> the one connection holding their game
+
+
+def running_instant_shiri_game(user_id: int) -> str | None:
+    """Game type of the instant guest's ShiRi game still in progress (even with no socket open), else None."""
+    game = _INSTANT_SHIRI.get(user_id)
+    return game.game_type if game is not None and game._resumable() else None
+_INSTANT_REFUSALS = {
+    "instant_game_type": "Instant guests can play Israelis and Israelis Hold'em against ShiRi.",
+    "instant_player": "Instant guests play ShiRi in person. Playing with a model needs a registered account.",
+    "instant_other_tab": "You already have a ShiRi game open in another tab or window. Finish or stop it there first.",
+    "instant_busy": "ShiRi is busy playing other guests right now. Please try again in a minute, "
+                    "or try Quick Pairing.",
+}
 
 # ShiRi's searches are CPU-bound pure Python; model calls are blocking sandbox round-trips.
 # They get separate pools so a slow model can never starve ShiRi (or the other way round).
@@ -202,6 +223,12 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
     max_plies = int(getattr(settings, "SHIRI_MAX_PLIES", 300))       # longer games are drawn
     model_grace = float(getattr(settings, "SHIRI_MODEL_GRACE", 30))  # extra wait on top of the sandbox timeout
 
+    # Instant guests' Israelis games outlive their socket (see _resumable): the game object stays here
+    # and a later connection of the same guest takes it over. _sink is where messages go.
+    _sink = None
+    _owner = None
+    _socket_open = False
+
     async def connect(self):
         user = self.scope.get("user")
         if user is None or not getattr(user, "is_authenticated", False):
@@ -211,8 +238,19 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         self.task = None
         self.token = 0  # bumped whenever a game ends/changes so late results are never applied
         self.status = "idle"
+        self._instant_reserved = False
+        self._sink = self
+        self._owner = None
+        self._socket_open = True
         self._reset_game_fields()
         await self.accept()
+        if is_instant_guest(user):
+            game = _INSTANT_SHIRI.get(user.pk)
+            if game is not None and game is not self and game._resumable():
+                # The guest left (or refreshed) mid-game: this connection continues the same game.
+                self._owner = game
+                game._sink = self
+                await game._send_state()
 
     def _reset_game_fields(self):
         self.game_type = "chess"
@@ -236,12 +274,44 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         self.isr_events = []
         self.isr_wake = asyncio.Event()   # set by every human Israelis action
         self._isr_draft_asked = False
+        self._isr_dealt_round = 0   # the deal whose showing the clock has already waited for
         self.isr_model = False      # Israelis: the user's model (not the user) plays ShiRi
 
+    def _resumable(self) -> bool:
+        """An instant guest's running Israelis game (in person): it survives its socket closing."""
+        return (
+            getattr(self, "status", None) == "ongoing"
+            and self.game_type in _ISR_TYPES
+            and not self.isr_model
+            and is_instant_guest(self.scope.get("user"))
+        )
+
     async def disconnect(self, code):
+        self._socket_open = False
+        owner = self._owner
+        if owner is not None:  # this connection only took over another connection's game
+            if owner._sink is self:
+                owner._sink = None
+            await owner._release_if_idle()
+            return
+        if self._sink is self:
+            self._sink = None
+        if self._resumable() or self._sink is not None:
+            return  # the game outlives this socket (left or refreshed), or a newer connection holds it
+        await self._teardown()
+
+    async def _release_if_idle(self):
+        """Free a game nobody is connected to any more once it has ended."""
+        if not self._socket_open and self._sink is None and self.status != "ongoing":
+            await self._teardown()
+
+    async def _teardown(self):
         self.token = getattr(self, "token", 0) + 1
+        user_id = getattr(self.scope.get("user"), "pk", None)
+        if _INSTANT_SHIRI.get(user_id) is self:
+            del _INSTANT_SHIRI[user_id]
         task = getattr(self, "task", None)
-        if task is not None:
+        if task is not None and task is not asyncio.current_task():
             task.cancel()
         bot = getattr(self, "bot", None)
         self.bot = None
@@ -258,13 +328,16 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             return
         if not isinstance(data, dict):
             return
+        target = self._owner or self
         kind = data.get("type")
         if kind == "new_game":
-            await self._new_game(data)
+            if data.get("auto") and self._owner is not None:
+                return  # the page's automatic start must not replace the game this connection just resumed
+            await target._new_game(data)
         elif kind == "stop":
-            await self._stop()
+            await target._stop()
         elif kind in _ISRAELIS_ACTIONS:
-            await self._israelis_human_action(kind, data)
+            await target._israelis_human_action(kind, data)
 
     # ------------------------------------------------------------------ actions
     def _halt(self):
@@ -276,7 +349,49 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         if self.bot is not None:
             self.bot.abort()
 
+    def _instant_busy(self) -> bool:
+        return self._instant_reserved or self.status == "ongoing"
+
+    def _instant_reserve(self, data):
+        """Instant guests only. Returns (refusal code, None) or (None, sanitised data).
+
+        Server-side rules: Israelis / Hold'em only, the human plays (never "model"), ShiRi thinks at
+        most INSTANT_SHIRI_MAX_THINKING seconds, one game per guest (all tabs) and at most
+        INSTANT_SHIRI_MAX_CONCURRENT instant-guest games at once. The check and the reservation
+        happen with no await in between, so two starts can never both take the last slot.
+        """
+        if data.get("game_type") not in _INSTANT_SHIRI_TYPES:
+            return "instant_game_type", None
+        if data.get("player") == "model":
+            return "instant_player", None
+        user_id = self.scope["user"].pk
+        for uid, consumer in list(_INSTANT_SHIRI.items()):
+            if not consumer._instant_busy():
+                del _INSTANT_SHIRI[uid]
+        if _INSTANT_SHIRI.get(user_id, self) is not self:
+            return "instant_other_tab", None
+        others = sum(1 for uid in _INSTANT_SHIRI if uid != user_id)
+        if others >= int(getattr(settings, "INSTANT_SHIRI_MAX_CONCURRENT", 2)):
+            return "instant_busy", None
+        _INSTANT_SHIRI[user_id] = self
+        self._instant_reserved = True
+        thinking = self._choice(data.get("thinking"), THINKING_CHOICES, 5)
+        return None, {**data, "player": "human", "thinking": min(thinking, INSTANT_SHIRI_MAX_THINKING)}
+
     async def _new_game(self, data):
+        if not is_instant_guest(self.scope["user"]):
+            await self._new_game_inner(data)
+            return
+        code, data = self._instant_reserve(data)
+        if code:
+            await self._send_json({"type": "start_refused", "code": code, "message": _INSTANT_REFUSALS[code]})
+            return
+        try:
+            await self._new_game_inner(data)
+        finally:
+            self._instant_reserved = False
+
+    async def _new_game_inner(self, data):
         game_type = data.get("game_type")
         if game_type not in SUPPORTED_GAMES:
             game_type = "chess"
@@ -291,7 +406,8 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         if game_type in _ISR_TYPES and not isr_model:
             # The user plays in person: no model, so none of the model gates apply.
             user = self.scope["user"]
-            pre = {"ok": True, "ctx": _ModelCtx(user.pk, "", user.username, is_guest(user))}
+            pre = {"ok": True, "ctx": _ModelCtx(
+                user.pk, "", "You" if is_instant_guest(user) else user.username, is_guest(user))}
         else:
             pre = await database_sync_to_async(_preflight)(self.scope["user"], game_type)
         if not pre["ok"]:
@@ -448,7 +564,23 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
     # at the instant its own move is made; both use the same timestamp, so there is no gap and no overlap.
     def _start_clock(self, color, at=None):
         self.clock_color = color
-        self.turn_started = time.monotonic() if at is None else at
+        self.turn_started = (time.monotonic() if at is None else at) + self._deal_delay()
+
+    def _deal_delay(self) -> float:
+        """Seconds the page spends showing a deal made since the last clock start (Israelis): the clock
+        starts only after them, so none of that time is charged."""
+        if self.game_type not in _ISR_TYPES or self.isr is None:
+            return 0.0
+        dealt, self._isr_dealt_round = self._isr_dealt_round, self.isr["draft_round"]
+        if self.isr["draft_round"] <= dealt:
+            return 0.0
+        return israelis_family.clock_start_delay(self.game_type, dealt, self.isr)
+
+    def _until_clock_start(self) -> float:
+        """Seconds before the current turn's clock actually starts running (0 once it runs)."""
+        if self.clock_color is None or self.turn_started is None:
+            return 0.0
+        return max(0.0, self.turn_started - time.monotonic())
 
     def _spent(self) -> float:
         """Seconds the running clock has been running in the current turn."""
@@ -480,7 +612,7 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             if token != self.token:
                 return False
         now = time.monotonic()
-        spent = now - self.turn_started
+        spent = max(0.0, now - self.turn_started)
         if spent >= self.clocks[color]:
             self._flag(color)
             return False
@@ -547,7 +679,15 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         })
 
     async def _send_json(self, payload):
-        await self.send(text_data=json.dumps(payload))
+        sink = self._sink
+        if sink is self:
+            await self.send(text_data=json.dumps(payload))
+        elif sink is not None:  # the game was taken over by a newer connection of the same guest
+            try:
+                await sink.send(text_data=json.dumps(payload))
+            except Exception:
+                log.debug("ShiRi: the connection holding the game is gone")
+        # sink is None: the guest has left; the game keeps running and is resumed on return
 
     # ------------------------------------------------------------------- Israelis (human vs ShiRi)
     def _eng(self):
@@ -598,6 +738,9 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
                 self._finish("cancelled", None, "platform_problem",
                              "Cancelled because of an unexpected platform problem. No result was recorded.")
                 await self._send_state()
+        finally:
+            if token == self.token:
+                await self._release_if_idle()  # a detached game that has ended frees its resources
 
     def _isr_start_next_clock(self):
         """After a turn ends, start the next mover's clock at once, so the very state message that
@@ -628,7 +771,7 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         while token == self.token and self.status == "ongoing" and self.isr["phase"] == "play" \
                 and self._isr_mover() == color:
             self.isr_wake.clear()
-            left = self.clocks[color] - self._spent()
+            left = self.clocks[color] - self._spent() + self._until_clock_start()
             try:
                 await asyncio.wait_for(self.isr_wake.wait(), max(0.0, left))
             except asyncio.TimeoutError:
@@ -653,7 +796,7 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             # The model gets ONLY its own redacted position (Hold'em), never the full state.
             fen = (holdem_engine.model_position(self.isr, site) if self.game_type == GAME_ISRAELIS_HOLDEM
                    else isr_engine.model_position(self.isr))
-            left = self.clocks[color] - self._spent()
+            left = self.clocks[color] - self._spent() + self._until_clock_start()
             clock_limited = left <= sandbox_timeout
             fut = asyncio.get_running_loop().run_in_executor(
                 _MODEL_EXECUTOR, _call_model, ctx, self.game_type, fen, site)
@@ -742,7 +885,7 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             self._finish_israelis(color)
         elif self.isr["turns"] != turns0:  # Done, or a tile whose rest was blocked
             now = time.monotonic()
-            self.clocks[color] = max(0.0, self.clocks[color] - (now - self.turn_started)) + self.increment
+            self.clocks[color] = max(0.0, self.clocks[color] - max(0.0, now - self.turn_started)) + self.increment
             self.clock_color = None
             self.turn_ended = now   # ShiRi's clock starts at exactly this instant
             self._isr_start_next_clock()
@@ -872,6 +1015,7 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             "black_time": round(self.clocks[BLACK], 3),
             "clock_active": None if running is None else _COLOR_NAME[running],
             "turn_elapsed": round(self._spent(), 3) if running is not None else 0,
+            "clock_delay": round(self._until_clock_start(), 3) if running is not None else 0,
             "thinking_side": (None if running is None else (
                 "shiri" if running == self.shiri_color else ("model" if self.isr_model else "human"))),
             "israelis_player": "model" if self.isr_model else "human",

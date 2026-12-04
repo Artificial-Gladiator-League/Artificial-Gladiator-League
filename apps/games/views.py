@@ -18,7 +18,10 @@ from apps.core.utils import parse_thinking_seconds as _parse_thinking_seconds
 from apps.users.guests import (
     can_view_game, guest_snapshot_block, is_guest, registered_required,
 )
+from apps.users.instant import is_instant_guest
 from apps.tournaments.models import Tournament
+
+from . import instant_lobby
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +132,12 @@ def _build_waiting_game_data(game, user=None) -> dict | None:
 
 def _broadcast_lobby_update(action: str, game) -> None:
     """Broadcast a lobby update via the channel layer (best-effort)."""
+    if getattr(game, "is_instant_game", False):
+        # Instant games have no Open Tables row of their own here: instant_lobby / the instant consumer
+        # announce queued guests and matched games; only a removal is forwarded.
+        if action == "remove_waiting_game":
+            instant_lobby.broadcast_removed(game.pk)
+        return
     try:
         from asgiref.sync import async_to_sync
         from channels.layers import get_channel_layer
@@ -200,6 +209,7 @@ def _live_ai_games_queryset(*, exclude_game_id: int | None = None, guest: bool =
             white__isnull=False,
             black__isnull=False,
             is_guest_game=guest,
+            is_instant_game=False,
             game_type__in=AI_GAME_TYPES,
         )
         .select_related("white", "black", "winner")
@@ -227,7 +237,7 @@ def _random_finished_game(guest: bool = False):
     qs = (
         Game.objects.exclude(result=Game.Result.NONE)
         .exclude(game_type=Game.GameType.ISRAELIS_HOLDEM)  # its current_fen holds the hands
-        .filter(white__isnull=False, black__isnull=False, is_guest_game=guest)
+        .filter(white__isnull=False, black__isnull=False, is_guest_game=guest, is_instant_game=False)
         .select_related("white", "black", "winner")
     )
     total = qs.count()
@@ -358,6 +368,7 @@ def _build_display_games(guest: bool = False):
             white__isnull=False,
             black__isnull=False,
             is_guest_game=guest,
+            is_instant_game=False,
             game_type__in=AI_GAME_TYPES,
         )
         .select_related("white", "black")
@@ -369,18 +380,33 @@ def _build_display_games(guest: bool = False):
             white__isnull=False,
             black__isnull=False,
             is_guest_game=guest,
+            is_instant_game=False,
             game_type__in=AI_GAME_TYPES,
         )
         .select_related("white", "black")
         .order_by("-last_move_at", "-timestamp")[:10]
     )
 
+    # Instant games (guest vs guest) are public: up to two of the three cards, live ones first.
+    instant_base = Game.objects.filter(is_instant_game=True, white__isnull=False, black__isnull=False)
+    instant_live = list(
+        instant_base.filter(status=Game.Status.ONGOING)
+        .select_related("white", "black").order_by("-last_move_at", "-timestamp")[:2]
+    )
+    instant_finished = list(
+        instant_base.filter(status__in=real_finished_statuses)
+        .select_related("white", "black").order_by("-last_move_at", "-timestamp")[:2]
+    )
+    instant_cards = [(g, True) for g in instant_live] + [(g, False) for g in instant_finished]
+    instant_cards = instant_cards[:2]
+    slots = 3 - len(instant_cards)
+
     selected_live = (
-        random.sample(live_candidates, 3)
-        if len(live_candidates) > 3
+        random.sample(live_candidates, slots)
+        if len(live_candidates) > slots
         else list(live_candidates)
     )
-    remaining_slots = 3 - len(selected_live)
+    remaining_slots = slots - len(selected_live)
 
     selected_finished = []
     if remaining_slots > 0 and finished_candidates:
@@ -388,7 +414,7 @@ def _build_display_games(guest: bool = False):
         selected_finished = random.sample(finished_candidates, sample_size)
 
     # Build display list — only real games, no placeholders.
-    display_games = []
+    display_games = [instant_lobby.display_item(g, is_live=live) for g, live in instant_cards]
     for slot, game in enumerate(selected_live):
         display_games.append(_serialize_display_game(game, is_live=True, slot=slot))
     for game in selected_finished:
@@ -403,6 +429,7 @@ def _build_waiting_games(user):
         Game.objects.filter(
             status=Game.Status.WAITING,
             is_guest_game=is_guest(user),
+            is_instant_game=False,
         )
         .filter(
             Q(white__isnull=True, black__isnull=False)
@@ -430,6 +457,7 @@ def _build_my_active_games(user):
             _Q(white=user) | _Q(black=user) | _Q(host=user),
             status=Game.Status.WAITING,
             is_guest_game=is_guest(user),
+            is_instant_game=False,
         )
         .select_related("white", "black")
         .order_by("-last_move_at", "-timestamp")
@@ -458,19 +486,45 @@ def _build_my_active_games(user):
     return items
 
 
+def _visible_game_q(guest: bool):
+    """Games a lobby lists. Instant games (always is_guest_game=True) are public: every lobby shows them."""
+    if guest:
+        return Q(is_guest_game=True)
+    return Q(is_guest_game=False) | Q(is_instant_game=True)
+
+
+def _build_instant_waiting_games() -> list[dict]:
+    """Open Tables rows of instant games: guests waiting for a pairing, then matched games not yet started."""
+    from . import instant_queue
+
+    started_soon = (
+        Game.objects.filter(
+            is_instant_game=True, status=Game.Status.WAITING, white__isnull=False, black__isnull=False,
+        )
+        .select_related("white", "black")
+        .order_by("-timestamp")[:20]
+    )
+    waiting = [instant_lobby.queued_item(e["uid"], e["game_type"]) for e in reversed(instant_queue.waiting_entries())]
+    return [instant_lobby.waiting_game_item(g) for g in started_soon] + waiting
+
+
 def _build_ongoing_games(guest: bool = False):
+    scope = _visible_game_q(guest)
     ongoing_games = (
         Game.objects.filter(
+            scope,
             status=Game.Status.ONGOING,
             white__isnull=False,
             black__isnull=False,
-            is_guest_game=guest,
         )
         .select_related("white", "black", "host")
         .order_by("-last_move_at", "-timestamp")[:20]
     )
     items = []
     for game in ongoing_games:
+        if game.is_instant_game:
+            items.append(instant_lobby.ongoing_item(game))
+            continue
         white_fide = game.white.get_fide_title()
         black_fide = game.black.get_fide_title()
         host_color = None
@@ -507,9 +561,10 @@ def lobby(request):
     Authenticated-only sections (create game, join game, active games) are
     handled in the template via {% if user.is_authenticated %}.
     """
-    guest = is_guest(request.user)
+    instant_viewer = is_instant_guest(request.user)
+    guest = is_guest(request.user) and not instant_viewer  # a Hugging Face guest
     display_games = _build_display_games(guest)
-    ongoing_count = Game.objects.filter(status=Game.Status.ONGOING, is_guest_game=guest).count()
+    ongoing_count = Game.objects.filter(_visible_game_q(guest), status=Game.Status.ONGOING).count()
     live_gladiators_count = ongoing_count * 2
     active_tournaments_count = Tournament.objects.filter(
         status__in=[Tournament.Status.OPEN, Tournament.Status.ONGOING]
@@ -520,20 +575,37 @@ def lobby(request):
         "has_live_display_games": any(g["is_live"] for g in display_games),
         "live_gladiators_count": live_gladiators_count,
         "active_tournaments_count": active_tournaments_count,
-        "waiting_games": [],
+        "waiting_games": _build_instant_waiting_games(),
         "ongoing_games": [],
         "my_active_games": [],
         "time_controls": TIME_CONTROLS,
+        # Quick Pairing rows: who may pair with a waiting guest, and which row is the viewer's own.
+        "instant_can_pair": instant_viewer or not request.user.is_authenticated,
+        "instant_uid": request.user.pk if instant_viewer else None,
+        # Instant guests get the app-like styling; a logged-out visitor arriving from "Quick Pairing"
+        # gets only the pairing script and waiting screen. Every other lobby is unchanged.
+        "instant_screen": instant_viewer,
+        "instant_quick": instant_viewer or (
+            not request.user.is_authenticated
+            and request.GET.get("quick") in (Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM)
+        ),
     }
 
-    if request.user.is_authenticated:
+    if instant_viewer:
+        ctx.update({
+            "user_profile": request.user,
+            "category": request.user.get_category(),
+            "fide_title": request.user.get_fide_title(),
+            "ongoing_games": _build_ongoing_games(False),
+        })
+    elif request.user.is_authenticated:
         log.info("[LOBBY] User %s joined lobby", request.user.username)
         fide = request.user.get_fide_title()
         ctx.update({
             "user_profile": request.user,
             "category": request.user.get_category(),
             "fide_title": fide,
-            "waiting_games": _build_waiting_games(request.user),
+            "waiting_games": ctx["waiting_games"] + _build_waiting_games(request.user),
             "ongoing_games": _build_ongoing_games(guest),
             "my_active_games": _build_my_active_games(request.user),
         })
@@ -541,6 +613,18 @@ def lobby(request):
         ctx["ongoing_games"] = _build_ongoing_games(False)
 
     return render(request, "games/lobby.html", ctx)
+
+
+def experimental_games(request):
+    """Experimental games hub: ShiRi and Quick Pairing for logged-out visitors and instant guests."""
+    if request.user.is_authenticated and not is_instant_guest(request.user):
+        return redirect("games:lobby")
+    return render(request, "games/experimental.html", {
+        "games": [
+            {"type": Game.GameType.ISRAELIS, "label": "Israelis"},
+            {"type": Game.GameType.ISRAELIS_HOLDEM, "label": "Israelis Hold'em"},
+        ],
+    })
 
 
 def shiri_page(request):
@@ -553,7 +637,17 @@ def shiri_page(request):
     initial_game = request.GET.get("game", "chess")
     from . import israelis_engine as isr
     from . import israelis_holdem_engine as holdem
+    # Instant guests, and a logged-out visitor opening "Play ShiRi" from the Experimental games menu
+    # (?game=<Israelis type>&start=1): Israelis against ShiRi in person only. Any other visit is unchanged.
+    israelis_types = (Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM)
+    instant_visitor = is_instant_guest(request.user) or (
+        not request.user.is_authenticated and request.GET.get("start") == "1" and initial_game in israelis_types
+    )
+    if instant_visitor and initial_game not in israelis_types:
+        initial_game = Game.GameType.ISRAELIS
     return render(request, "games/shiri.html", {
+        "instant_visitor": instant_visitor,
+        "instant_screen": instant_visitor,
         "thinking_choices": THINKING_CHOICES,
         "base_minutes_choices": BASE_MINUTES_CHOICES,
         "increment_choices": INCREMENT_CHOICES,
@@ -651,6 +745,8 @@ def create_lobby_game(request):
     # Clamp to sensible ranges
     base_min = max(1, min(base_min, 60))
     inc = max(0, min(inc, 60))
+    if game_type in ISRAELIS_TYPES:
+        base_min, inc = 10, 0  # Israelis games are always 10 minutes, no increment
     tc = f"{base_min}+{inc}"
     base_sec = base_min * 60
     thinking_seconds = _parse_thinking_seconds(request)
@@ -724,6 +820,8 @@ def create_game(request):
     if blocked is not None:
         return blocked
     tc = request.POST.get("time_control", "3+1")
+    if game_type in ISRAELIS_TYPES:
+        tc = "10+0"  # Israelis games are always 10 minutes, no increment
     parts = tc.split("+")
     base_sec = int(parts[0]) * 60 if parts else 180
     inc = int(parts[1]) if len(parts) > 1 else 0
@@ -758,6 +856,7 @@ def join_game(request, game_id):
         pk=game_id,
         result=Game.Result.NONE,
         is_guest_game=is_guest(request.user),
+        is_instant_game=False,  # instant games cannot be joined
     )
     # Already in this game
     if request.user in (game.white, game.black):
@@ -911,6 +1010,8 @@ def game_detail(request, game_id):
     def _ai_name(user):
         if not user:
             return ""
+        if game.is_instant_game:
+            return instant_lobby.display_name(user)  # Guest #<serial>: never the raw username
         if not fam.uses_models(game):
             return user.username  # Israelis human table: people play, not AI models
         return user.ai_name or user.username
@@ -935,12 +1036,16 @@ def game_detail(request, game_id):
         "israelis_events": israelis_events,
         "page_fen": "" if game.game_type == Game.GameType.ISRAELIS_HOLDEM else game.current_fen,
         "israelis_ai": fam.is_family(game.game_type) and fam.uses_models(game),
+        "instant_game": game.is_instant_game,
+        "instant_screen": game.is_instant_game,
     })
 
 
 def game_history(request):
     """List of completed games with stats."""
-    completed = Game.objects.exclude(result=Game.Result.NONE).filter(is_guest_game=is_guest(request.user))
+    completed = Game.objects.exclude(result=Game.Result.NONE).filter(
+        is_guest_game=is_guest(request.user), is_instant_game=False,
+    )
     return render(request, "games/history.html", {"games": completed})
 
 
@@ -957,12 +1062,15 @@ def spectate_game(request, game_id):
     increment = int(parts[1]) if len(parts) > 1 else 0
 
     from apps.users.models import CustomUser
-    white_rank = CustomUser.objects.filter(
-        elo__gt=game.white.elo, is_active=True, is_guest=False
-    ).count() + 1 if game.white else None
-    black_rank = CustomUser.objects.filter(
-        elo__gt=game.black.elo, is_active=True, is_guest=False
-    ).count() + 1 if game.black else None
+    if game.is_instant_game:
+        white_rank = black_rank = None  # instant games are unrated: no rank
+    else:
+        white_rank = CustomUser.objects.filter(
+            elo__gt=game.white.elo, is_active=True, is_guest=False
+        ).count() + 1 if game.white else None
+        black_rank = CustomUser.objects.filter(
+            elo__gt=game.black.elo, is_active=True, is_guest=False
+        ).count() + 1 if game.black else None
 
     return render(request, "games/spectate.html", {
         "game": game,
@@ -971,6 +1079,10 @@ def spectate_game(request, game_id):
         "increment": increment,
         "white_rank": white_rank,
         "black_rank": black_rank,
+        "instant_game": game.is_instant_game,
+        "instant_screen": game.is_instant_game,
+        "white_display": instant_lobby.display_name(game.white) if game.is_instant_game else "",
+        "black_display": instant_lobby.display_name(game.black) if game.is_instant_game else "",
     })
 
 

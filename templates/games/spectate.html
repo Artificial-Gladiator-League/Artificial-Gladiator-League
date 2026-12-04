@@ -1,18 +1,19 @@
 {% extends "base.html" %}
 {% load core_tags %}
-{% block title %}Artificial Gladiator League – Spectate {{ game.white.username }} vs {{ game.black.username }} | agladiator.com{% endblock %}
+{% block title %}{% if instant_game %}Spectate an instant game | agladiator.com{% else %}Artificial Gladiator League – Spectate {{ game.white.username }} vs {{ game.black.username }} | agladiator.com{% endif %}{% endblock %}
+{% block extra_head %}{% if instant_screen %}{% include "games/partials/instant_style.html" %}{% endif %}{% endblock %}
 
 {% block content %}
-<div class="animate-fade-in">
+<div class="animate-fade-in{% if instant_screen %} instant-screen{% endif %}">
 
   <!-- Header -->
   <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-6">
     <div>
       <h1 class="text-2xl font-bold">
-        {% fide_badge game.white %} {{ game.white.username|default:"???" }} vs {% fide_badge game.black %} {{ game.black.username|default:"???" }}
+        {% if instant_game %}{{ white_display }} vs {{ black_display }}{% else %}{% fide_badge game.white %} {{ game.white.username|default:"???" }} vs {% fide_badge game.black %} {{ game.black.username|default:"???" }}{% endif %}
       </h1>
       <p class="text-sm text-gray-400 mt-0.5">
-        {{ game.time_control }} · Game #{{ game.pk }}
+        {{ game.time_control }} · {% if instant_game %}Unrated · {% endif %}Game #{{ game.pk }}
         {% if game.is_tournament_game %} · Tournament{% endif %}
       </p>
     </div>
@@ -40,10 +41,14 @@
         <div class="flex items-center justify-between mb-3">
           <div class="flex items-center gap-2">
             <div class="w-6 h-6 rounded bg-gray-900 flex items-center justify-center text-xs font-bold text-white border border-gray-600">B</div>
+            {% if instant_game %}
+            <span class="font-semibold text-sm">{{ black_display }}</span>
+            {% else %}
             {% fide_badge game.black %}
             <span class="font-semibold text-sm">{{ game.black.username|default:"???" }}</span>
             <span class="text-xs text-gray-500">({{ game.black.elo|default:"1200" }})</span>
             {% if black_rank %}<span class="text-xs font-bold text-brand">#{{ black_rank }}</span>{% endif %}
+            {% endif %}
           </div>
           <div id="clockBlack" class="font-mono text-lg px-3 py-1 rounded bg-gray-900 border border-gray-700">
             --:--
@@ -70,10 +75,14 @@
         <div class="flex items-center justify-between mt-3">
           <div class="flex items-center gap-2">
             <div class="w-6 h-6 rounded bg-white flex items-center justify-center text-xs font-bold text-gray-900">W</div>
+            {% if instant_game %}
+            <span class="font-semibold text-sm">{{ white_display }}</span>
+            {% else %}
             {% fide_badge game.white %}
             <span class="font-semibold text-sm">{{ game.white.username|default:"???" }}</span>
             <span class="text-xs text-gray-500">({{ game.white.elo|default:"1200" }})</span>
             {% if white_rank %}<span class="text-xs font-bold text-brand">#{{ white_rank }}</span>{% endif %}
+            {% endif %}
           </div>
           <div id="clockWhite" class="font-mono text-lg px-3 py-1 rounded bg-gray-900 border border-gray-700">
             --:--
@@ -87,6 +96,12 @@
         <p class="text-lg font-bold mt-2" id="gameOverText"></p>
         <p class="text-sm text-gray-400 mt-1" id="gameOverReason"></p>
         <p class="text-xs text-gray-500 mt-3 uppercase tracking-wider" id="gameOverNextAction"></p>
+        {% if instant_game %}
+        <div class="grid grid-cols-2 gap-2 mt-4">
+          <a href="{% url 'games:lobby' %}?quick={{ game.game_type }}" class="btn-brand instant-btn text-center py-2">Play again</a>
+          <a href="{% url 'games:lobby' %}" class="btn-outline instant-btn text-center py-2">Back to lobby</a>
+        </div>
+        {% endif %}
       </div>
     </div>
 
@@ -147,7 +162,7 @@
   /* ── Israelis: read-only backgammon board, live state + snapshot replay ── */
   if ((gameType === 'israelis' && window.IsraelisUI) || (gameType === 'israelis_holdem' && window.IsraelisHoldemUI)) {
     const IsrUI = gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI;
-    const names = {w: '{{ game.white.username|default:"White"|escapejs }}', b: '{{ game.black.username|default:"Black"|escapejs }}'};
+    const names = {w: '{% if instant_game %}{{ white_display|escapejs }}{% else %}{{ game.white.username|default:"White"|escapejs }}{% endif %}', b: '{% if instant_game %}{{ black_display|escapejs }}{% else %}{{ game.black.username|default:"Black"|escapejs }}{% endif %}'};
     const ui = IsrUI.create(document.getElementById('israelisRoot'), {readOnly: true, names: names});
     let snaps = null, snapIdx = 0, liveView = null;
     let times = {white: null, black: null}, running = null, lastTick = Date.now();

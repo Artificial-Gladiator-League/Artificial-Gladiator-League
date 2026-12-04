@@ -1,0 +1,36 @@
+<style>
+{% if not wait_only %}
+/* Instant play screens only (instant guests and instant games). */
+.instant-screen { max-width: 100%; overflow-x: hidden; overflow-x: clip; }
+.instant-screen .grid > *, .instant-screen .flex > * { min-width: 0; }
+.instant-screen img, .instant-screen svg { max-width: 100%; }
+
+/* Touch: no double-tap zoom or sticky hover on the board and on tiles, 44px tap targets. */
+.instant-screen .isr-board, .instant-screen .isr-hand, .instant-screen .isr-controls,
+.instant-screen button, .instant-screen a.btn-brand, .instant-screen a.btn-outline { touch-action: manipulation; }
+.instant-screen .isr-hand .isr-tile { width: 32px; height: 58px; }
+.instant-screen .isr-hand .isr-tiles { gap: 6px; }
+.instant-screen .isr-btn, .instant-screen .instant-btn { min-height: 44px; }
+.instant-screen .isr-point, .instant-screen .isr-off { cursor: pointer; }
+@media (hover: none) {
+  .instant-screen .isr-tile.clickable:hover { transform: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+  .instant-screen .isr-tile.selected:hover { transform: translateY(-5px); }
+}
+@media (max-width: 639px) {
+  .instant-screen .game-board-wrap.isr-board-wrap, .instant-screen .game-board-wrap { max-width: 100%; }
+  .instant-screen .isr-board { border-width: 5px; border-radius: 6px; }
+  .instant-screen .isr-n { font-size: 0.6rem; }
+  .instant-screen .isr-controls { flex-direction: column; align-items: stretch; }
+  .instant-screen .isr-buttons { width: 100%; }
+  .instant-screen .isr-buttons .isr-btn { flex: 1; }
+  .instant-screen h1 { overflow-wrap: anywhere; }
+}
+{% endif %}
+
+/* Waiting screen */
+.instant-wait .instant-btn { min-height: 44px; touch-action: manipulation; }
+.instant-wait { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(0, 0, 0, 0.78); }
+.instant-wait.hidden { display: none; }
+.instant-wait-box { width: 100%; max-width: 22rem; text-align: center; background: #0b1220; border: 1px solid #1f2937; border-radius: 1rem; padding: 1.5rem 1.25rem; }
+.instant-wait-box .instant-wait-actions { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; }
+</style>

@@ -297,3 +297,21 @@ class AlternatingStarterTests(SimpleTestCase):
         H.draft_auto(h)
         self.assertNotIn("seed", H.view_for(h, "w"))
         self.assertEqual(H.view_for(h, "w")["starter"], "w")
+
+
+class DealClockDelayTests(SimpleTestCase):
+    def test_clock_waits_for_the_deal_animation_of_a_new_deal_only(self):
+        from apps.games import israelis_family as fam
+
+        s = E.new_state()
+        E.draft_auto(s)
+        delay = fam.clock_start_delay("israelis", 0, s)
+        self.assertAlmostEqual(delay, 28 * E.DRAFT_STEP_SECONDS + E.DRAFT_END_PAUSE_SECONDS)
+        self.assertEqual(fam.clock_start_delay("israelis", s["draft_round"], s), 0.0)  # no deal made
+
+    def test_holdem_deals_instantly_so_its_clock_never_waits(self):
+        from apps.games import israelis_family as fam
+
+        h = H.new_state()
+        H.draft_auto(h)
+        self.assertEqual(fam.clock_start_delay("israelis_holdem", 0, h), 0.0)

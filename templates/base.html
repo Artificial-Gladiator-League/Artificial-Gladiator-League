@@ -58,6 +58,32 @@
       top: -0.10em;
       font-weight: 500;
     }
+
+    /* Experimental section (logged-out visitors and instant guests) */
+    .xp-link, .xp-btn { min-height: 44px; display: flex; align-items: center; touch-action: manipulation; }
+    .xp-btn { justify-content: center; text-align: center; padding: 0 0.5rem; min-width: 0; }
+    .mobile-bottom-nav .mobile-play-btn {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.125rem;
+      min-height: 2.75rem; margin: 0 0.25rem; padding: 0.375rem 0; border: 0; border-radius: 0.75rem;
+      font-size: 0.625rem; font-weight: 700; cursor: pointer; touch-action: manipulation;
+      background: #2dd4bf; color: #042f2e;
+    }
+    .mobile-bottom-nav .mobile-play-btn svg { width: 1.25rem; height: 1.25rem; }
+    .play-sheet { position: fixed; inset: 0; z-index: 130; }
+    .play-sheet.hidden { display: none; }
+    .play-sheet-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.6); }
+    .play-sheet-panel {
+      position: absolute; left: 0; right: 0; bottom: 0; max-height: 85vh; overflow-y: auto;
+      padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+      background: #0b1220; color: #e5e7eb; border-top: 1px solid #1f2937; border-radius: 1rem 1rem 0 0;
+    }
+    .play-sheet-x { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 0.5rem; color: #9ca3af; touch-action: manipulation; }
+    .play-sheet-game { border: 1px solid #1f2937; border-radius: 0.8rem; padding: 0.75rem; margin-top: 0.6rem; }
+    .play-sheet-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.5rem; }
+    @media (min-width: 768px) { .play-sheet { display: none !important; } }
+    @media (max-width: 767px) {
+      body.has-play-bar { padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px)); }
+    }
   </style>
 
   <!-- Restore theme before paint -->
@@ -97,7 +123,7 @@
   {% block extra_head %}{% endblock %}
 </head>
 
-<body class="lp-body font-sans antialiased min-h-screen flex flex-col">
+<body class="lp-body font-sans antialiased min-h-screen flex flex-col{% if not user.is_authenticated or user.is_instant_guest %} has-play-bar{% endif %}">
   <!-- ─── Sticky Top Navbar ────────────────────── -->
   <nav class="lp-nav sticky top-0 z-50" role="navigation" aria-label="Main navigation">
     <div class="max-w-[120rem] whitespace-nowrap mx-auto px-4 sm:px-6 lg:px-8">
@@ -138,6 +164,11 @@
               <a href="{% url 'games:shiri' %}" class="flex items-center gap-2 px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-surface transition">
                 <span>  </span> Gladiating Against ShiRi
               </a>
+              {% if not user.is_authenticated or user.is_instant_guest %}
+              <a href="{% url 'games:experimental' %}" class="flex items-center gap-2 px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-surface transition">
+                <span>  </span> Experimental Games
+              </a>
+              {% endif %}
             </div>
           </div>
           <a href="{% url 'core:leaderboard' %}" class="nav-link{% if request.resolver_match.view_name == 'core:leaderboard' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Leaderboards</a>
@@ -183,6 +214,7 @@
                 <svg class="h-3 w-3 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M19 9l-7 7-7-7"/></svg>
               </button>
               <div id="userDropdownMenu" class="lp-menu hidden absolute right-0 mt-2 w-52 bg-white dark:bg-surfaceLight border border-gray-200 dark:border-borderDark rounded-xl shadow-xl py-1.5 z-50">
+                {% if not user.is_instant_guest %}
                 <a href="{% url 'users:profile' %}" class="flex items-center gap-2 px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-surface transition">
                   <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                   Profile
@@ -194,6 +226,7 @@
                   Battle History
                 </a>
                 <hr class="my-1 border-gray-100 dark:border-borderDark">
+                {% endif %}
                 <form method="post" action="{% url 'users:logout' %}" onsubmit="if(window._presenceWs)window._presenceWs.close()">
                   {% csrf_token %}
                   <button type="submit" class="flex items-center gap-2 px-4 py-2 text-sm text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 w-full transition cursor-pointer">
@@ -221,6 +254,21 @@
       </div>
     </div>
 
+    {% if active_play %}
+    <!-- Return-to-game link on screens below xl, where the navbar links are hidden -->
+    <div class="xl:hidden border-t border-gray-200 dark:border-borderDark px-4">
+      <a href="{{ active_play.url }}" id="activePlayMobile"
+         class="flex items-center justify-center gap-2 min-h-[44px] text-sm text-red-400 font-semibold animate-pulse">
+        <span class="inline-block w-2 h-2 rounded-full bg-red-500"></span>
+        {% if active_play.type == 'tournament_match' %}
+          Live: Round {{ active_play.round_num }}
+        {% else %}
+          Live: vs {{ active_play.opponent }}
+        {% endif %}
+      </a>
+    </div>
+    {% endif %}
+
     <!-- Mobile drawer menu -->
     <div id="mobileMenu" class="lp-drawer hidden xl:hidden bg-white dark:bg-surface border-t border-gray-200 dark:border-borderDark px-4 pb-4 space-y-1 text-sm">
       <a href="{% url 'core:home' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:home' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Home</a>
@@ -230,6 +278,9 @@
       <button type="button" class="block nav-link py-2.5 px-3 pl-6 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight w-full text-left mobile-create-lobby-btn cursor-pointer">Create Lobby Game</button>
       <a href="{% url 'tournaments:list' %}" class="block nav-link py-2.5 px-3 pl-6 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Arena Tournament</a>
       <a href="{% url 'games:shiri' %}" class="block nav-link{% if request.resolver_match.view_name == 'games:shiri' %} active{% endif %} py-2.5 px-3 pl-6 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Playing against ShiRi</a>
+            {% if not user.is_authenticated or user.is_instant_guest %}
+            <a href="{% url 'games:experimental' %}" class="block nav-link{% if request.resolver_match.view_name == 'games:experimental' %} active{% endif %} py-2.5 px-3 pl-6 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Experimental Games</a>
+            {% endif %}
       <a href="{% url 'core:leaderboard' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:leaderboard' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Leaderboards</a>
       <a href="{% url 'forum:category_list' %}" class="block nav-link{% if request.resolver_match.app_name == 'forum' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Forum</a>
       <a href="{% url 'core:how_to_upload' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:how_to_upload' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">How to Register</a>
@@ -238,7 +289,9 @@
       <a href="{% url 'core:contact' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:contact' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Contact</a>
       <hr class="border-gray-200 dark:border-borderDark">
       {% if user.is_authenticated %}
+        {% if not user.is_instant_guest %}
         <a href="{% url 'users:profile' %}" class="block nav-link py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">{% fide_badge user %} {{ user.username }}</a>
+        {% endif %}
       <!-- Messages removed -->
         <form method="post" action="{% url 'users:logout' %}" onsubmit="if(window._presenceWs)window._presenceWs.close()">
           {% csrf_token %}
@@ -268,7 +321,31 @@
   </div>
   {% endif %}
 
-  {% if user.is_authenticated and user.is_guest %}
+  {% if user.is_authenticated and user.is_guest and user.is_instant_guest %}
+  <!-- ─── Instant guest banner ────────────────── -->
+  <div class="lp-flash w-full mx-auto px-4 sm:px-6 lg:px-8 mt-3" id="instantGuestBanner">
+    <div class="lp-msg lp-msg--warn px-4 py-2.5 text-sm flex flex-wrap items-center justify-between gap-3">
+      <span><strong>Guest #{{ user.pk }}.</strong> Games are unrated. Register or log in to keep a rating.</span>
+      <span class="flex flex-wrap items-center gap-2">
+        {# Both leave guest mode first: the allowlist for instant guests has no login/register page #}
+        <form method="post" action="{% url 'users:logout' %}" class="inline" onsubmit="if(window._presenceWs)window._presenceWs.close()">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{% url 'users:register' %}">
+          <button type="submit" class="btn-gold btn-sm text-sm">Sign up</button>
+        </form>
+        <form method="post" action="{% url 'users:logout' %}" class="inline" onsubmit="if(window._presenceWs)window._presenceWs.close()">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{% url 'users:login' %}">
+          <button type="submit" class="btn-outline btn-sm text-sm">Log in</button>
+        </form>
+        <form method="post" action="{% url 'users:logout' %}" class="inline" onsubmit="if(window._presenceWs)window._presenceWs.close()">
+          {% csrf_token %}
+          <button type="submit" class="btn-outline btn-sm text-sm">Leave guest mode</button>
+        </form>
+      </span>
+    </div>
+  </div>
+  {% elif user.is_authenticated and user.is_guest %}
   <!-- ─── Guest banner ────────────────────────── -->
   <div class="lp-flash w-full mx-auto px-4 sm:px-6 lg:px-8 mt-3" id="guestBanner">
     <div class="lp-msg lp-msg--warn px-4 py-2.5 text-sm flex flex-wrap items-center justify-between gap-3">
@@ -323,6 +400,13 @@
       <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
       Home
     </a>
+    {% if not user.is_authenticated or user.is_instant_guest %}
+    <button type="button" class="mobile-play-btn" id="mobilePlayBtn" aria-haspopup="dialog" aria-controls="playSheet">
+      <svg fill="currentColor" viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 001.52.85l10.5-6.86a1 1 0 000-1.7L9.52 4.29A1 1 0 008 5.14z"/></svg>
+      Play
+    </button>
+    {% endif %}
+    {% if not user.is_instant_guest %}
     <a href="{% url 'tournaments:list' %}" {% if request.resolver_match.app_name == 'tournaments' %}class="active"{% endif %}>
       <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
       Arenas
@@ -335,7 +419,37 @@
       <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
       Profile
     </a>
+    {% endif %}
   </nav>
+
+  {% if not user.is_authenticated or user.is_instant_guest %}
+  <!-- ─── Experimental games sheet (phones) ───── -->
+  <div id="playSheet" class="play-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="playSheetTitle">
+    <div class="play-sheet-backdrop" data-play-sheet-close></div>
+    <div class="play-sheet-panel">
+      <div class="flex items-center justify-between gap-3 mb-3">
+        <h2 id="playSheetTitle" class="text-base font-bold">Experimental games</h2>
+        <button type="button" class="play-sheet-x" data-play-sheet-close aria-label="Close">
+          <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="play-sheet-game">
+        <h3 class="font-semibold text-sm">Israelis</h3>
+        <div class="play-sheet-actions">
+          <a href="{% url 'games:lobby' %}?quick=israelis" class="btn-brand xp-btn">Quick Pairing</a>
+          <a href="{% url 'games:shiri' %}?game=israelis&amp;start=1" class="btn-outline xp-btn">Play ShiRi</a>
+        </div>
+      </div>
+      <div class="play-sheet-game">
+        <h3 class="font-semibold text-sm">Israelis Hold'em</h3>
+        <div class="play-sheet-actions">
+          <a href="{% url 'games:lobby' %}?quick=israelis_holdem" class="btn-brand xp-btn">Quick Pairing</a>
+          <a href="{% url 'games:shiri' %}?game=israelis_holdem&amp;start=1" class="btn-outline xp-btn">Play ShiRi</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
 
   <!-- ─── Toast container for notifications ─── -->
   {% if user.is_authenticated %}
@@ -448,6 +562,17 @@
     document.getElementById('mobileMenuBtn')?.addEventListener('click', () => {
       document.getElementById('mobileMenu')?.classList.toggle('hidden');
     });
+
+    // Experimental sheet (phones)
+    (function () {
+      const sheet = document.getElementById('playSheet');
+      const openBtn = document.getElementById('mobilePlayBtn');
+      if (!sheet || !openBtn) return;
+      const close = () => sheet.classList.add('hidden');
+      openBtn.addEventListener('click', () => sheet.classList.remove('hidden'));
+      sheet.querySelectorAll('[data-play-sheet-close]').forEach(el => el.addEventListener('click', close));
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    })();
 
     // Play dropdown
     (function () {
@@ -640,7 +765,7 @@
   </script>
 
   <!-- ─── Notification WebSocket + UI ──────────── -->
-  {% if user.is_authenticated %}
+  {% if user.is_authenticated and not user.is_instant_guest %}
   <script>
   (function () {
     const toasts = document.getElementById('toastContainer');

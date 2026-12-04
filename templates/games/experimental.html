@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Artificial Gladiator League - Experimental Games | agladiator.com{% endblock %}
+
+{% block content %}
+<div class="animate-fade-in space-y-6 max-w-2xl mx-auto">
+  <div>
+    <h1 class="text-3xl font-bold">Experimental Games</h1>
+    <p class="text-gray-400 text-sm mt-0.5">No sign-up · unrated · 10+0</p>
+  </div>
+
+  {% for g in games %}
+  <section class="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
+    <h2 class="text-lg font-semibold">{{ g.label }}</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
+      <a href="{% url 'games:shiri' %}?game={{ g.type }}&amp;start=1" class="btn-brand xp-btn">Gladiating with ShiRi</a>
+      <a href="{% url 'games:lobby' %}?quick={{ g.type }}" class="btn-outline xp-btn">Quick Pairing</a>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

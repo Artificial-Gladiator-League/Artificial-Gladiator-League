@@ -3,8 +3,10 @@ import json
 import logging
 import random
 import time
+from datetime import timedelta
 
 from django.db import transaction
+
 
 import chess
 from channels.db import database_sync_to_async
@@ -98,12 +100,16 @@ class LobbyConsumer(AsyncWebsocketConsumer):
 
     async def connect(self):
         self.user = self.scope.get("user")
-        if getattr(self.user, "is_authenticated", False) and getattr(self.user, "is_guest", False):
+        if getattr(self.user, "is_authenticated", False) and getattr(self.user, "is_guest", False) \
+                and not getattr(self.user, "is_instant_guest", False):
             self.GROUP = "lobby_guest"  # guests never see, or are seen by, the registered lobby
         username = getattr(self.user, "username", "anonymous")
         log.info("[LOBBY CONNECT]  user=%s channel=%s", username, self.channel_name)
         await self.channel_layer.group_add(self.GROUP, self.channel_name)
         await self.accept()
+        if getattr(self.user, "is_instant_guest", False):
+            from . import instant_runtime
+            instant_runtime.ensure_running()  # an instant guest in the lobby keeps the instant sweep alive
         counts = await self._tournament_counts()
         await self.send(text_data=json.dumps({
             "type": "tournament_counts",
@@ -154,6 +160,8 @@ class LobbyConsumer(AsyncWebsocketConsumer):
         # commit hasn't changed since they were locked at 30 games.
         hf_token = data.get("hf_token", "")
         game_type = data.get("game_type", "chess")
+        if game_type in ("israelis", "israelis_holdem"):
+            tc = "10+0"  # Israelis games are always 10 minutes, no increment
         guest = bool(getattr(self.user, "is_guest", False))
         if guest:
             # Guests play unrated: no rating-lock check, no HF token, own queue.
@@ -414,7 +422,7 @@ class _GameAccessMixin:
         from .models import Game
 
         try:
-            game = Game.objects.only("white_id", "black_id", "is_guest_game").get(pk=self.game_id)
+            game = Game.objects.only("white_id", "black_id", "is_guest_game", "is_instant_game").get(pk=self.game_id)
         except Game.DoesNotExist:
             return True  # the normal "game not found" state is shown instead
         return can_view_game(self.user, game)
@@ -425,10 +433,32 @@ class _GameAccessMixin:
 
         return Game.objects.filter(pk=self.game_id, is_guest_game=True).exists()
 
+    @database_sync_to_async
+    def _is_instant_game(self):
+        from .models import Game
+
+        return Game.objects.filter(pk=self.game_id, is_instant_game=True).exists()
+
     async def _lobby_group(self):
         if getattr(self, "_lobby_group_name", None) is None:
             self._lobby_group_name = "lobby_guest" if await self._is_guest_game() else "lobby"
         return self._lobby_group_name
+
+    async def _is_instant(self):
+        if getattr(self, "_instant_game_cache", None) is None:
+            self._instant_game_cache = await self._is_instant_game()
+        return self._instant_game_cache
+
+    async def _lobby_send(self, message):
+        """Send a lobby update; instant games go to every lobby that lists them, others to their usual group."""
+        if await self._is_instant():
+            from .instant_lobby import LOBBY_GROUPS
+
+            groups = LOBBY_GROUPS
+        else:
+            groups = (await self._lobby_group(),)
+        for group in groups:
+            await self.channel_layer.group_send(group, message)
 
 
 class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
@@ -512,9 +542,25 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             "data": await self._get_game_state(public=True),
         })
 
+        if await self._tracks_presence():
+            await self._instant_on_connect()
+
+    async def _tracks_presence(self) -> bool:
+        """Instant games and Israelis / Hold'em human tables: a player who leaves starts the
+        20-second countdown shown to the other player."""
+        if await self._is_instant():
+            return True
+        return await self._is_israelis() and not await self._needs_model()
+
     async def disconnect(self, close_code):
         if getattr(self, "_rejected", False):
             return
+        instant_left = False
+        if getattr(self, "_instant_counted", False):
+            from . import instant_runtime
+            instant_runtime.leave(self.game_id, self.user.pk)
+            self._instant_counted = False
+            instant_left = True
         username = getattr(self.user, "username", "anonymous") if hasattr(self, "user") else "unknown"
         log.info(
             "[DISCONNECT] game=%s user=%s channel=%s close_code=%s",
@@ -529,6 +575,8 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             # If the game is still WAITING and this user was the joiner, revert their slot
             await self._maybe_revert_joiner_slot()
         await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if instant_left:
+            await self._instant_on_leave()
 
     @database_sync_to_async
     def _log_model_cache_status(self):
@@ -755,7 +803,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         # Notify the lobby that a new live game has started.
         # Notify the lobby to remove from Open Tables and add to Ongoing Games.
         try:
-            await self.channel_layer.group_send(await self._lobby_group(), {
+            await self._lobby_send({
                 "type": "lobby_update",
                 "data": {
                     "type": "remove_waiting_game",
@@ -767,7 +815,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         try:
             game_data = await self._get_lobby_game_data()
             if game_data:
-                await self.channel_layer.group_send(await self._lobby_group(), {
+                await self._lobby_send({
                     "type": "lobby_update",
                     "data": {
                         "type": "ongoing_game_added",
@@ -778,6 +826,100 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                 log.warning("[WARN] [game %s] _get_lobby_game_data returned None -- skipping lobby broadcast", self.game_id)
         except Exception as exc:
             log.exception("[ERROR] [game %s] Failed to broadcast ongoing_game_added: %s", self.game_id, exc)
+
+    # ── Instant games: start automatically once both players are connected ──
+    async def _instant_on_connect(self):
+        from . import instant_runtime
+
+        instant_runtime.ensure_running()
+        if not self.user or self.user.is_anonymous:
+            return
+        white_id, black_id = await self._get_player_ids()
+        if self.user.pk not in (white_id, black_id):
+            return  # spectators do not count
+        instant_runtime.enter(self.game_id, self.user.pk)
+        self._instant_counted = True
+        here = instant_runtime.present_ids(self.game_id)
+        if white_id in here and black_id in here and await self._is_instant():
+            await self._instant_auto_start()
+        await self.channel_layer.group_send(self.group_name, {
+            "type": "broadcast_opponent_back",
+            "data": {"type": "opponent_back", "color": "white" if self.user.pk == white_id else "black"},
+        })
+        other_id = black_id if self.user.pk == white_id else white_id
+        left = instant_runtime.absent_seconds_left(self.game_id, other_id)
+        if left is not None and await self._instant_is_ongoing():
+            await self.send(text_data=json.dumps({
+                "type": "opponent_left", "color": "black" if self.user.pk == white_id else "white",
+                "seconds": round(left, 1),
+            }))
+
+    @database_sync_to_async
+    def _instant_is_ongoing(self) -> bool:
+        from .models import Game
+
+        return Game.objects.filter(pk=self.game_id, status=Game.Status.ONGOING).exists()
+
+    async def _instant_on_leave(self):
+        """A player's last socket of an ongoing game closed (another page, or the site, was left):
+        tell the opponent the game ends in ABSENT_SECONDS unless the player returns."""
+        from . import instant_runtime
+
+        if self.user.pk in instant_runtime.present_ids(self.game_id) or not await self._instant_is_ongoing():
+            return
+        white_id, _ = await self._get_player_ids()
+        await self.channel_layer.group_send(self.group_name, {
+            "type": "broadcast_opponent_left",
+            "data": {
+                "type": "opponent_left", "color": "white" if self.user.pk == white_id else "black",
+                "seconds": instant_runtime.ABSENT_SECONDS,
+            },
+        })
+        asyncio.ensure_future(self._instant_absence_timer())
+
+    async def _instant_absence_timer(self):
+        from . import instant_runtime
+
+        await asyncio.sleep(instant_runtime.ABSENT_SECONDS + 0.5)
+        try:
+            await database_sync_to_async(instant_runtime.end_if_absent, thread_sensitive=False)(self.game_id)
+        except Exception:
+            log.exception("[game %s] ending the game of a player who left failed", self.game_id)
+
+    async def broadcast_opponent_left(self, event):
+        await self.send(text_data=json.dumps(event["data"]))
+
+    async def broadcast_opponent_back(self, event):
+        await self.send(text_data=json.dumps(event["data"]))
+
+    async def _instant_auto_start(self):
+        from . import instant_runtime
+
+        if not await database_sync_to_async(instant_runtime.start_if_ready)(self.game_id):
+            return
+        log.info("[GAME START] Instant game %s started -- both players connected", self.game_id)
+        # Public view to the group; each seated Hold'em player rebuilds their own view per consumer.
+        await self.channel_layer.group_send(self.group_name, {
+            "type": "broadcast_state",
+            "data": await self._get_game_state(public=True),
+        })
+        try:
+            await self.channel_layer.group_send(self.group_name, {"type": "broadcast_gladiate_intro"})
+        except Exception:
+            log.exception("[game %s] gladiate_intro broadcast failed", self.game_id)
+        try:
+            await self._lobby_send({
+                "type": "lobby_update",
+                "data": {"type": "remove_waiting_game", "game_pk": self.game_id},
+            })
+            game_data = await self._get_lobby_game_data()
+            if game_data:
+                await self._lobby_send({
+                    "type": "lobby_update",
+                    "data": {"type": "ongoing_game_added", "game": game_data},
+                })
+        except Exception:
+            log.exception("[game %s] lobby broadcast for the instant start failed", self.game_id)
 
     # ── Israelis (human vs human) ──────────────
     async def _is_israelis(self) -> bool:
@@ -910,11 +1052,14 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             if not ok:
                 return {"error": err, "my_state": self._build_state(game, color)}
 
+            after = isr.load(game)
+            clock_start = now + timedelta(
+                seconds=fam.clock_start_delay(game.game_type, state["draft_round"], after))
             if action == "draft_auto":
-                game.last_move_at = now  # White's clock starts once the tiles are dealt
-            elif action == "done" or game.is_finished or isr.load(game)["turns"] != state["turns"]:
+                game.last_move_at = clock_start  # White's clock starts once the tiles are dealt
+            elif action == "done" or game.is_finished or after["turns"] != state["turns"]:
                 # Also a tile whose remaining steps were blocked: it ends the turn without Done.
-                elapsed = (now - game.last_move_at).total_seconds() if game.last_move_at else 0.0
+                elapsed = max(0.0, (now - game.last_move_at).total_seconds()) if game.last_move_at else 0.0
                 if game.is_finished:
                     # Bear-off win / zero-progress draw: stop the clock without re-deciding the game.
                     if color == isr.WHITE:
@@ -925,7 +1070,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                     isr.apply_time_spent(game, color, elapsed)
                     if not game.is_finished:
                         isr.apply_increment(game, color)
-                game.last_move_at = now
+                game.last_move_at = clock_start
             game.save()
             result = {"state": self._build_state(game)}
             if game.is_finished:
@@ -959,7 +1104,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         await self.send(text_data=json.dumps(data))
         # Notify the lobby that this live game is now finished.
         try:
-            await self.channel_layer.group_send(await self._lobby_group(), {
+            await self._lobby_send({
                 "type": "lobby_update",
                 "data": {
                     "type": "ongoing_game_removed",
@@ -990,7 +1135,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         """The game was cancelled because the platform's sandbox is unavailable (no rating change)."""
         await self.send(text_data=json.dumps(event["data"]))
         try:
-            await self.channel_layer.group_send(await self._lobby_group(), {
+            await self._lobby_send({
                 "type": "lobby_update",
                 "data": {"type": "ongoing_game_removed", "game_pk": self.game_id},
             })
@@ -1560,6 +1705,10 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             log.warning("[WARN] [game %s] _get_lobby_game_data: game not found", self.game_id)
             return None
 
+        if game.is_instant_game:
+            from . import instant_lobby
+            return instant_lobby.ongoing_item(game)
+
         try:
             d = _serialize_display_game(game, is_live=True)
         except Exception:
@@ -2122,10 +2271,13 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             game.status == "ongoing" and state["phase"] == "play"
             and not state["result"] and game.last_move_at is not None
         )
+        # ``last_move_at`` lies in the future while the clients show a deal: the clock starts then.
+        since_start = (timezone.now() - game.last_move_at).total_seconds() if running else 0
         return {
             "israelis": view,
             "clock_active": game.turn_color if running else None,
-            "turn_elapsed": round((timezone.now() - game.last_move_at).total_seconds(), 3) if running else 0,
+            "turn_elapsed": round(max(0.0, since_start), 3),
+            "clock_delay": round(max(0.0, -since_start), 3),
         }
 
     @staticmethod

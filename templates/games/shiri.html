@@ -1,15 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Artificial Gladiator League – Gladiating Against ShiRi | agladiator.com{% endblock %}
+{% block extra_head %}{% if instant_screen %}{% include "games/partials/instant_style.html" %}{% endif %}{% endblock %}
 
 {% block content %}
-<div class="animate-fade-in">
+<div class="animate-fade-in{% if instant_screen %} instant-screen{% endif %}">
 
   <!-- Header -->
   <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-4">
     <div>
       <a href="{% url 'core:home' %}" class="text-xs text-gray-500 hover:text-brand transition">← Back to Home</a>
       <h1 class="text-xl font-bold mt-">Gladiating against ShiRi</h1>
-      <p class="text-xs text-gray-500 mt-2" id="shiriSubtitle">Your own model gladiates against ShiRi. Unrated, nothing is saved</p>
+      <p class="text-xs text-gray-500 mt-2" id="shiriSubtitle">{% if instant_visitor %}You play ShiRi in person. Unrated, nothing is saved{% else %}Your own model gladiates against ShiRi. Unrated, nothing is saved{% endif %}</p>
     </div>
     <div class="flex items-center gap-2">
       <span class="flex items-center gap-1.5 text-xs">
@@ -19,7 +20,7 @@
     </div>
   </div>
 
-  {% if not user.is_authenticated %}
+  {% if not user.is_authenticated and not instant_visitor %}
   <div class="rounded-xl border border-brand/30 bg-brand/5 px-5 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 mb-4">
     <p class="text-sm text-gray-300">
       You're browsing as a visitor. <span class="text-gray-500">Log in to watch your own model gladiate against ShiRi.</span>
@@ -57,7 +58,7 @@
       <div class="w-full max-w-[560px] flex items-center justify-between">
         <div class="flex items-center gap-2 text-sm">
           <span id="bottomColorChip"></span>
-          <span class="font-semibold" id="bottomName">Your model</span>
+          <span class="font-semibold" id="bottomName">{% if instant_visitor %}You{% else %}Your model{% endif %}</span>
         </div>
         <div class="chess-clock" id="bottomClock">
           <span id="bottomClockTime">--:--</span>
@@ -78,12 +79,15 @@
         <div>
           <label class="text-xs uppercase tracking-widest text-gray-500 font-semibold mb-2 block">Game Type</label>
           <div class="flex flex-wrap gap-2">
+            {% if not instant_visitor %}
             <button type="button" class="shiri-type-btn tc-btn active" data-val="chess">♟ Chess</button>
             <button type="button" class="shiri-type-btn tc-btn" data-val="breakthrough">♙<span style="display:inline-block;transform:rotate(180deg);line-height:1;">♟</span> Breakthrough</button>
+            {% endif %}
             <button type="button" class="shiri-type-btn tc-btn" data-val="israelis">🁣 Israelis</button>
             <button type="button" class="shiri-type-btn tc-btn" data-val="israelis_holdem">🁣 Israelis Hold'em</button>
           </div>
           <p id="israelisModeHint" class="hidden text-xs text-gray-500 mt-2">Israelis: <strong>you</strong> play ShiRi in person (Human vs ShiRi). No AI model is used. In Israelis Hold'em you see only your own 8 tiles.</p>
+          {% if not instant_visitor %}
           <div id="israelisPlayerWrap" class="hidden mt-3">
             <label class="text-xs uppercase tracking-widest text-gray-500 font-semibold mb-2 block">Israelis played by</label>
             <div class="flex flex-wrap gap-2">
@@ -91,6 +95,7 @@
               <button type="button" class="shiri-player-btn tc-btn" data-val="model">Your model</button>
             </div>
           </div>
+          {% endif %}
         </div>
         <div>
           <label class="text-xs uppercase tracking-widest text-gray-500 font-semibold mb-2 block">Minutes per side</label>
@@ -108,7 +113,7 @@
             {% endfor %}
           </div>
         </div>
-        <div id="modelThinkingWrap">
+        <div id="modelThinkingWrap"{% if instant_visitor %} class="hidden"{% endif %}>
           <label class="text-xs uppercase tracking-widest text-gray-500 font-semibold mb-2 block">Time per move (your AI thinking)</label>
           <div class="flex flex-wrap gap-2">
             {% for s in thinking_choices %}
@@ -121,7 +126,7 @@
           <label class="text-xs uppercase tracking-widest text-gray-500 font-semibold mb-2 block">Time per move (ShiRi thinking)</label>
           <div class="flex flex-wrap gap-2">
             {% for s in thinking_choices %}
-            <button type="button" class="shiri-thinking-btn tc-btn{% if s == 5 %} active{% endif %}" data-val="{{ s }}">{{ s }}s</button>
+            {% if not instant_visitor or s <= 5 %}<button type="button" class="shiri-thinking-btn tc-btn{% if s == 5 %} active{% endif %}" data-val="{{ s }}">{{ s }}s</button>{% endif %}
             {% endfor %}
           </div>
           <p class="text-xs text-gray-500 mt-2">ShiRi searches for this long (less when her clock is low) and then moves.</p>
@@ -139,7 +144,7 @@
           <span id="shiriPreview" class="text-sm font-semibold text-brand ml-2">{{ default_base_minutes }}+{{ default_increment }}</span>
           <span id="shiriVariant" class="ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-yellow-500/15 text-yellow-300 border border-yellow-400/30">Blitz</span>
         </div>
-        <button id="startGameBtn" class="btn-brand text-lg w-full py-3" {% if not user.is_authenticated %}disabled{% endif %}>Start Game</button>
+        <button id="startGameBtn" class="btn-brand{% if instant_visitor %} instant-btn{% endif %} text-lg w-full py-3" {% if not user.is_authenticated and not instant_visitor %}disabled{% endif %}>Start Game</button>
       </div>
 
       <div class="card">
@@ -199,9 +204,13 @@
 {% include "games/partials/israelis_holdem_board.html" %}
 {{ israelis_preview|json_script:"israelisPreview" }}
 {{ israelis_holdem_preview|json_script:"israelisHoldemPreview" }}
+{% if instant_visitor %}{% include "games/partials/instant_client.html" %}{% endif %}
 <script>
 (function () {
   var authed = {{ user.is_authenticated|yesno:"true,false" }};
+  var instantVisitor = {{ instant_visitor|yesno:"true,false" }};  // logged-out visitor or instant guest
+  var startOnOpen = new URLSearchParams(window.location.search).get('start') === '1';  // from the lobby's "Play ShiRi"
+  var autoStart = false;  // true only while the automatic start above presses Start Game
   var boardEl = document.getElementById('gameBoard');
   var overlayEl = document.getElementById('gameOverOverlay');
   var resultTextEl = document.getElementById('resultText');
@@ -266,7 +275,8 @@
     var on = sel.type === 'israelis' || sel.type === 'israelis_holdem', human = on && sel.player !== 'model';
     document.getElementById('modelThinkingWrap').classList.toggle('hidden', human);
     document.getElementById('israelisModeHint').classList.toggle('hidden', !human);
-    document.getElementById('israelisPlayerWrap').classList.toggle('hidden', !on);
+    var playerWrap = document.getElementById('israelisPlayerWrap');
+    if (playerWrap) playerWrap.classList.toggle('hidden', !on);
   }
   wireGroup('shiri-type-btn', 'type', function () { syncTypeControls(); if (!lastState) showPreview(); });
   wireGroup('shiri-player-btn', 'player', syncTypeControls);
@@ -295,7 +305,7 @@
   }
   function clockNow(color) {
     var t = clock[color];
-    if (clock.active === color) t -= (Date.now() - clock.at) / 1000;
+    if (clock.active === color) t -= Math.max(0, Date.now() - clock.at) / 1000;  // clock.at lies ahead while a deal is shown
     return Math.max(0, t);
   }
   function renderClocks() {
@@ -488,7 +498,7 @@
       var modelWon = s.result === (s.model_color === 'white' ? '1-0' : '0-1');
       resultTextEl.textContent = s.result === '1/2-1/2' ? '½ – ½' : s.result.replace('-', ' – ');
       resultTextEl.className = 'result-text ' + (s.result === '1/2-1/2' ? 'text-yellow-300' : (modelWon ? 'text-white' : 'text-gray-300'));
-      var who = s.result === '1/2-1/2' ? 'Draw' : (modelWon ? s.model_name + ' wins' : 'ShiRi wins');
+      var who = s.result === '1/2-1/2' ? 'Draw' : (modelWon ? (instantVisitor && s.model_name === 'You' ? 'You win' : s.model_name + ' wins') : 'ShiRi wins');
       resultDetail.textContent = s.message || (who + ' · ' + (REASONS[s.reason] || s.reason));
     }
   }
@@ -509,7 +519,7 @@
     document.getElementById('infoThinking').textContent = s.thinking + 's';
     document.getElementById('infoModelThinking').textContent = s.model_thinking + 's';
     document.getElementById('infoTc').textContent = s.base_minutes + '+' + s.increment;
-    clock = { white: s.white_time, black: s.black_time, active: s.clock_active, at: Date.now() - (s.turn_elapsed || 0) * 1000 };
+    clock = { white: s.white_time, black: s.black_time, active: s.clock_active, at: Date.now() + ((s.clock_delay || 0) - (s.turn_elapsed || 0)) * 1000 };
     renderClocks();
     setIsraelisMode(isIsr(gameType), s.israelis_player === 'model');
     if (isIsr(gameType)) {
@@ -546,13 +556,18 @@
 
   function connectWS() {
     if (!authed) {
-      wsDot.className = 'ws-dot disconnected'; wsLabel.textContent = 'Log in to play'; wsLabel.className = 'text-gray-400 text-xs';
+      wsDot.className = 'ws-dot disconnected';
+      wsLabel.textContent = instantVisitor ? 'Ready to play' : 'Log in to play';
+      wsLabel.className = 'text-gray-400 text-xs';
       showPreview();
       return;
     }
     var proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(proto + '://' + location.host + '/ws/shiri/');
-    ws.onopen = function () { setWsStatus('live'); };
+    ws.onopen = function () {
+      setWsStatus('live');
+      if (instantVisitor && startOnOpen) { startOnOpen = false; autoStart = true; startBtn.click(); autoStart = false; }
+    };
     ws.onclose = function () {
       setWsStatus('reconnecting');
       stopWrap.classList.add('hidden');
@@ -576,6 +591,14 @@
 
   startBtn.addEventListener('click', function () {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (instantVisitor) {
+        // One tap: create the guest if needed, connect, and the game starts as soon as the socket opens.
+        startOnOpen = true;
+        setBanner('Starting\u2026', 'wait');
+        AGLInstant.ensureGuest().then(function () { authed = true; connectWS(); })
+          .catch(function (err) { startOnOpen = false; setBanner(err && err.message ? err.message : 'Could not start. Please try again.', 'error'); });
+        return;
+      }
       if (authed) { setBanner('Reconnecting… try again in a moment.', 'error'); connectWS(); }
       return;
     }
@@ -584,7 +607,7 @@
     overlayEl.classList.add('hidden');
     setBanner(null);
     ws.send(JSON.stringify({
-      type: 'new_game', game_type: sel.type, color: sel.color, player: sel.player,
+      type: 'new_game', auto: autoStart, game_type: sel.type, color: sel.color, player: sel.player,
       base_minutes: parseInt(sel.base, 10), increment: parseInt(sel.inc, 10),
       thinking: parseInt(sel.thinking, 10), model_thinking: parseInt(sel.modelThinking, 10)
     }));

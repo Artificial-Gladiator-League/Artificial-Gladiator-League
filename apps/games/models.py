@@ -160,6 +160,8 @@ class Game(models.Model):
     # Set when the game is created (or the table is joined) and never cleared, so a
     # guest game can never become rated, even after the guest upgrades.
     is_guest_game = models.BooleanField(default=False, db_index=True)
+    # Instant games (two instant guests, Human vs Human) always have is_guest_game=True too.
+    is_instant_game = models.BooleanField(default=False, db_index=True)
 
     class Meta:
         ordering = ["-timestamp"]

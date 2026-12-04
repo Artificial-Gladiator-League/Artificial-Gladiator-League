@@ -1808,6 +1808,9 @@ html:not(.dark) .forum-page-link:hover {
 .isr-point.top.isr-dst::after, .isr-off.top.isr-dst::after { bottom: 18%; }
 .isr-point.bottom.isr-dst::after, .isr-off.bottom.isr-dst::after { top: 18%; }
 .isr-moved .isr-checker:last-of-type { box-shadow: 0 0 0 2px rgba(72, 187, 120, 0.9); }
+/* Where the opponent just moved: shown to the player only */
+.isr-opp-moved { outline: 2px solid rgba(251, 191, 36, 0.95); outline-offset: -2px; }
+.isr-point.isr-opp-moved .isr-num { color: #1f2937; background: #fbbf24; border-radius: 6px; padding: 0 4px; font-weight: 700; }
 
 /* Controls */
 .isr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }

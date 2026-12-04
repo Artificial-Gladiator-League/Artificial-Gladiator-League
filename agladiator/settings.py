@@ -391,6 +391,13 @@ GUEST_RATE_UPGRADE_PER_USER = os.environ.get("GUEST_RATE_UPGRADE_PER_USER", "5/h
 # for nginx only, "CF-Connecting-IP" for Cloudflare). Unset = use REMOTE_ADDR.
 TRUSTED_PROXY_HEADER = os.environ.get("TRUSTED_PROXY_HEADER", "")
 
+# ── Instant guest play (no sign-up; Israelis / Israelis Hold'em only) ──────
+INSTANT_RATE_CREATE_PER_IP = os.environ.get("INSTANT_RATE_CREATE_PER_IP", "30/h")
+# Maximum number of instant guest accounts; the start endpoint refuses new ones above it.
+INSTANT_MAX_ACTIVE = int(os.environ.get("INSTANT_MAX_ACTIVE", "500"))
+# Concurrent ShiRi games for instant guests (registered users are not counted or limited).
+INSTANT_SHIRI_MAX_CONCURRENT = int(os.environ.get("INSTANT_SHIRI_MAX_CONCURRENT", "2"))
+
 # Guest sandbox profile (used only for guest models; registered limits are unchanged).
 SANDBOX_GUEST_MEMORY_LIMIT_MB = int(os.environ.get("SANDBOX_GUEST_MEMORY_LIMIT_MB", "256"))
 SANDBOX_GUEST_CPU_LIMIT = float(os.environ.get("SANDBOX_GUEST_CPU_LIMIT", "0.5"))

@@ -73,13 +73,63 @@ def _get_user_active_play(user) -> dict | None:
     )
     if game is not None:
         opponent = game.black if game.white_id == user.pk else game.white
+        if game.is_instant_game:
+            opponent_name = f"Guest #{opponent.pk}" if opponent else "?"
+        else:
+            opponent_name = opponent.username if opponent else "?"
         return {
             "type": "casual_game",
             "url": reverse("games:game_detail", args=[game.pk]),
-            "opponent": opponent.username if opponent else "?",
+            "opponent": opponent_name,
             "game_type": game.game_type,
         }
 
+    if game is None and getattr(user, "is_instant_guest", False):
+        return _get_instant_guest_active_play(user)
+
+    return None
+
+
+def _get_instant_guest_active_play(user) -> dict | None:
+    """An instant guest's unfinished game that the ongoing-game query above does not cover.
+
+    1. A Quick Pairing game that was matched but has not started yet (both players still arriving).
+    2. A ShiRi game (Israelis / Israelis Hold'em in person). It lives in the WebSocket process, not in
+       the database, and survives the guest leaving, refreshing or losing the connection.
+    """
+    from apps.games.models import Game
+
+    game = (
+        Game.objects
+        .filter(
+            Q(white=user) | Q(black=user),
+            is_instant_game=True,
+            status=Game.Status.WAITING,
+            white__isnull=False,
+            black__isnull=False,
+        )
+        .select_related("white", "black")
+        .first()
+    )
+    if game is not None:
+        opponent = game.black if game.white_id == user.pk else game.white
+        return {
+            "type": "casual_game",
+            "url": reverse("games:game_detail", args=[game.pk]),
+            "opponent": f"Guest #{opponent.pk}",
+            "game_type": game.game_type,
+        }
+
+    from apps.games.shiri_consumer import running_instant_shiri_game
+
+    shiri_type = running_instant_shiri_game(user.pk)
+    if shiri_type:
+        return {
+            "type": "casual_game",
+            "url": f"{reverse('games:shiri')}?game={shiri_type}",
+            "opponent": "ShiRi",
+            "game_type": shiri_type,
+        }
     return None
 
 

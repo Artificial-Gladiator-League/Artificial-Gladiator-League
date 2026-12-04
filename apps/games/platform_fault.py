@@ -76,6 +76,10 @@ def handle_sandbox_unavailable(game_id: int) -> dict | None:
     }
     log.error("[game %s] cancelled: the sandbox is unavailable (no rating change)", game.pk)
 
+    if game.is_instant_game:
+        from apps.games.instant_lobby import broadcast_removed
+        broadcast_removed(game.pk)
+
     if game.is_tournament_game and game.tournament_match_id:
         from apps.tournaments.engine import handle_cancelled_game
 

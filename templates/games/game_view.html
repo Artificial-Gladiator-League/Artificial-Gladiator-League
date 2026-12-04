@@ -1,18 +1,19 @@
 ﻿{% extends "base.html" %}
 {% load core_tags %}
-{% block title %}Artificial Gladiator League – {{ game.white.username|default:"???" }} vs {{ game.black.username|default:"???" }} | agladiator.com{% endblock %}
+{% block title %}{% if instant_game %}Instant game | agladiator.com{% else %}Artificial Gladiator League – {{ game.white.username|default:"???" }} vs {{ game.black.username|default:"???" }} | agladiator.com{% endif %}{% endblock %}
+{% block extra_head %}{% if instant_screen %}{% include "games/partials/instant_style.html" %}{% endif %}{% endblock %}
 
 {% block content %}
-<div class="animate-fade-in">
+<div class="animate-fade-in{% if instant_screen %} instant-screen{% endif %}">
 
   <!-- Header -->
   <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-4">
     <div>
       <a href="{% url 'games:lobby' %}" class="text-xs text-gray-500 hover:text-brand transition">← Back to Lobby</a>
       <h1 class="text-xl font-bold mt-1">
-        {% fide_badge game.white %} <span id="headerWhite">{{ white_ai_name|default:"???" }}</span> vs {% fide_badge game.black %} <span id="headerBlack">{{ black_ai_name|default:"Waiting…" }}</span>
+        {% if not instant_game %}{% fide_badge game.white %}{% endif %} <span id="headerWhite">{{ white_ai_name|default:"???" }}</span> vs {% if not instant_game %}{% fide_badge game.black %}{% endif %} <span id="headerBlack">{{ black_ai_name|default:"Waiting…" }}</span>
       </h1>
-      <p class="text-xs text-gray-500">{{ game.time_control }} · Casual rated game</p>
+      <p class="text-xs text-gray-500">{{ game.time_control }} · {% if instant_game %}Unrated game{% else %}Casual rated game{% endif %}</p>
     </div>
     <div class="flex items-center gap-2">
       <span class="flex items-center gap-1.5 text-xs">
@@ -87,6 +88,14 @@
         <button id="resignBtn" class="btn-danger text-xs py-2 px-4">Resign</button>
       </div>
 
+      {% if instant_game %}
+      <!-- After the game: instant games only -->
+      <div id="instantAfter" class="hidden w-full max-w-[560px] grid grid-cols-2 gap-2">
+        <a id="playAgainBtn" href="{% url 'games:lobby' %}?quick={{ game.game_type }}" class="btn-brand instant-btn text-center py-2">Play again</a>
+        <a href="{% url 'games:lobby' %}" class="btn-outline instant-btn text-center py-2">Back to lobby</a>
+      </div>
+      {% endif %}
+
       <!-- Cancel Game button (shown to game creator/white when game is waiting) -->
       <div id="cancelGameWrap" class="hidden w-full max-w-[560px] text-center">
         <a href="{% url 'games:cancel_game' game.pk %}" id="cancelGameBtn" class="btn-danger text-sm py-2 px-6 inline-block">Cancel Game</a>
@@ -108,7 +117,7 @@
       <div id="waitOpponentWrap" class="hidden w-full max-w-[560px] text-center">
         <div class="flex items-center justify-center gap-3 py-3">
           <span class="spinner"></span>
-          <p class="text-sm text-gray-400">Waiting for an opponent to join…</p>
+          <p class="text-sm text-gray-400" id="waitOpponentText">Waiting for an opponent to join…</p>
         </div>
       </div>
 
@@ -137,7 +146,7 @@
             <tr>
               <td class="text-gray-500 py-0.5 pr-3">Type</td>
               <td class="font-medium">
-                {% if game.game_type == 'breakthrough' %}Breakthrough{% elif game.game_type == 'israelis' %}Israelis · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% elif game.game_type == 'israelis_holdem' %}Israelis Hold'em · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% else %}Chess{% endif %} · Casual Rated
+                {% if game.game_type == 'breakthrough' %}Breakthrough{% elif game.game_type == 'israelis' %}Israelis · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% elif game.game_type == 'israelis_holdem' %}Israelis Hold'em · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% else %}Chess{% endif %} · {% if instant_game %}Unrated{% else %}Casual Rated{% endif %}
               </td>
             </tr>
             {% if game.result != '*' %}
@@ -148,7 +157,11 @@
             {% if game.winner %}
             <tr>
               <td class="text-gray-500 py-0.5 pr-3">Winner</td>
+              {% if instant_game %}
+              <td class="font-semibold text-brand">{% if game.winner_id == game.white_id %}{{ white_ai_name }}{% else %}{{ black_ai_name }}{% endif %}</td>
+              {% else %}
               <td class="font-semibold text-brand">{% fide_badge game.winner %} {{ game.winner.username }}</td>
+              {% endif %}
             </tr>
             {% endif %}
             {% endif %}
@@ -176,11 +189,31 @@
 
       <div class="space-y-2">
         <a href="{% url 'games:lobby' %}" class="btn-outline text-xs py-2 w-full text-center">← Lobby</a>
-        <a href="{% url 'games:history' %}" class="btn-outline text-xs py-2 w-full text-center">Game History</a>
+        {% if not instant_game %}<a href="{% url 'games:history' %}" class="btn-outline text-xs py-2 w-full text-center">Game History</a>{% endif %}
       </div>
     </div>
   </div>
 
+</div>
+{# Outside the animated wrapper so position:fixed is relative to the viewport; always on top of the board. #}
+<style>
+  /* Centered pop-out, styled like the "Gladiate!" intro card; never blocks clocks, moves or buttons. */
+  #opponentLeftBanner {
+    position: fixed; inset: 0; z-index: 9000; align-items: center; justify-content: center;
+    padding: 1rem; background: rgba(11, 14, 26, 0.82); pointer-events: none;
+    animation: oppLeftFade 0.3s ease;
+  }
+  #opponentLeftBanner:not(.hidden) { display: flex; }
+  #opponentLeftBanner .opp-left-card {
+    width: min(92vw, 640px); padding: 1.5rem 1.25rem; text-align: center; line-height: 1.3;
+    font-weight: 500; font-size: clamp(1.2rem, 4.2vw, 2rem); color: var(--lp-head, #fff);
+    border-radius: 1rem; border: 2px solid var(--color-gold, #ffd700);
+    background: var(--color-surface, #151a2e); box-shadow: 0 0 40px rgba(255, 215, 0, 0.25);
+  }
+  @keyframes oppLeftFade { from { opacity: 0; } to { opacity: 1; } }
+</style>
+<div id="opponentLeftBanner" class="hidden" role="alert" aria-live="assertive">
+  <div class="opp-left-card" id="opponentLeftText"></div>
 </div>
 {% endblock %}
 
@@ -255,11 +288,12 @@
   var IsrUI       = gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI;
   var isFinished  = currentResult !== '*';
   var isWaiting   = currentStatus === 'waiting';
+  var instantGame = {{ instant_game|yesno:"true,false" }};  // unrated Human vs Human between instant guests
 
-  // Detect which side the current user is playing (if any)
-  var currentUser = '{{ request.user.username|default:"" }}';
-  var whiteUser   = '{{ game.white.username|default:"" }}';
-  var blackUser   = '{{ game.black.username|default:"" }}';
+  // Detect which side the current user is playing (if any). Instant games use "Guest #n", never usernames.
+  var currentUser = '{% if instant_game %}{% if request.user.is_authenticated and request.user.pk == game.white_id %}{{ white_ai_name|escapejs }}{% elif request.user.is_authenticated and request.user.pk == game.black_id %}{{ black_ai_name|escapejs }}{% endif %}{% else %}{{ request.user.username|default:"" }}{% endif %}';
+    var whiteUser   = '{% if instant_game %}{{ white_ai_name|escapejs }}{% else %}{{ game.white.username|default:"" }}{% endif %}';
+    var blackUser   = '{% if instant_game %}{{ black_ai_name|escapejs }}{% else %}{{ game.black.username|default:"" }}{% endif %}';
   var whiteModel  = '{{ white_ai_name|default:"" }}';
   var blackModel  = '{{ black_ai_name|default:"" }}';
   var whiteFlag   = '{{ game.white.country_flag|safe }}';
@@ -309,6 +343,13 @@
     bottomClock.className = 'chess-clock white-clock';
   }
 
+  // Instant games are unrated: no rating, no title badge, no flag next to the player names.
+  if (instantGame) {
+    ['topElo', 'bottomElo', 'topFide', 'bottomFide', 'topFlag', 'bottomFlag'].forEach(function (id) {
+      document.getElementById(id).textContent = '';
+    });
+  }
+
   // Show resign button for players in an ongoing game (not while waiting)
   if (myColor && !isFinished && !isWaiting && resignWrap) {
     resignWrap.classList.remove('hidden');
@@ -318,7 +359,7 @@
   var TERMINAL_STATUSES = {white_wins:1, black_wins:1, draw:1, timeout_white:1, timeout_black:1, aborted:1};
   // Init from DB values so finished-game pages display final remaining time.
   var whiteTime = {{ game.white_time }}, blackTime = {{ game.black_time }};
-  var activeSide = null, clockInterval = null;
+  var activeSide = null, clockInterval = null, clockHoldUntil = 0;
   var thinkingInterval = null, thinkingStart = null;
   var moveNum = 0, moves = [];
 
@@ -352,6 +393,7 @@
   function startClock() {
     if (clockInterval) clearInterval(clockInterval);
     clockInterval = setInterval(function () {
+      if (Date.now() < clockHoldUntil) { renderClocks(); return; }  // the deal is still being shown
       if (activeSide === 'white') whiteTime = Math.max(0, whiteTime - 0.1);
       else if (activeSide === 'black') blackTime = Math.max(0, blackTime - 0.1);
       renderClocks();
@@ -523,7 +565,8 @@
   function updateBoard(state) {
     if (isrFamily) {
       if (isr) {
-        var nm = {w: (isrAi && state.white_model) || ((state.white && state.white !== '?') ? state.white : 'White'),
+        // Instant games keep the "Guest #n" names from the page; the socket's usernames are not shown.
+        var nm = instantGame ? isrNames : {w: (isrAi && state.white_model) || ((state.white && state.white !== '?') ? state.white : 'White'),
                   b: (isrAi && state.black_model) || ((state.black && state.black !== '?') ? state.black : 'Black')};
         if (nm.w !== isrNames.w || nm.b !== isrNames.b) { isrNames = nm; isr.setNames(nm); }
         if (state.israelis) isr.render(state.israelis);
@@ -636,9 +679,40 @@
     moveListEl.scrollTop = moveListEl.scrollHeight;
   }
 
+  // ── Opponent left the game page / the site: the game ends after a countdown ──
+  var oppLeftBanner = document.getElementById('opponentLeftBanner'), oppLeftTimer = null;
+  function hideOppLeft() {
+    if (oppLeftTimer) { clearInterval(oppLeftTimer); oppLeftTimer = null; }
+    if (oppLeftBanner) oppLeftBanner.classList.add('hidden');
+  }
+  function showOppLeft(seconds) {
+    if (!oppLeftBanner || isFinished) return;
+    hideOppLeft();
+    var endsAt = Date.now() + seconds * 1000;
+    function tick() {
+      var left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      document.getElementById('opponentLeftText').textContent = 'Your opponent has left the table. You will win if they do not return within ' +
+        left + ' second' + (left === 1 ? '' : 's') + '.';
+    }
+    tick();
+    oppLeftBanner.classList.remove('hidden');
+    oppLeftTimer = setInterval(tick, 250);
+  }
+
   // ── Game over ──────────────────────────────
   function showGameOver(result, winner, reason) {
     isFinished = true;
+    hideOppLeft();
+    if (instantGame) {
+      winner = result === '1-0' ? whiteModel : (result === '0-1' ? blackModel : '');  // "Guest #n", never a username
+      var after = document.getElementById('instantAfter');
+      if (after) {
+        after.classList.remove('hidden');
+        var again = document.getElementById('playAgainBtn');
+        if (again && !myColor) again.classList.add('hidden');  // only the players can play again
+        if (again && !myColor) after.classList.replace('grid-cols-2', 'grid-cols-1');
+      }
+    }
     stopClock();
     if (thinkingInterval) { clearInterval(thinkingInterval); thinkingInterval = null; }
     setWsStatus('finished');
@@ -681,14 +755,14 @@
     }
   }
 
-  if (isFinished) showGameOver(currentResult, '{{ game.winner.username|default:"" }}', '{{ game.result_reason|escapejs }}');
+  if (isFinished) showGameOver(currentResult, '{% if not instant_game %}{{ game.winner.username|default:"" }}{% endif %}', '{{ game.result_reason|escapejs }}');
   if (isFinished && isrFamily) {
     renderIsrMoves(JSON.parse(document.getElementById('israelisEvents').textContent));
     initIsrReplay();
   }
 
   // ── WebSocket ──────────────────────────────
-  var ws = null;
+  var ws = null, pageHidden = false;
 
   function connectWS() {
     var proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -698,7 +772,7 @@
 
     ws.onclose = function () {
       setWsStatus('reconnecting');
-      if (!isFinished) setTimeout(connectWS, 3000);
+      if (!isFinished && !pageHidden) setTimeout(connectWS, 3000);
     };
 
     ws.onerror = function () { setWsStatus('error'); };
@@ -714,6 +788,7 @@
           // Exact: the server tells which clock runs and for how long it has been running.
           whiteTime = data.white_time - (data.clock_active === 'white' ? (data.turn_elapsed || 0) : 0);
           blackTime = data.black_time - (data.clock_active === 'black' ? (data.turn_elapsed || 0) : 0);
+          clockHoldUntil = Date.now() + (data.clock_delay || 0) * 1000;
         } else if (prevSide !== null && prevSide !== data.turn) {
           // Turn just switched: the moving side gets local-ticked + increment,
           // capped at the server value; the other side was idle so takes server directly.
@@ -758,7 +833,12 @@
     // Handle waiting → ongoing transition
         if (data.status === 'waiting') {
           isWaiting = true;
-          var hasOpponent = data.black && data.black !== '?';
+          var hasOpponent = !instantGame && data.black && data.black !== '?';
+          if (instantGame) {
+            // Starts by itself once both players are connected: no Start / Cancel / Leave buttons.
+            var waitTextEl = document.getElementById('waitOpponentText');
+            if (waitTextEl) waitTextEl.textContent = 'Waiting for your opponent to connect\u2026';
+          }
 
           if (hasOpponent) {
             // Both players present — update black labels if they just joined
@@ -808,8 +888,8 @@
           }
 
           // Cancel for white (creator), Leave for black (joiner)
-          if (myColor === 'white' && cancelGameWrap) cancelGameWrap.classList.remove('hidden');
-          if (myColor === 'black' && leaveGameWrap) leaveGameWrap.classList.remove('hidden');
+          if (!instantGame && myColor === 'white' && cancelGameWrap) cancelGameWrap.classList.remove('hidden');
+          if (!instantGame && myColor === 'black' && leaveGameWrap) leaveGameWrap.classList.remove('hidden');
 
           if (turnBanner) turnBanner.classList.add('hidden');
           if (resignWrap) resignWrap.classList.add('hidden');
@@ -888,13 +968,19 @@
           }
         }
 
+      } else if (data.type === 'opponent_left') {
+        if (myColor && data.color !== myColor) showOppLeft(data.seconds || 20);
+
+      } else if (data.type === 'opponent_back') {
+        if (data.color !== myColor) hideOppLeft();
+
       } else if (data.type === 'game_aborted') {
         showGameOver('*', '', 'platform_error');
         if (data.message) resultDetail.textContent = data.message;
 
       } else if (data.type === 'game_cancelled') {
-        // Creator cancelled the game — redirect everyone else to lobby
-        if (myColor !== 'white') {
+        // Creator cancelled the game (or an instant game was aborted) — redirect everyone else to lobby
+        if (instantGame || myColor !== 'white') {
           window.location.href = '{% url "games:lobby" %}';
         }
 
@@ -956,6 +1042,17 @@
   } else {
     setWsStatus('finished');
   }
+
+  // Leaving the page (another page of the site, logout) must close the socket: the browser may keep
+  // the page frozen in its back/forward cache with the socket still open, so the opponent would
+  // never learn that this player left. Coming back to a frozen page reloads it (fresh state + socket).
+  window.addEventListener('pagehide', function () {
+    pageHidden = true;
+    if (ws) ws.close();
+  });
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) window.location.reload();
+  });
 
 })();
 </script>

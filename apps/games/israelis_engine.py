@@ -831,6 +831,16 @@ def apply_increment(game: Game, color: str) -> None:
         game.black_time += game.increment
 
 
+# The board shows a deal tile by tile (DRAFT_STEP_MS, plus a closing pause, in israelis_board.html):
+# no clock may run while it does.
+DRAFT_STEP_SECONDS = 0.17
+DRAFT_END_PAUSE_SECONDS = 0.9
+
+
+def deal_animation_seconds(state: dict) -> float:
+    return len(state["draft_log"]) * DRAFT_STEP_SECONDS + DRAFT_END_PAUSE_SECONDS
+
+
 def apply_time_spent(game: Game, color: str, elapsed: float) -> None:
     """Subtract elapsed seconds; a clock reaching 0 is a timeout loss."""
     from apps.games.models import Game as GameModel

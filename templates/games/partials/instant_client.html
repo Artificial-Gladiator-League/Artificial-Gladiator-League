@@ -1,0 +1,28 @@
+{# Shared by the lobby and ShiRi pages: one tap creates the instant guest (no form) and continues. #}
+<script>
+window.AGLInstant = (function () {
+  var START_URL = '{% url "users:instant_start" %}';
+  var CSRF = '{{ csrf_token }}';
+  var isGuest = {{ user.is_instant_guest|yesno:"true,false" }};
+
+  // Creates the guest on first use (a POST with the page's CSRF token) and resolves when ready.
+  function ensureGuest() {
+    if (isGuest) return Promise.resolve();
+    return fetch(START_URL, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'X-CSRFToken': CSRF, 'Accept': 'application/json' }
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok || !d.ok) throw new Error(d.error || 'Could not start right now. Please try again.');
+        isGuest = true;
+      });
+    });
+  }
+
+  function socketUrl() {
+    return (location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host + '/ws/instant/';
+  }
+
+  return { ensureGuest: ensureGuest, socketUrl: socketUrl, isGuest: function () { return isGuest; } };
+})();
+</script>
