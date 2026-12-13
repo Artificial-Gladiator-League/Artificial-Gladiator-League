@@ -1,0 +1,761 @@
+{
+ "format": 1,
+ "game": "chess",
+ "seed": "home-4",
+ "recorded_at": "2026-12-13",
+ "fighters": [
+  {
+   "name": "Berserker",
+   "kind": "ready"
+  },
+  {
+   "name": "Fortress",
+   "kind": "ready"
+  }
+ ],
+ "moves": [
+  "a2a4",
+  "b8a6",
+  "a4a5",
+  "g8f6",
+  "d2d4",
+  "c7c5",
+  "d4c5",
+  "e7e5",
+  "c1e3",
+  "f8c5",
+  "e3c5",
+  "e5e4",
+  "b2b4",
+  "a6c5",
+  "b4c5",
+  "e8g8",
+  "a5a6",
+  "b7a6",
+  "h2h4",
+  "c8b7",
+  "h4h5",
+  "d7d5",
+  "c5d6",
+  "g7g5",
+  "h5g6",
+  "h7g6",
+  "d6d7",
+  "g6g5",
+  "c2c4",
+  "g5g4",
+  "c4c5",
+  "a6a5",
+  "f2f4",
+  "g4f3",
+  "e2f3",
+  "e4f3",
+  "g2f3",
+  "a7a6",
+  "e1e2",
+  "f6d5",
+  "d1a4",
+  "f7f5",
+  "c5c6",
+  "d8c7",
+  "c6b7",
+  "c7b7",
+  "f3f4",
+  "b7b5",
+  "a4b5",
+  "a6b5",
+  "e2f3",
+  "b5b4",
+  "f1c4",
+  "b4b3",
+  "c4d5",
+  "g8g7",
+  "d5a8",
+  "f8a8",
+  "a1a4",
+  "b3b2",
+  "g1e2",
+  "g7f7",
+  "h1h7",
+  "f7e6",
+  "e2d4",
+  "e6f6",
+  "h7h6",
+  "f6e7",
+  "d4f5",
+  "e7d7",
+  "a4d4",
+  "d7c8",
+  "h6c6",
+  "c8b7",
+  "d4d6",
+  "a5a4",
+  "c6b6",
+  "b7a7",
+  "b6a6",
+  "a7b8",
+  "a6a8",
+  "b8a8",
+  "d6d8",
+  "a8a7",
+  "d8d7",
+  "a7a6",
+  "d7d6",
+  "a6a5",
+  "d6d5",
+  "a5a6",
+  "d5d6",
+  "a6b5",
+  "b1a3",
+  "b5c5",
+  "f3e3",
+  "c5b4",
+  "a3c2",
+  "b4a5",
+  "d6d5",
+  "a5b6",
+  "d5d6",
+  "b6a7",
+  "d6d7",
+  "a7b8",
+  "d7d8",
+  "b8b7",
+  "f5d6",
+  "b7c7",
+  "d6f7",
+  "b2b1b",
+  "e3d3",
+  "b1c2",
+  "d3c2",
+  "a4a3",
+  "f4f5",
+  "a3a2",
+  "f5f6",
+  "a2a1n",
+  "c2d3",
+  "a1b3",
+  "d3e4",
+  "b3c5",
+  "e4d5",
+  "c7b6",
+  "d8b8",
+  "c5b7",
+  "b8a8",
+  "b7c5",
+  "a8b8",
+  "c5b7",
+  "f7d6",
+  "b6a7",
+  "b8b7",
+  "a7a8",
+  "b7f7",
+  "a8b8",
+  "f7b7",
+  "b8a8",
+  "b7d7",
+  "a8b8",
+  "f6f7",
+  "b8a8",
+  "f7f8r"
+ ],
+ "messages": [
+  {
+   "ev": 0,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 1: Berserker +1.3 (Push pawns forward)"
+  },
+  {
+   "ev": 1,
+   "side": 1,
+   "rule": "develop_pieces",
+   "text": "Turn 1: Fortress +3 (Bring out knights and bishops)"
+  },
+  {
+   "ev": 2,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 2: Berserker +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 3,
+   "side": 1,
+   "rule": "develop_pieces",
+   "text": "Turn 2: Fortress +3 (Bring out knights and bishops)"
+  },
+  {
+   "ev": 4,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 3: Berserker +1.3 (Push pawns forward)"
+  },
+  {
+   "ev": 5,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 3: Fortress +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 6,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 4: Berserker +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 7,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 4: Fortress +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 9,
+   "side": 1,
+   "rule": "develop_pieces",
+   "text": "Turn 5: Fortress +3 (Bring out knights and bishops)"
+  },
+  {
+   "ev": 10,
+   "side": 0,
+   "rule": "capture_value",
+   "text": "Turn 6: Berserker +2.3 (Take valuable pieces)"
+  },
+  {
+   "ev": 11,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 6: Fortress +2.3 (Push pawns forward)"
+  },
+  {
+   "ev": 12,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 7: Berserker +1.3 (Push pawns forward)"
+  },
+  {
+   "ev": 13,
+   "side": 1,
+   "rule": "capture_value",
+   "text": "Turn 7: Fortress +2 (Take valuable pieces)"
+  },
+  {
+   "ev": 14,
+   "side": 0,
+   "rule": "capture_value",
+   "text": "Turn 8: Berserker +2.3 (Take valuable pieces)"
+  },
+  {
+   "ev": 15,
+   "side": 1,
+   "rule": "castle",
+   "text": "Turn 8: Fortress +6 (Castle)"
+  },
+  {
+   "ev": 16,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 9: Berserker +2.1 (Push pawns forward)"
+  },
+  {
+   "ev": 17,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 9: Fortress +1.1 (Push pawns forward)"
+  },
+  {
+   "ev": 18,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 10: Berserker +1.3 (Push pawns forward)"
+  },
+  {
+   "ev": 19,
+   "side": 1,
+   "rule": "develop_pieces",
+   "text": "Turn 10: Fortress +3 (Bring out knights and bishops)"
+  },
+  {
+   "ev": 20,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 11: Berserker +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 21,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 11: Fortress +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 22,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 12: Berserker +2.1 (Push pawns forward)"
+  },
+  {
+   "ev": 23,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 12: Fortress +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 24,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 13: Berserker +2.1 (Push pawns forward)"
+  },
+  {
+   "ev": 25,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 13: Fortress +1.1 (Push pawns forward)"
+  },
+  {
+   "ev": 26,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 14: Berserker +2.6 (Push pawns forward)"
+  },
+  {
+   "ev": 27,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 14: Fortress +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 28,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 15: Berserker +1.3 (Push pawns forward)"
+  },
+  {
+   "ev": 29,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 15: Fortress +2.3 (Push pawns forward)"
+  },
+  {
+   "ev": 30,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 16: Berserker +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 31,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 16: Fortress +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 32,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 17: Berserker +1.3 (Push pawns forward)"
+  },
+  {
+   "ev": 33,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 17: Fortress +2.9 (Push pawns forward)"
+  },
+  {
+   "ev": 34,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 18: Berserker +0.9 (Push pawns forward)"
+  },
+  {
+   "ev": 35,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 18: Fortress +2.9 (Push pawns forward)"
+  },
+  {
+   "ev": 36,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 19: Berserker +0.9 (Push pawns forward)"
+  },
+  {
+   "ev": 37,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 19: Fortress +1.1 (Push pawns forward)"
+  },
+  {
+   "ev": 41,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 21: Fortress +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 42,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 22: Berserker +2.1 (Push pawns forward)"
+  },
+  {
+   "ev": 44,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 23: Berserker +2.6 (Push pawns forward)"
+  },
+  {
+   "ev": 45,
+   "side": 1,
+   "rule": "capture_value",
+   "text": "Turn 23: Fortress +0.7 (Take valuable pieces)"
+  },
+  {
+   "ev": 46,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 24: Berserker +1.3 (Push pawns forward)"
+  },
+  {
+   "ev": 47,
+   "side": 1,
+   "rule": "give_check",
+   "text": "Turn 24: Fortress +2 (Give check)"
+  },
+  {
+   "ev": 48,
+   "side": 0,
+   "rule": "capture_value",
+   "text": "Turn 25: Berserker +7 (Take valuable pieces)"
+  },
+  {
+   "ev": 49,
+   "side": 1,
+   "rule": "capture_value",
+   "text": "Turn 25: Fortress +6 (Take valuable pieces)"
+  },
+  {
+   "ev": 51,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 26: Fortress +2.3 (Push pawns forward)"
+  },
+  {
+   "ev": 53,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 27: Fortress +2.9 (Push pawns forward)"
+  },
+  {
+   "ev": 54,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 28: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 56,
+   "side": 0,
+   "rule": "capture_value",
+   "text": "Turn 29: Berserker +3.9 (Take valuable pieces)"
+  },
+  {
+   "ev": 57,
+   "side": 1,
+   "rule": "capture_value",
+   "text": "Turn 29: Fortress +2 (Take valuable pieces)"
+  },
+  {
+   "ev": 59,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 30: Fortress +3.4 (Push pawns forward)"
+  },
+  {
+   "ev": 62,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 32: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 64,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 33: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 66,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 34: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 68,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 35: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 69,
+   "side": 1,
+   "rule": "capture_value",
+   "text": "Turn 35: Fortress +0.7 (Take valuable pieces)"
+  },
+  {
+   "ev": 70,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 36: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 72,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 37: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 75,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 38: Fortress +2.3 (Push pawns forward)"
+  },
+  {
+   "ev": 76,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 39: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 78,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 40: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 80,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 41: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 81,
+   "side": 1,
+   "rule": "capture_value",
+   "text": "Turn 41: Fortress +3.3 (Take valuable pieces)"
+  },
+  {
+   "ev": 82,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 42: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 84,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 43: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 86,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 44: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 88,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 45: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 90,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 46: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 92,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 47: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 96,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 49: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 98,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 50: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 100,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 51: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 102,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 52: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 104,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 53: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 106,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 54: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 109,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 55: Fortress +4 (Push pawns forward)"
+  },
+  {
+   "ev": 111,
+   "side": 1,
+   "rule": "capture_value",
+   "text": "Turn 56: Fortress +2 (Take valuable pieces)"
+  },
+  {
+   "ev": 112,
+   "side": 0,
+   "rule": "capture_value",
+   "text": "Turn 57: Berserker +2.3 (Take valuable pieces)"
+  },
+  {
+   "ev": 113,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 57: Fortress +2.9 (Push pawns forward)"
+  },
+  {
+   "ev": 114,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 58: Berserker +1.7 (Push pawns forward)"
+  },
+  {
+   "ev": 115,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 58: Fortress +3.4 (Push pawns forward)"
+  },
+  {
+   "ev": 116,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 59: Berserker +2.1 (Push pawns forward)"
+  },
+  {
+   "ev": 117,
+   "side": 1,
+   "rule": "push_pawn",
+   "text": "Turn 59: Fortress +4 (Push pawns forward)"
+  },
+  {
+   "ev": 121,
+   "side": 1,
+   "rule": "give_check",
+   "text": "Turn 61: Fortress +2 (Give check)"
+  },
+  {
+   "ev": 124,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 63: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 128,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 65: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 132,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 67: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 136,
+   "side": 0,
+   "rule": "give_check",
+   "text": "Turn 69: Berserker +4 (Give check)"
+  },
+  {
+   "ev": 140,
+   "side": 0,
+   "rule": "push_pawn",
+   "text": "Turn 71: Berserker +2.6 (Push pawns forward)"
+  },
+  {
+   "ev": 142,
+   "side": 0,
+   "rule": "win_now",
+   "text": "Turn 72: Berserker wins the game."
+  }
+ ],
+ "private_sides": [],
+ "cards": [
+  [
+   {
+    "rule": "capture_value",
+    "text": "Take valuable pieces.",
+    "strength": "Do it a lot (+7)"
+   },
+   {
+    "rule": "give_check",
+    "text": "Give check.",
+    "strength": "Do it a fair amount (+4)"
+   },
+   {
+    "rule": "promote_pawn",
+    "text": "Promote pawns.",
+    "strength": "Do it a fair amount (+4)"
+   },
+   {
+    "rule": "push_pawn",
+    "text": "Push pawns forward.",
+    "strength": "Do it a little (+3)"
+   }
+  ],
+  [
+   {
+    "rule": "capture_value",
+    "text": "Take valuable pieces. Only when I will not lose the piece back.",
+    "strength": "Do it a fair amount (+6)"
+   },
+   {
+    "rule": "castle",
+    "text": "Castle. Only until this turn: 14.",
+    "strength": "Do it a fair amount (+6)"
+   },
+   {
+    "rule": "push_pawn",
+    "text": "Push pawns forward.",
+    "strength": "Do it a fair amount (+4)"
+   },
+   {
+    "rule": "develop_pieces",
+    "text": "Bring out knights and bishops. Only until this turn: 10.",
+    "strength": "Do it a little (+3)"
+   },
+   {
+    "rule": "give_check",
+    "text": "Give check.",
+    "strength": "Do it a little (+2)"
+   }
+  ]
+ ],
+ "outcome": {
+  "title": "Berserker wins",
+  "detail": "Berserker won by checkmate.",
+  "reason": "checkmate",
+  "winner": 0
+ }
+}

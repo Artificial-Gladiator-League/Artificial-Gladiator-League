@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "apps.games",
     "apps.forum",
     "apps.news",
+    "apps.skills",                  # no-code Skills: data-only fighters and their matches
     # Chat app removed
     # Third‑party
     "channels",
@@ -605,3 +606,7 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+
+# No-code Skills: games users can see. All four passed the match report and have a board and replay.
+# Remove a name from this list to switch that game off everywhere (builder, arena, My fighters, fights).
+SKILLS_ENABLED_GAMES = ["chess", "breakthrough", "israelis", "israelis_holdem"]

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}My fighters | Artificial Gladiator League{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap">
+  <header class="sk-head sk-head--row">
+    <div>
+      <h1 class="sk-title">My fighters</h1>
+      <p class="agl-sub sk-sub">Fighters you built from skills. Edit one to save a new version.</p>
+    </div>
+    <div class="sk-row-actions">
+      <a class="agl-btn agl-btn--card" href="{% url 'skills:arena' %}">Arena</a>
+      <a class="agl-btn agl-btn--card" href="{% url 'skills:challenges' %}">My challenges</a>
+      {% if can_build %}<a class="agl-btn agl-btn--main" href="{% url 'skills:new' %}">Build a fighter</a>{% endif %}
+    </div>
+  </header>
+
+  {% if errors %}
+  <div class="sk-alert sk-alert--error" role="alert">
+    <p class="sk-alert-title">{% if errors|length == 1 %}One thing needs fixing:{% else %}{{ errors|length }} things need fixing:{% endif %}</p>
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  {% if pending_name %}
+  <div class="sk-alert sk-alert--ok" role="status">
+    <p class="sk-alert-title">You fought with {{ pending_name }} before you signed up.</p>
+    <form method="post" action="{% url 'skills:keep' %}" class="sk-keep">
+      {% csrf_token %}
+      <button type="submit" class="agl-btn agl-btn--main">Save {{ pending_name }}</button>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if rows %}
+  <ul class="sk-fighters">
+    {% for row in rows %}
+    <li class="agl-card sk-fighter" id="fighter-{{ row.fighter.pk }}">
+      <div class="agl-card-body">
+        <div class="sk-fighter-top">
+          <h2 class="sk-fighter-name">{{ row.fighter.name }}</h2>
+          <p class="sk-hint">{{ row.game_label }}, version {{ row.version.number }}, changed {{ row.fighter.updated_at|date:"j M Y" }}</p>
+          <p class="sk-hint">Challenge record: {% include "skills/_record.html" with fighter=row.fighter %}</p>
+        </div>
+        <ul class="sk-lines">
+          {% for skill in row.skills %}
+          <li><span class="sk-line-text">{{ skill.text }}</span> <span class="sk-line-strength">{{ skill.strength }}</span></li>
+          {% endfor %}
+        </ul>
+        {% include "skills/_share.html" %}
+        <div class="sk-row-actions">
+          <a class="agl-btn agl-btn--card" href="{% url 'skills:edit' row.fighter.pk %}">Edit</a>
+          <a class="agl-btn agl-btn--ghost" href="{% url 'skills:history' row.fighter.pk %}">Version history</a>
+          <a class="agl-btn agl-btn--ghost" href="{% url 'skills:delete' row.fighter.pk %}">Delete</a>
+        </div>
+        {% if row.opponents %}
+        <form class="sk-fight sk-fight--card" method="post" action="{% url 'skills:fight' %}">
+          {% csrf_token %}
+          <input type="hidden" name="fighter" value="{{ row.fighter.pk }}">
+          {% include "skills/_opponent.html" with suffix=row.fighter.pk opponents=row.opponents %}
+          <button type="submit" class="agl-btn agl-btn--main">Fight now</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="sk-empty">
+    <h2 class="sk-h2">You have no fighters yet</h2>
+    <p>Build one from a few skills. It takes about a minute.</p>
+    {% if can_build %}<a class="agl-btn agl-btn--main" href="{% url 'skills:new' %}">Build your first fighter</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

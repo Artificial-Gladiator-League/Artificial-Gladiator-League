@@ -1,0 +1,6 @@
+<label class="sk-opponent" for="sk-opp-{{ suffix }}">
+  <span>Fight against</span>
+  <select class="sk-input sk-select" id="sk-opp-{{ suffix }}" name="opponent">
+    {% for key, label in opponents %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+  </select>
+</label>

@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}{{ names.0 }} vs {{ names.1 }} | Artificial Gladiator League{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap sk-wrap--wide" id="fm" data-game="{{ match.game }}" data-status-url="{{ status_url }}">
+
+  <header class="sk-head">
+    <h1 class="sk-title">{{ names.0 }} vs {{ names.1 }}</h1>
+    <p class="agl-sub sk-sub">{{ game_label }}. {{ names.0 }} plays White.</p>
+  </header>
+
+  {% if errors %}
+  <div class="sk-alert sk-alert--error" role="alert">
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <section class="fm-state" id="fm-wait" role="status" aria-live="polite">
+    <span class="fm-spinner" aria-hidden="true"></span>
+    <div>
+      <p class="fm-state-title">Getting ready...</p>
+      <p class="sk-hint">Your fight is on its way. The replay opens here as soon as it is done.</p>
+    </div>
+  </section>
+
+  <section class="sk-alert sk-alert--error fm-fail" id="fm-fail" role="alert" hidden>
+    <p class="sk-alert-title">The fight didn't finish. Try again.</p>
+    <div class="sk-row-actions">
+      {% if is_challenge %}
+      <a class="agl-btn agl-btn--main" href="{% url 'skills:arena' %}">Back to the arena</a>
+      {% else %}
+      <form method="post" action="{{ again_url }}">
+        {% csrf_token %}
+        <input type="hidden" name="same_colours" value="1">
+        <button type="submit" class="agl-btn agl-btn--main">Retry</button>
+      </form>
+      {% endif %}
+      <a class="agl-btn agl-btn--ghost" href="{{ change_url }}">Change a skill</a>
+    </div>
+  </section>
+
+  <div class="fm-replay" id="fm-replay" hidden>
+    <div class="fm-grid">
+      <div class="fm-main">
+        <p class="fm-player" id="fm-top"></p>
+        <div class="fm-board-wrap fm-board-wrap--{{ match.game }}"><div id="fm-board" role="group" class="{% if match.game == 'chess' %}cg-wrap chessground-container{% endif %}" aria-label="{{ game_label }} board"></div></div>
+        <p class="fm-player" id="fm-bottom"></p>
+
+        <div class="fm-controls" role="group" aria-label="Replay controls">
+          <button type="button" class="agl-btn agl-btn--card fm-btn" id="fm-first" aria-label="Back to the start">&#x23EE;</button>
+          <button type="button" class="agl-btn agl-btn--card fm-btn" id="fm-prev" aria-label="Step back one move">&#x25C0;</button>
+          <button type="button" class="agl-btn agl-btn--main fm-btn fm-play" id="fm-play" aria-pressed="false">Play</button>
+          <button type="button" class="agl-btn agl-btn--card fm-btn" id="fm-next" aria-label="Step forward one move">&#x25B6;</button>
+          <button type="button" class="agl-btn agl-btn--card fm-btn" id="fm-last" aria-label="Skip to the end">&#x23ED;</button>
+          <label class="fm-speed"><span>Speed</span>
+            <select class="sk-input sk-select" id="fm-speed">
+              <option value="slow">Slow</option>
+              <option value="normal" selected>Normal</option>
+              <option value="fast">Fast</option>
+              <option value="faster">Very fast</option>
+            </select>
+          </label>
+        </div>
+
+        <p class="fm-now" id="fm-now" aria-live="polite"></p>
+        <section class="fm-result" id="fm-result" hidden role="status">
+          <p class="fm-result-title" id="fm-result-title"></p>
+          <p class="fm-result-detail" id="fm-result-detail"></p>
+        </section>
+        <div class="fm-hands" id="fm-hands"></div>
+      </div>
+
+      <div class="fm-side">
+        <h2 class="sk-h2">Moves</h2>
+        <ol class="fm-moves" id="fm-moves"></ol>
+      </div>
+    </div>
+
+    <div class="fm-after">
+      <a class="agl-btn agl-btn--card" href="{{ change_url }}">Change a skill</a>
+      {% if is_challenge %}
+      <a class="agl-btn agl-btn--card" href="{% url 'skills:challenges' %}">My challenges</a>
+      <a class="agl-btn agl-btn--main" href="{% url 'skills:arena' %}">Back to the arena</a>
+      {% else %}
+      <a class="agl-btn agl-btn--card" href="{{ elsewhere_url }}">Fight someone else</a>
+      <form method="post" action="{{ again_url }}">
+        {% csrf_token %}
+        <button type="submit" class="agl-btn agl-btn--main">Rematch</button>
+      </form>
+      <p class="sk-hint">A rematch uses the same fighters and a new game, with the colours swapped.</p>
+      {% endif %}
+    </div>
+
+    {% if visitor %}
+    <aside class="fm-keep">
+      <h2 class="sk-h2">Want to keep {{ your_name }}?</h2>
+      <p>You are trying this fighter as a guest. Create an account and {{ your_name }} can be saved to My fighters.</p>
+      {% if anonymous %}
+      <div class="sk-row-actions">
+        <a class="agl-btn agl-btn--main" href="{% url 'users:register' %}">Sign up free</a>
+        <a class="agl-btn agl-btn--ghost" href="{% url 'users:login' %}?next={% url 'skills:list' %}">I have an account</a>
+      </div>
+      {% endif %}
+    </aside>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{# The site's own tile boards (the same code the game, spectate and ShiRi pages use); only the game being replayed is included. #}
+{% if match.game == 'israelis' %}{% include "games/partials/israelis_board.html" %}{% elif match.game == 'israelis_holdem' %}{% include "games/partials/israelis_holdem_board.html" %}{% endif %}
+<script src="{% static 'js/skills_replay_core.js' %}"></script><script src="{% static 'js/skills_boards.js' %}"></script><script src="{% static 'js/skills_match.js' %}" defer></script>{% endblock %}

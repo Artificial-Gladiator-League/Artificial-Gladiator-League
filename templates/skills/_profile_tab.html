@@ -1,0 +1,69 @@
+{# The "My fighters" tab on the profile. Needs skill_groups. Everything posts to the /skills/ views and returns here. #}
+<div class="sk-profile">
+  <p class="text-sm text-gray-400">
+    Your fighters. Edit, publish and fight from here. Each page brings you back to this tab.
+    <a href="{% url 'skills:arena' %}">Arena</a> and <a href="{% url 'skills:challenges' %}">My challenges</a> are separate pages.
+  </p>
+
+  {% for group in skill_groups %}
+  <div class="card" id="skill-game-{{ group.game }}">
+    <div class="sk-pf-head">
+      <h2 class="text-xl font-semibold">{{ group.label }}</h2>
+      <div class="sk-row-actions">
+        <a class="agl-btn agl-btn--main" href="{% url 'skills:new' %}?game={{ group.game }}">Build a fighter</a>
+        <a class="agl-btn agl-btn--ghost" href="{% url 'skills:new' %}?game={{ group.game }}&amp;tab=upload">Upload a file</a>
+      </div>
+    </div>
+
+    {% for row in group.rows %}
+    <article class="sk-pf" id="fighter-{{ row.fighter.pk }}" aria-labelledby="fighter-name-{{ row.fighter.pk }}">
+      <div class="sk-pf-top">
+        <h3 class="sk-pf-name" id="fighter-name-{{ row.fighter.pk }}">{{ row.fighter.name }}</h3>
+        <ul class="sk-badges" aria-label="Status">
+          {% if row.fighter.publish_blocked %}
+          <li class="sk-badge sk-badge--warn">Publishing turned off by staff</li>
+          {% elif row.fighter.is_published %}
+          <li class="sk-badge sk-badge--on">Published</li>
+          {% else %}
+          <li class="sk-badge sk-badge--warn">Not published</li>
+          {% endif %}
+          <li class="sk-badge{% if row.fighter.accepts_challenges %} sk-badge--on{% endif %}">{% if row.fighter.accepts_challenges %}Accepts challenges{% else %}No challenges{% endif %}</li>
+          <li class="sk-badge{% if row.fighter.share_skills %} sk-badge--on{% endif %}">{% if row.fighter.share_skills %}Skills shared{% else %}Skills private{% endif %}</li>
+        </ul>
+      </div>
+      <p class="sk-hint">Record: {% include "skills/_record.html" with fighter=row.fighter %}</p>
+      <p class="sk-hint">Version {{ row.version.number }} (current), changed {{ row.fighter.updated_at|date:"j M Y" }}.
+        <a href="{% url 'skills:history' row.fighter.pk %}{{ nxt }}">Version history ({{ row.version_count }})</a></p>
+
+      <details class="sk-pf-skills">
+        <summary>Skills in this version</summary>
+        <ul class="sk-lines">
+          {% for skill in row.skills %}
+          <li><span class="sk-line-text">{{ skill.text }}</span> <span class="sk-line-strength">{{ skill.strength }}</span></li>
+          {% endfor %}
+        </ul>
+      </details>
+
+      {% include "skills/_share.html" %}
+
+      <div class="sk-row-actions">
+        <a class="agl-btn agl-btn--card" href="{% url 'skills:edit' row.fighter.pk %}{{ nxt }}">Edit</a>
+        <a class="agl-btn agl-btn--ghost" href="{% url 'skills:delete' row.fighter.pk %}{{ nxt }}">Delete</a>
+      </div>
+      {% if row.opponents %}
+      <form class="sk-fight sk-fight--card" method="post" action="{% url 'skills:fight' %}">
+        {% csrf_token %}
+        <input type="hidden" name="fighter" value="{{ row.fighter.pk }}">
+        {% include "skills/_opponent.html" with suffix=row.fighter.pk opponents=row.opponents %}
+        <button type="submit" class="agl-btn agl-btn--main">Fight now</button>
+      </form>
+      {% endif %}
+    </article>
+    {% empty %}
+    <p class="text-sm text-gray-400">You have no {{ group.label }} fighters yet. Build one from a few skills, it takes about a minute.</p>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+  <p class="text-xs text-gray-500">Deleted fighters are not listed here. Their old replays and challenge results still open.</p>
+</div>

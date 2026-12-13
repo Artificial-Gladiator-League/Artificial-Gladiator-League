@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Delete {{ fighter.name }} | Artificial Gladiator League{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap sk-wrap--narrow">
+  <div class="agl-card sk-confirm">
+    <div class="agl-card-body">
+      <h1 class="sk-title">Delete {{ fighter.name }}?</h1>
+      <p>This {{ game_label }} fighter is removed from your list and can no longer be edited or challenged. Fights it has already played keep their replays.</p>
+      <form method="post" action="{% url 'skills:delete' fighter.pk %}{{ nxt }}" class="sk-actions">
+        {% csrf_token %}
+        <button type="submit" class="agl-btn agl-btn--main sk-danger">Delete fighter</button>
+        <a class="agl-btn agl-btn--ghost" href="{{ back_url }}">Keep it</a>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

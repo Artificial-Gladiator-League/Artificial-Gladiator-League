@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Version history of {{ fighter.name }} | Artificial Gladiator League{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap sk-wrap--narrow">
+  <header class="sk-head">
+    <h1 class="sk-title">{{ fighter.name }}</h1>
+    <p class="agl-sub sk-sub">Every version of this {{ game_label }} fighter, newest first. Old versions are never changed. Restoring one saves a new version with the same skills.</p>
+    <div class="sk-row-actions sk-head-actions">
+      <a class="agl-btn agl-btn--ghost" href="{{ back_url }}">Back to My fighters</a>
+      <a class="agl-btn agl-btn--card" href="{% url 'skills:edit' fighter.pk %}{{ nxt }}">Edit</a>
+    </div>
+  </header>
+
+  <ul class="sk-versions">
+    {% for row in rows %}
+    <li class="agl-card sk-version{% if row.version.number == current %} is-current{% endif %}" id="version-{{ row.version.number }}">
+      <div class="agl-card-body">
+        <div class="sk-version-top">
+          <h2 class="sk-h2">Version {{ row.version.number }}{% if row.version.number == current %} <span class="sk-badge sk-badge--on">Current</span>{% endif %}</h2>
+          <p class="sk-hint">{{ row.version.created_at|date:"j M Y, H:i" }}{% if row.name != fighter.name %}, named {{ row.name }}{% endif %}</p>
+        </div>
+        <ul class="sk-lines">
+          {% for skill in row.summary.lines %}
+          <li><span class="sk-line-text">{{ skill.text }}</span> <span class="sk-line-strength">{{ skill.strength }}</span></li>
+          {% empty %}
+          <li class="sk-hint">No skills.</li>
+          {% endfor %}
+        </ul>
+        {% if row.summary.more %}<p class="sk-hint">and {{ row.summary.more }} more skill{{ row.summary.more|pluralize }}</p>{% endif %}
+        <div class="sk-row-actions">
+          <a class="agl-btn agl-btn--ghost" href="{% url 'skills:version' fighter.pk row.version.number %}{{ nxt }}">Read version {{ row.version.number }}</a>
+          {% if row.version.number != current %}
+          <form method="post" action="{% url 'skills:restore' fighter.pk row.version.number %}{{ nxt }}">
+            {% csrf_token %}
+            <button type="submit" class="agl-btn agl-btn--card">Restore this version</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if older_left_out %}<p class="sk-hint">Only the newest {{ rows|length }} versions are listed here.</p>{% endif %}
+</div>
+{% endblock %}

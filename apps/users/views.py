@@ -41,6 +41,7 @@ from .repo_id import normalize_hf_repo_id
 from .guests import registered_required, is_guest, guest_blocked_response
 from .guided_steps import build_steps, next_step_line
 from apps.games.models import Game
+from apps.skills import mine as skill_mine
 from apps.tournaments.models import Match
 
 log = logging.getLogger(__name__)
@@ -1215,6 +1216,9 @@ class ProfileView(LoginRequiredMixin, UpdateView):
         ctx["country_name"] = _country_name(user.country)
         ctx["country_set_form"] = None if user.country else CountrySetForm()
         ctx.update(_rivalry_context(user))
+
+        # No-code skill fighters (My fighters tab): a real account only, and only while a game is open.
+        ctx["skill_groups"] = [] if user.is_guest else skill_mine.groups_by_game(user)
 
         # ── Tournament match history ───────────────────────
         matches_as_p1 = Match.objects.filter(

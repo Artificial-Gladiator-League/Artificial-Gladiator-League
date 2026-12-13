@@ -40,6 +40,7 @@ urlpatterns = [
     path("games/", include("apps.games.urls")),
     path("forum/", include("apps.forum.urls")),
     path("blog/", include("apps.news.urls")),
+    path("skills/", include("apps.skills.urls")),
     re_path(r"^news/(?P<rest>.*)$", RedirectView.as_view(url="/blog/%(rest)s", permanent=True, query_string=True)),
 ]
 

@@ -1,0 +1,10 @@
+<form method="post" action="{% url 'skills:sharing' fighter.pk %}" class="sk-switch-form">
+  {% csrf_token %}
+  {% if back %}<input type="hidden" name="next" value="profile">{% endif %}
+  <input type="hidden" name="action" value="{% if on %}{{ off_action }}{% else %}{{ on_action }}{% endif %}">
+  <button type="submit" class="sk-switch" role="switch" aria-checked="{% if on %}true{% else %}false{% endif %}">
+    <span class="sk-switch-track" aria-hidden="true"><span class="sk-switch-knob"></span></span>
+    <span class="sk-switch-label">{{ label }}</span>
+    <span class="sk-switch-state">{% if on %}On{% else %}Off{% endif %}</span>
+  </button>
+</form>

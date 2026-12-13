@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}{% if fighter %}Edit {{ fighter.name }}{% else %}Build a fighter{% endif %} | Artificial Gladiator League{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap" id="sk-page" data-game-label="{{ game_label }}" data-max-skills="{{ max_skills }}" data-max-bytes="{{ max_bytes }}" data-max-size="{{ max_size }}">
+
+  <header class="sk-head">
+    <h1 class="sk-title">{% if fighter %}Edit {{ fighter.name }}{% else %}Build a fighter{% endif %}</h1>
+    <p class="agl-sub sk-sub">
+      {% if fighter %}You are changing version {{ version.number }}. Saving keeps your older versions.
+      <a href="{% url 'skills:history' fighter.pk %}{{ nxt }}">See version history</a>.
+      {% else %}Pick the skills your fighter has and how strongly it uses each one. No code needed.{% endif %}
+    </p>
+  </header>
+
+  {% if errors %}
+  <div class="sk-alert sk-alert--error" role="alert">
+    <p class="sk-alert-title">{% if errors|length == 1 %}One thing needs fixing:{% else %}{{ errors|length }} things need fixing:{% endif %}</p>
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if notice %}<div class="sk-alert sk-alert--ok" role="status"><p class="sk-alert-title">{{ notice }}</p></div>{% endif %}
+
+  {% if not fighter and not guest_account %}
+  <div class="sk-tabs" role="tablist" aria-label="How to make a fighter">
+    <a class="sk-tab" role="tab" id="tab-build" href="?game={{ game }}&amp;tab=build" data-panel="panel-build" aria-selected="{% if tab == 'build' %}true{% else %}false{% endif %}" aria-controls="panel-build">Build it here</a>
+    <a class="sk-tab" role="tab" id="tab-ai" href="?game={{ game }}&amp;tab=ai" data-panel="panel-ai" aria-selected="{% if tab == 'ai' %}true{% else %}false{% endif %}" aria-controls="panel-ai">Make it with your own AI</a>
+    <a class="sk-tab" role="tab" id="tab-upload" href="?game={{ game }}&amp;tab=upload" data-panel="panel-upload" aria-selected="{% if tab == 'upload' %}true{% else %}false{% endif %}" aria-controls="panel-upload">Upload a file</a>
+  </div>
+  {% endif %}
+
+  {% if fighter and opponents %}
+  <form class="sk-fight" method="post" action="{% url 'skills:fight' %}">
+    {% csrf_token %}
+    <input type="hidden" name="fighter" value="{{ fighter.pk }}">
+    {% include "skills/_opponent.html" with suffix="saved" %}
+    <button type="submit" class="agl-btn agl-btn--main">Fight now</button>
+    <p class="sk-hint">The fight uses the version you saved last, version {{ version.number }}.</p>
+  </form>
+  {% endif %}
+
+  <!-- ═══ Build it here ═══ -->
+  <section class="sk-panel" id="panel-build" role="tabpanel" aria-labelledby="tab-build"{% if not fighter and tab != 'build' %} hidden{% endif %}>
+    <form method="post" id="sk-form" class="sk-build" novalidate
+          action="{% if fighter %}{% url 'skills:edit' fighter.pk %}{% else %}{% url 'skills:new' %}{% endif %}{{ nxt }}">
+      {% csrf_token %}
+      <input type="hidden" name="game" value="{{ game }}">
+
+      <div class="sk-name">
+        <label for="sk-name-input">Fighter name</label>
+        <input class="sk-input" type="text" id="sk-name-input" name="name" value="{{ name }}" maxlength="{{ name_max }}" autocomplete="off" required>
+        <p class="sk-hint">Letters, numbers and spaces. Up to {{ name_max }} characters.</p>
+      </div>
+
+      <aside class="sk-summary" aria-labelledby="sk-sum-title">
+        <h2 class="sk-h2" id="sk-sum-title">Your fighter</h2>
+        <div id="sk-summary" aria-live="polite"></div>
+      </aside>
+
+      <div class="sk-skills">
+        <div class="sk-skills-head">
+          <h2 class="sk-h2" id="sk-skills-title">Skills</h2>
+          <p class="sk-count" id="sk-count" aria-live="polite"></p>
+        </div>
+        {% if game_choices|length > 1 and not fighter %}
+        <p class="sk-hint">Game:
+          {% for code, label in game_choices %}<a class="sk-game{% if code == game %} is-current{% endif %}" href="?game={{ code }}">{{ label }}</a>{% endfor %}
+        </p>
+        {% else %}
+        <p class="sk-hint">Skills for {{ game_label }}. Choose from one to {{ max_skills }}.</p>
+        {% endif %}
+
+        <ul class="sk-cards" aria-labelledby="sk-skills-title">
+          {% for card in cards %}
+          <li class="agl-card sk-card" data-rule="{{ card.name }}">
+            <div class="agl-card-body">
+              <label class="sk-use">
+                <input class="sk-use-input" type="checkbox" name="skill" value="{{ card.name }}"{% if card.chosen %} checked{% endif %}>
+                <span class="sk-sentence">{{ card.sentence }}</span>
+                <span class="sk-toggle" aria-hidden="true"><span class="sk-toggle-add">Add</span><span class="sk-toggle-remove">Remove</span></span>
+              </label>
+
+              <div class="sk-controls">
+                <div class="sk-strength">
+                  <label for="w-{{ card.name }}">How strongly</label>
+                  <div class="sk-slider">
+                    <span class="sk-end">Avoid</span>
+                    <input class="sk-range" type="range" id="w-{{ card.name }}" name="{{ card.weight_field }}" min="-10" max="10" step="{{ card.step }}" value="{{ card.weight }}">
+                    <span class="sk-end">Do</span>
+                  </div>
+                  <p class="sk-strength-out" data-for="w-{{ card.name }}"></p>
+                </div>
+
+                {% for opt in card.options %}
+                  {% if opt.kind == "bool" %}
+                  <label class="sk-check"><input type="checkbox" name="{{ opt.field }}"{% if opt.checked %} checked{% endif %} data-sentence="{{ opt.sentence }}" data-kind="bool"><span>{{ opt.sentence }}</span></label>
+                  {% else %}
+                  <label class="sk-number"><span>{{ opt.sentence }}</span><input class="sk-input" type="number" inputmode="numeric" name="{{ opt.field }}" value="{{ opt.value }}" min="{{ opt.min }}" max="{{ opt.max }}" data-sentence="{{ opt.sentence }}" data-kind="int"></label>
+                  {% endif %}
+                {% endfor %}
+
+                {% if card.limits %}
+                <details class="sk-limits"{% if card.limits_open %} open{% endif %}>
+                  <summary>Only use it on some turns</summary>
+                  {% for opt in card.limits %}
+                  <label class="sk-number"><span>{{ opt.sentence }}</span><input class="sk-input" type="number" inputmode="numeric" name="{{ opt.field }}" value="{{ opt.value }}" min="{{ opt.min }}" max="{{ opt.max }}" placeholder="Any" data-sentence="{{ opt.sentence }}" data-kind="int"></label>
+                  {% endfor %}
+                </details>
+                {% endif %}
+              </div>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="sk-actions">
+        {% if can_save %}
+          <button type="submit" class="agl-btn agl-btn--main">{% if fighter %}Save changes{% else %}Save fighter{% endif %}</button>
+        {% else %}
+          <a class="agl-btn agl-btn--main" href="{{ login_url }}">Sign in to save</a>
+        {% endif %}
+        {% if not guest_account %}<a class="agl-btn agl-btn--ghost" href="{% if fighter %}{{ back_url }}{% else %}{% url 'skills:list' %}{% endif %}">{% if fighter %}Cancel{% else %}My fighters{% endif %}</a>{% endif %}
+        {% if can_try and opponents %}
+        <div class="sk-try">
+          {% include "skills/_opponent.html" with suffix="try" %}
+          <button type="submit" class="agl-btn agl-btn--card" formaction="{% url 'skills:fight' %}">Fight now</button>
+        </div>
+        {% endif %}
+        {% if not can_save %}<p class="sk-hint">You need an account to keep a fighter. You can build one and fight with it first.</p>{% endif %}
+      </div>
+    </form>
+  </section>
+
+  {% if not fighter and not guest_account %}
+  <!-- ═══ Make it with your own AI ═══ -->
+  <section class="sk-panel" id="panel-ai" role="tabpanel" aria-labelledby="tab-ai"{% if tab != 'ai' %} hidden{% endif %}>
+    <ol class="sk-steps">
+      <li>
+        <h2 class="sk-h2">Copy the instructions</h2>
+        <p>They explain {{ game_label }} skills to your assistant, so it can write a fighter you can use here.</p>
+        <button type="button" class="agl-btn agl-btn--card" id="sk-copy" data-src="{% url 'skills:instructions' game %}" disabled>Copy instructions</button>
+        <p class="sk-copy-note" id="sk-copy-status" role="status"></p>
+        <p class="sk-hint"><a href="{% url 'skills:instructions' game %}" target="_blank" rel="noopener">Copy did not work? Open the instructions as text.</a></p>
+      </li>
+      <li>
+        <h2 class="sk-h2">Ask your assistant</h2>
+        <p>Paste the instructions into ChatGPT, Claude, Gemini or any other assistant. Then describe the fighter you want, for example "{{ ai_example }}".</p>
+      </li>
+      <li>
+        <h2 class="sk-h2">Paste its answer here</h2>
+        <form method="post" action="{% url 'skills:ai' %}" class="sk-paste">
+          {% csrf_token %}
+          <input type="hidden" name="game" value="{{ game }}">
+          <label class="sk-sr" for="sk-answer">The answer from your assistant</label>
+          <textarea class="sk-input" id="sk-answer" name="answer" rows="9" placeholder="Paste the whole answer. Extra words around the fighter are fine."></textarea>
+          <button type="submit" class="agl-btn agl-btn--main">Open in the builder</button>
+        </form>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ═══ Upload a file ═══ -->
+  <section class="sk-panel" id="panel-upload" role="tabpanel" aria-labelledby="tab-upload"{% if tab != 'upload' %} hidden{% endif %}>
+    <form method="post" action="{% url 'skills:upload' %}" enctype="multipart/form-data" class="sk-upload" id="sk-upload-form">
+      {% csrf_token %}
+      <label class="sk-drop" for="sk-file" id="sk-drop">
+        <input class="sk-file" type="file" id="sk-file" name="file" accept=".json,application/json">
+        <span class="sk-drop-main">Drop a fighter file here</span>
+        <span class="sk-drop-sub">A fighter file is a small text file that ends in .json. Or choose one from your device. Up to {{ max_size }}.</span>
+        <span class="sk-drop-name" id="sk-file-name"></span>
+      </label>
+      <p class="sk-file-error" id="sk-file-error" role="alert"></p>
+      <button type="submit" class="agl-btn agl-btn--main">Open in the builder</button>
+    </form>
+  </section>
+  {% endif %}
+
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/skills_builder.js' %}" defer></script>{% endblock %}
