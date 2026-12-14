@@ -83,7 +83,7 @@ def tournament_list(request):
             and t.pk not in joined_tournament_ids
             and t.status == Tournament.Status.OPEN
         ):
-            verdict = fighter_gate.tournament_gate(request.user, t.game_type)
+            verdict = fighter_gate.tournament_gate(request.user, t.game_type, tournament_type=t.type)
             if not verdict.ok:
                 t.join_blocked = True
                 t.join_blocked_reason = verdict.reason
@@ -262,7 +262,8 @@ def tournament_detail(request, pk):
         # Same shared gate as the list page and the join button.
         from apps.skills import choice as fighter_choice, gate as fighter_gate
 
-        verdict = fighter_gate.tournament_gate(request.user, tournament.game_type)
+        verdict = fighter_gate.tournament_gate(
+            request.user, tournament.game_type, tournament_type=tournament.type)
         can_join = verdict.ok
         join_blocked_reason = verdict.reason
         games_remaining = verdict.remaining
@@ -540,18 +541,21 @@ def join_tournament(request, pk):
     # page where the alert renders inline.
     # ══════════════════════════════════════════════════════════════
 
-    # ── Fighter gate: a permanent account with a fighter for this game ──
-    verdict = fighter_gate.tournament_gate(request.user, tournament.game_type)
-    if not verdict.ok:
-        log.warning("join_tournament BLOCKED (fighter): user=%s t=%s reason=%r",
-                    request.user.username, tournament.pk, verdict.reason)
-        messages.error(request, verdict.reason)
-        return redirect("games:lobby")
+    # ── Fighter gate: a permanent account whose chosen fighter has its 30 counted games ──
     try:
         chosen_fighter = choice.pick(request.user, tournament.game_type, request.POST.get("fighter"))
     except choice.ChoiceError as exc:
         messages.error(request, exc.message)
+        if exc.code == "missing":
+            return redirect("games:lobby")
         return redirect("tournaments:detail", pk=pk)
+    verdict = fighter_gate.tournament_gate(
+        request.user, tournament.game_type, version=chosen_fighter, tournament_type=tournament.type)
+    if not verdict.ok:
+        log.warning("join_tournament BLOCKED (eligibility): user=%s t=%s reason=%r",
+                    request.user.username, tournament.pk, verdict.reason)
+        messages.error(request, verdict.reason)
+        return redirect("games:lobby")
     chosen_source = chosen_fighter.fighter.source
     # ── Gate D: ELO category range (skip for QA — has no category) ──
     if tournament.category and tournament.type != Tournament.Type.QA:
@@ -646,6 +650,7 @@ def join_tournament(request, pk):
         ).update(
             ai_thinking_seconds=participant_thinking,
             fighter_source=chosen_source,
+            fighter_version=chosen_fighter,
             profile_country_code=(request.user.country or "").upper(),
         )
 

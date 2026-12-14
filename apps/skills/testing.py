@@ -9,6 +9,16 @@ def fighter_loadout(game: str, name: str, weight: int = 5) -> dict:
             "skills": [{"rule": rules[0], "weight": weight}, {"rule": rules[1], "weight": -2}]}
 
 
+def count_games(user, version, n: int) -> None:
+    """Give the user ``n`` counted rated games with this fighter version (as if they had played them)."""
+    from apps.skills import qualify
+    from apps.skills.models import SkillQualifiedFight
+
+    start = 10_000_000 + (SkillQualifiedFight.objects.filter(kind="rated").count() * 1000)
+    for i in range(n):
+        qualify.note_play(user, version.loadout, version.fighter, kind="rated", live_game_id=start + i)
+
+
 def give_fighter(user, game: str = "chess", source: str = SkillFighter.Source.BUILT, name: str | None = None,
                  weight: int = 5):
     """Save a small fighter in the user's slot for this game and source. Returns the version that was saved.

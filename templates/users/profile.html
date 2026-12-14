@@ -288,7 +288,7 @@
         </div>
       </div>
 
-      <!-- Tournament Readiness -->
+      <!-- Tournament Readiness: one counter per game, "12/30 rated games" -->
       <div class="lp-box">
         <h2 class="lp-title">Tournament Readiness</h2>
         <div class="lp-body">
@@ -298,39 +298,22 @@
             <span class="text-xs font-semibold text-gray-300">{{ tr.label }}</span>
             {% if tr.ready %}
               <span class="text-xs font-bold text-green-400">Eligible</span>
-            {% elif tr.repo_changed %}
-              <span class="text-xs font-bold text-yellow-400">Cooldown</span>
+            {% elif tr.changed %}
+              <span class="text-xs font-bold text-yellow-400">Skills changed</span>
             {% else %}
               <span class="text-xs font-bold text-red-400">Not ready</span>
             {% endif %}
           </div>
-
-          {% if tr.ready %}
-            {# Nothing extra needed — all good #}
-
-          {% elif tr.repo_changed %}
-            <div class="text-xs text-yellow-300 mb-1">
-              Repo changed — play <span class="font-semibold">{{ tr.games_needed_after_change }}</span>
-              more rated game{{ tr.games_needed_after_change|pluralize }} since the update to re-qualify
-              <span class="text-yellow-500">({{ tr.games_since_change }} / {{ tr.TOURNAMENT_MIN_RATED_GAMES }} since change)</span>
+          {% if not tr.ready %}
+            <div class="text-xs {% if tr.changed %}text-yellow-300{% else %}text-gray-400{% endif %} mb-1">
+              {% if tr.changed %}Your fighter's skills changed. {% endif %}Play <span class="font-semibold">{{ tr.remaining }}</span>
+              more rated game{{ tr.remaining|pluralize }} to unlock tournaments
+              <span class="text-gray-500">({{ tr.standing.label }})</span>
             </div>
             <div class="w-full bg-gray-700 rounded-full h-1.5 overflow-hidden">
-              <div class="h-1.5 rounded-full bg-yellow-400 transition-all"
-                   style="width: {% widthratio tr.games_since_change tr.TOURNAMENT_MIN_RATED_GAMES 100 %}%"></div>
+              <div class="h-1.5 rounded-full {% if tr.changed %}bg-yellow-400{% else %}bg-brand{% endif %} transition-all"
+                   style="width: {{ tr.standing.percent }}%"></div>
             </div>
-
-          {% elif tr.games_needed_overall > 0 %}
-            {# New user — hasn't reached 30 rated games yet #}
-            <div class="text-xs text-gray-400 mb-1">
-              Play <span class="font-semibold text-brand">{{ tr.games_needed_overall }}</span>
-              more rated game{{ tr.games_needed_overall|pluralize }} to unlock tournaments
-              <span class="text-gray-500">({{ tr.rated_count }} / {{ tr.TOURNAMENT_MIN_RATED_GAMES }})</span>
-            </div>
-            <div class="w-full bg-gray-700 rounded-full h-1.5 overflow-hidden">
-              <div class="h-1.5 rounded-full bg-brand transition-all"
-                   style="width: {% widthratio tr.rated_count tr.TOURNAMENT_MIN_RATED_GAMES 100 %}%"></div>
-            </div>
-
           {% endif %}
         </div>
         {% endfor %}

@@ -139,38 +139,66 @@ class SkillMatch(models.Model):
 
 
 class SkillQualification(models.Model):
-    """Counted fights for one fighter and one set of skills (the name is not part of it).
+    """One user's counter for one game: how many real games the skills they play with have been through.
 
-    Only the server changes this. Every version of the fighter with the same skills shares one row, so a
-    name-only edit or a restore keeps its count. Nothing here is used by a competition yet.
+    ONE counter per user and game, shared by both of their fighters (built and file). It counts rated games and
+    counted skill fights. It follows the content (``skills_key``: the game and the normalized skills, never the
+    name) of the version that actually plays: a different content starts it over at 0, the same content (a new
+    save with identical skills, a rename, a restore) keeps it. Only the server changes this.
+
+    While a row is the user's live counter, ``counter_key`` holds "owner:game" (unique), so a second counter for
+    the same user and game cannot exist. Rows from before the merge (one per fighter and set of skills) are kept
+    as history with ``counter_key`` empty.
     """
 
-    fighter = models.ForeignKey(SkillFighter, on_delete=models.CASCADE, related_name="qualifications")
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE,
+                              related_name="skill_counters")
+    game = models.CharField(max_length=20, blank=True, default="")
+    fighter = models.ForeignKey(SkillFighter, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name="qualifications",
+                                help_text="The fighter whose content the count follows now.")
+    source = models.CharField(max_length=8, blank=True, default="", help_text="built or file: the slot that content is in.")
     skills_key = models.CharField(max_length=64, help_text="SHA-256 of the game and the normalized skills, without the name.")
-    fights = models.PositiveIntegerField(default=0, help_text="Counted fights since the last staff reset.")
+    fights = models.PositiveIntegerField(default=0, help_text="Counted games since the last content change or staff reset.")
+    counter_key = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False,
+                                   help_text="owner:game while this is the user's live counter, empty for old rows.")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=["fighter", "skills_key"], name="skills_qualification_unique")]
+    @staticmethod
+    def make_counter_key(owner_id: int, game: str) -> str:
+        return f"{owner_id}:{game}"
 
     def __str__(self):
-        return f"{self.fighter.name}: {self.fights} counted fights"
+        return f"{self.owner_id}/{self.game}: {self.fights} counted games"
 
 
 class SkillQualifiedFight(models.Model):
-    """One fight counted for one side. Unique per match and side, so a fight is never counted twice."""
+    """One game counted for one counter: a rated game (``live_game_id``) or a skill fight (``match``).
+
+    Unique per counter and match, and per counter and live game, so a game is never counted twice."""
+
+    class Kind(models.TextChoices):
+        SKILL = "skill", "Skill fight"
+        RATED = "rated", "Rated game"
 
     qualification = models.ForeignKey(SkillQualification, on_delete=models.CASCADE, related_name="fight_log")
-    match = models.ForeignKey(SkillMatch, null=True, on_delete=models.SET_NULL, related_name="qualified_fights")
+    kind = models.CharField(max_length=5, choices=Kind.choices, default=Kind.SKILL)
+    match = models.ForeignKey(SkillMatch, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="qualified_fights")
+    live_game_id = models.PositiveIntegerField(null=True, blank=True, help_text="The rated game this counted for.")
     opponent_owner_id = models.PositiveIntegerField(
+        null=True, blank=True,
         help_text="The opponent's owner, stored here so the check still works if that fighter is deleted later.")
     counted_at = models.DateTimeField()
     voided = models.BooleanField(
-        default=False, help_text="Set by a staff reset. Voided fights no longer count but still use up the daily cap.")
+        default=False, help_text="Set by a staff reset or a content change. Voided games no longer count.")
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["qualification", "match"], name="skills_qualified_once")]
+        constraints = [
+            models.UniqueConstraint(fields=["qualification", "match"], name="skills_qualified_once"),
+            models.UniqueConstraint(fields=["qualification", "live_game_id"], name="skills_qualified_game_once"),
+        ]
         indexes = [models.Index(fields=["qualification", "counted_at"], name="skills_qfight_when")]
 
 

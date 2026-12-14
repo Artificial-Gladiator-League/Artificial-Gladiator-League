@@ -34,10 +34,13 @@ ARMAGEDDON_REDIRECT_DELAY_SECONDS = 5
 
 
 def _fighter_for(user, game_type: str, participant):
-    """The fighter version that plays a tournament game for ``user``: the newest version of the fighter they chose
-    when they registered. None (the side forfeits) if they no longer have one."""
+    """The fighter version that plays a tournament game for ``user``: the version they registered with, so editing
+    the fighter while the tournament runs changes nothing. Registrations from before that was kept use the newest
+    version of the fighter they chose. None (the side forfeits) if they have no fighter any more."""
     from apps.skills import choice
 
+    if participant is not None and participant.fighter_version_id:
+        return participant.fighter_version
     source = (participant.fighter_source if participant is not None else "") or None
     try:
         return choice.pick(user, game_type, source)
@@ -390,7 +393,8 @@ def _disqualify_ineligible_participants(tournament: Tournament) -> list:
 
     for participant in tournament.participants.select_related("user").all():
         user = participant.user
-        verdict = fighter_gate.tournament_gate(user, game_type)
+        verdict = fighter_gate.tournament_gate(
+            user, game_type, version=participant.fighter_version, tournament_type=tournament.type)
         reason = None if verdict.ok else verdict.reason
         if reason:
             disqualified.append((user.username, reason))

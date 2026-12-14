@@ -23,7 +23,7 @@
         <div class="sk-version-top">
           <h2 class="sk-h2">Version {{ row.version.number }}{% if row.version.number == current %} <span class="sk-badge sk-badge--on">Current</span>{% endif %}</h2>
           <p class="sk-hint">{{ row.version.created_at|date:"j M Y, H:i" }}{% if row.name != fighter.name %}, named {{ row.name }}{% endif %}</p>
-          <p class="sk-hint">Counted fights: {{ row.qualification.done }} of {{ row.qualification.needed }}. {% if row.qualification.ok %}Qualified for competitions.{% elif row.qualification.done >= row.qualification.needed %}{{ row.qualification.reason }}{% else %}Not qualified yet.{% endif %}</p>
+          <p class="sk-hint">Counted games: {{ row.qualification.done }} of {{ row.qualification.needed }}. {% if row.qualification.ok %}Qualified for tournaments.{% else %}Not qualified yet. This count is only for these skills: other skills start at 0.{% endif %}</p>
         </div>
         <ul class="sk-lines">
           {% for skill in row.summary.lines %}

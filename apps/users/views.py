@@ -1244,6 +1244,8 @@ class ProfileView(LoginRequiredMixin, UpdateView):
 
         # No-code skill fighters (My fighters tab): a real account only, and only while a game is open.
         ctx["skill_groups"] = [] if user.is_guest else skill_mine.groups_by_game(user)
+        ctx["skill_progress"] = [] if user.is_guest else skill_mine.progress_rows(user)
+        ctx["version_log"] = [] if user.is_guest else skill_mine.version_history(user)
 
         # ── Tournament match history ───────────────────────
         matches_as_p1 = Match.objects.filter(
@@ -1494,58 +1496,21 @@ class ProfileView(LoginRequiredMixin, UpdateView):
             from .guest_snapshot import ensure_guest_snapshots
             ensure_guest_snapshots(user)
 
-        # ── Tournament readiness per game type ─────────────
-        from apps.users.integrity import TOURNAMENT_MIN_RATED_GAMES
-        from apps.tournaments.models import TournamentParticipant
-        from django.db.models import Q
+        # ── Tournament readiness per game: the user's counter ("12/30 rated games") ─────────────
+        from apps.users import rating_lock
 
         tournament_readiness = []
-        for g in GAME_TYPES:
-            gtype = g["type"]
-            gm = user.get_game_model(gtype)
-
-            # Count rated (non-tournament) games for this game type
-            rated_count = (
-                Game.objects
-                .filter(game_type=gtype)
-                .filter(Q(white=user) | Q(black=user))
-                .exclude(result__in=(Game.Result.NONE, ""))
-                .exclude(is_tournament_game=True)
-                .exclude(is_guest_game=True)
-                .count()
-            )
-            games_needed_overall = max(0, TOURNAMENT_MIN_RATED_GAMES - rated_count)
-
-            # Repo-change cooldown: games since last revalidation
-            games_since_change = gm.rated_games_since_revalidation if gm else 0
-            games_needed_after_change = max(0, TOURNAMENT_MIN_RATED_GAMES - games_since_change)
-
-            # Use the explicit per-user flag instead of multi-signal heuristics.
-            # repo_changed is only set on the offending user's row, so innocent
-            # users (Shahar etc.) are never incorrectly shown the cooldown banner.
-            repo_changed = (
-                gm is not None
-                and gm.repo_changed
-                and games_since_change < TOURNAMENT_MIN_RATED_GAMES
-            )
-
-            tournament_readiness.append({
-                "game_type": gtype,
-                "label": g["label"],
-                "rated_count": rated_count,
-                "games_needed_overall": games_needed_overall,
-                "games_since_change": games_since_change,
-                "games_needed_after_change": games_needed_after_change,
-                "repo_changed": repo_changed,
-                "ready": (
-                    rated_count >= TOURNAMENT_MIN_RATED_GAMES
-                    and (not repo_changed)
-                    and gm is not None
-                    and gm.is_verified
-                    and gm.model_integrity_ok
-                ),
-                "TOURNAMENT_MIN_RATED_GAMES": TOURNAMENT_MIN_RATED_GAMES,
-            })
+        if not guest_view:
+            for g in GAME_TYPES:
+                standing = rating_lock.progress(user, g["type"])
+                tournament_readiness.append({
+                    "game_type": g["type"],
+                    "label": g["label"],
+                    "standing": standing,
+                    "ready": standing.ok,
+                    "changed": (not standing.ok) and rating_lock.has_played_before(user, g["type"]),
+                    "remaining": standing.needed - standing.done,
+                })
         ctx["tournament_readiness"] = tournament_readiness
 
         return ctx

@@ -86,7 +86,7 @@ class QualifiedFightInline(admin.TabularInline):
     model = SkillQualifiedFight
     extra = 0
     can_delete = False
-    fields = readonly_fields = ("match", "opponent_owner_id", "counted_at", "voided")
+    fields = readonly_fields = ("kind", "match", "live_game_id", "opponent_owner_id", "counted_at", "voided")
     ordering = ("-counted_at",)
 
     def has_add_permission(self, request, obj=None):
@@ -95,17 +95,20 @@ class QualifiedFightInline(admin.TabularInline):
 
 @admin.register(SkillQualification)
 class SkillQualificationAdmin(admin.ModelAdmin):
-    """Counted fights per fighter and set of skills. Only the server changes the numbers; staff can reset one."""
+    """The counter of one user for one game. Only the server changes the numbers; staff can reset one."""
 
     form = ResetForm
-    list_display = ("fighter", "fighter_owner", "fights", "updated_at")
-    search_fields = ("fighter__name", "fighter__owner__username")
-    readonly_fields = ("fighter", "skills_key", "fights", "created_at", "updated_at")
-    fields = ("fighter", "fights", "skills_key", "created_at", "updated_at", "reset", "reason")
+    list_display = ("owner", "game", "source", "fights", "is_live", "updated_at")
+    list_filter = ("game",)
+    search_fields = ("owner__username", "fighter__name")
+    readonly_fields = ("owner", "game", "source", "fighter", "skills_key", "fights", "counter_key", "created_at",
+                       "updated_at")
+    fields = ("owner", "game", "source", "fighter", "fights", "skills_key", "counter_key", "created_at", "updated_at",
+              "reset", "reason")
     inlines = (ResetInline, QualifiedFightInline)
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("fighter", "fighter__owner")
+        return super().get_queryset(request).select_related("fighter", "owner")
 
     def has_add_permission(self, request):
         return False
@@ -113,9 +116,9 @@ class SkillQualificationAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
-    @admin.display(description="Owner")
-    def fighter_owner(self, obj):
-        return obj.fighter.owner
+    @admin.display(boolean=True, description="Live counter")
+    def is_live(self, obj):
+        return obj.counter_key is not None
 
     def save_model(self, request, obj, form, change):
         if form.cleaned_data.get("reset"):

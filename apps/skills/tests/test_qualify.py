@@ -1,4 +1,5 @@
-"""Qualification: counted fights per fighter and set of skills. No competition uses it yet."""
+"""The counter: one per user and game, rated games and counted skill fights both add one, the skills (not the name)
+decide when it starts over."""
 import logging
 from datetime import timedelta
 from unittest import mock
@@ -21,6 +22,7 @@ from apps.skills.validation import validate_loadout
 
 Status = SkillMatch.Status
 TRADE = {"rule": "trade_when_ahead", "weight": 3}      # a rule with an option that has a default (margin 2)
+OTHER_SKILLS = {"rule": "control_center", "weight": 7}
 
 
 def make(name="Key Test", *skills):
@@ -89,15 +91,15 @@ class QualifyTestCase(ArenaTestCase):
         return fighter.versions.order_by("-number").first()
 
     def done(self, fighter):
-        return qualify.is_qualified(self.newest(fighter))[1]
+        """The owner's counter for the fighter's game."""
+        return qualify.standing_for(fighter.owner, fighter.game).done
 
-    def row(self, fighter, version=None):
-        key = qualify.skills_key((version or self.newest(fighter)).loadout)
-        return SkillQualification.objects.filter(fighter=fighter, skills_key=key).first()
+    def row(self, fighter):
+        return qualify.counter_for(fighter.owner, fighter.game)
 
 
 class CountingTests(QualifyTestCase):
-    def test_a_finished_challenge_counts_once_for_both_fighters(self):
+    def test_a_finished_challenge_counts_once_for_both_players(self):
         match = self.fight(self.mine, self.theirs)
         self.assertEqual((self.done(self.mine), self.done(self.theirs)), (1, 1))
         match.refresh_from_db()
@@ -106,9 +108,16 @@ class CountingTests(QualifyTestCase):
         self.assertEqual((self.done(self.mine), self.done(self.theirs)), (1, 1))
         self.assertEqual(SkillQualifiedFight.objects.count(), 2)
 
+    def test_there_is_one_counter_per_user_and_game(self):
+        self.fight(self.mine, self.theirs)
+        self.fight(self.mine, self.third_fighter)
+        self.assertEqual(SkillQualification.objects.filter(owner=self.owner, game="chess", counter_key__isnull=False).count(), 1)
+        self.assertEqual(self.done(self.mine), 2)
+
     def test_the_opponent_owner_is_stored_with_each_counted_fight(self):
         self.fight(self.mine, self.theirs)
-        self.assertEqual(self.row(self.mine).fight_log.get().opponent_owner_id, self.other.pk)
+        entry = self.row(self.mine).fight_log.get()
+        self.assertEqual((entry.opponent_owner_id, entry.kind), (self.other.pk, "skill"))
         self.assertEqual(self.row(self.theirs).fight_log.get().opponent_owner_id, self.owner.pk)
 
     def test_a_failed_fight_does_not_count(self):
@@ -134,7 +143,8 @@ class CountingTests(QualifyTestCase):
         self.assertEqual(SkillQualification.objects.count(), 0)
 
     def test_a_fight_between_two_fighters_of_one_owner_does_not_count_but_the_record_still_updates(self):
-        second, _ = fighters.create_fighter(self.owner, {**CHESS_FIGHTER, "name": "Second Fighter"})
+        second, _ = fighters.save_to_slot(self.owner, {**CHESS_FIGHTER, "name": "Second Fighter"}, game="chess",
+                                          source="file")
         sides = [service.fighter_snapshot(self.newest(f).loadout, "fighter", f.pk, version_id=self.newest(f).pk,
                                           version_number=1, owner_id=self.owner.pk) for f in (self.mine, second)]
         with mock.patch("apps.skills.tasks.run_skill_match.delay"):
@@ -148,6 +158,58 @@ class CountingTests(QualifyTestCase):
         self.fight(self.mine, self.theirs)
         self.assertFalse(self.fight(self.mine, self.theirs).record_counted)
         self.assertEqual((self.done(self.mine), self.done(self.theirs)), (1, 1))
+
+
+class RatedGameTests(QualifyTestCase):
+    """A finished lobby game counts for both players with the version each of them played."""
+
+    def game(self, **extra):
+        from apps.games.models import Game
+        defaults = dict(white=self.owner, black=self.other, game_type="chess", status=Game.Status.WHITE_WINS,
+                        result=Game.Result.WHITE_WIN, winner=self.owner,
+                        white_fighter=self.newest(self.mine), black_fighter=self.newest(self.theirs))
+        defaults.update(extra)
+        return Game.objects.create(**defaults)
+
+    def test_a_rated_game_counts_once_for_each_player(self):
+        game = self.game()
+        self.assertEqual((self.done(self.mine), self.done(self.theirs)), (1, 1))
+        self.assertEqual(qualify.count_rated_game(game), [])      # the same game is never counted twice
+        self.assertEqual((self.done(self.mine), self.done(self.theirs)), (1, 1))
+        self.assertEqual(self.row(self.mine).fight_log.get().kind, "rated")
+
+    def test_rated_games_and_skill_fights_share_one_counter(self):
+        self.game()
+        self.fight(self.mine, self.theirs)
+        self.assertEqual(self.done(self.mine), 2)
+        self.assertEqual(SkillQualification.objects.filter(owner=self.owner, counter_key__isnull=False).count(), 1)
+
+    def test_tournament_guest_and_unpinned_games_never_count(self):
+        self.game(is_tournament_game=True)
+        self.game(is_guest_game=True)
+        self.game(white_fighter=None, black_fighter=None)
+        self.assertEqual(SkillQualification.objects.count(), 0)
+
+    def test_the_content_that_played_decides_and_different_content_starts_over(self):
+        """The built fighter has 2 games. The user then plays their file, which has other skills: it starts at 1."""
+        self.game()
+        self.game()
+        self.assertEqual(self.done(self.mine), 2)
+        file, version = fighters.save_to_slot(self.owner, make("Gladiator Owl", OTHER_SKILLS), game="chess", source="file")
+        self.assertEqual(self.done(self.mine), 2)                  # saving the unused file changes nothing yet
+        self.game(white_fighter=version)
+        self.assertEqual(self.done(self.mine), 1)                  # it played: the counter followed the new content
+        self.assertEqual(self.row(self.mine).source, "file")
+
+    def test_a_file_with_the_same_skills_as_the_built_fighter_keeps_the_count(self):
+        self.game()
+        self.game()
+        _, version = fighters.save_to_slot(self.owner, {**CHESS_FIGHTER, "name": "Gladiator Owl"}, game="chess",
+                                           source="file")
+        self.assertEqual(qualify.skills_key(version.loadout), qualify.skills_key(self.newest(self.mine).loadout))
+        self.game(white_fighter=version)
+        self.assertEqual(self.done(self.mine), 3)
+
 
 class FarmingTests(QualifyTestCase):
     @override_settings(SKILLS_QUALIFY_DAILY_CAP=2)
@@ -163,7 +225,7 @@ class FarmingTests(QualifyTestCase):
         self.assertEqual(self.done(self.mine), 3)
 
     @override_settings(SKILLS_QUALIFY_DAILY_CAP=2)
-    def test_the_cap_is_per_side_and_the_record_still_updates_for_both(self):
+    def test_the_cap_is_per_player_and_the_record_still_updates_for_both(self):
         self.fight(self.theirs, self.third_fighter)
         self.fight(self.theirs, self.fourth_fighter)               # theirs has used up its cap
         match = self.fight(self.mine, self.theirs)
@@ -173,71 +235,86 @@ class FarmingTests(QualifyTestCase):
             fighter.refresh_from_db()
             self.assertEqual(fighter.games_counted, games)
 
-    @override_settings(SKILLS_QUALIFY_FIGHTS=3, SKILLS_QUALIFY_MIN_OPPONENTS=2)
-    def test_enough_fights_against_too_few_owners_is_not_qualified(self):
-        for _ in range(3):
-            self.fight(self.mine, self.theirs)
-        ok, done, needed, reason = qualify.is_qualified(self.newest(self.mine))
-        self.assertEqual((ok, done, needed), (False, 3, 3))
-        self.assertIn("1 different player", reason)
-        self.fight(self.mine, self.third_fighter)
-        self.assertTrue(qualify.is_qualified(self.newest(self.mine))[0])
-
-    @override_settings(SKILLS_QUALIFY_FIGHTS=2, SKILLS_QUALIFY_MIN_OPPONENTS=2)
-    def test_owners_count_not_fighters(self):
-        extra, _ = fighters.create_fighter(self.other, {**THEIRS, "name": "Other Two"})
+    @override_settings(SKILLS_QUALIFY_FIGHTS=2)
+    def test_enough_counted_games_is_qualified_whoever_the_opponents_were(self):
         self.fight(self.mine, self.theirs)
-        self.fight(self.mine, extra)                               # a second fighter, the same owner
-        self.assertFalse(qualify.is_qualified(self.newest(self.mine))[0])
-
-    @override_settings(SKILLS_QUALIFY_FIGHTS=2, SKILLS_QUALIFY_MIN_OPPONENTS=2)
-    def test_the_opponent_check_survives_the_opponents_fighter_being_deleted(self):
+        self.assertFalse(qualify.is_qualified(self.owner, "chess"))
         self.fight(self.mine, self.theirs)
-        self.fight(self.mine, self.third_fighter)
-        self.theirs.delete()
-        self.third_fighter.delete()
-        self.assertTrue(qualify.is_qualified(self.newest(self.mine))[0])
+        self.assertTrue(qualify.is_qualified(self.owner, "chess"))
 
 
-class VersionTests(QualifyTestCase):
+class ContentChangeTests(QualifyTestCase):
     def test_a_name_only_edit_keeps_the_count(self):
         self.fight(self.mine, self.theirs)
         renamed = fighters.save_version(self.mine, {**CHESS_FIGHTER, "name": "Renamed"}, editor=self.owner)
-        self.assertEqual(qualify.is_qualified(renamed)[1], 1)
+        self.assertEqual(qualify.standing_of_version(self.owner, renamed).done, 1)
+        self.assertEqual(self.done(self.mine), 1)
 
-    def test_new_skills_start_at_zero_and_an_old_version_keeps_its_count_when_restored(self):
+    def test_saving_identical_content_keeps_the_count(self):
+        self.fight(self.mine, self.theirs)
+        latest = self.newest(self.mine)
+        fighters.save_version(self.mine, latest.loadout, editor=self.owner)
+        self.assertEqual(self.done(self.mine), 1)
+
+    def test_new_skills_start_over_at_zero_and_the_history_stays(self):
         self.fight(self.mine, self.theirs)
         self.fight(self.mine, self.theirs)
         v1 = self.newest(self.mine)
-        v2 = fighters.save_version(self.mine, make("Changed", {"rule": "control_center", "weight": 7}), editor=self.owner)
-        self.assertEqual(qualify.is_qualified(v2)[1], 0)
+        v2 = fighters.save_version(self.mine, make("Gladiator Owl", OTHER_SKILLS), editor=self.owner)
+        self.assertEqual(self.done(self.mine), 0)
+        self.assertEqual((self.mine.versions.count(), qualify.standing_of_version(self.owner, v1).done), (2, 0))
         self.fight(self.mine, self.theirs)
-        self.assertEqual((qualify.is_qualified(v1)[1], qualify.is_qualified(v2)[1]), (2, 1))
+        self.assertEqual((qualify.standing_of_version(self.owner, v2).done, self.done(self.mine)), (1, 1))
+        self.assertTrue(SkillQualifiedFight.objects.filter(qualification=self.row(self.mine), voided=True).exists())
+
+    def test_restoring_older_skills_is_a_content_change_too(self):
+        self.fight(self.mine, self.theirs)
+        v1 = self.newest(self.mine)
+        fighters.save_version(self.mine, make("Gladiator Owl", OTHER_SKILLS), editor=self.owner)
         restored = fighters.restore_version(self.mine, v1, user=self.owner)
         self.assertNotEqual(restored.pk, v1.pk)
-        self.assertEqual(qualify.is_qualified(restored)[1], 2)
-        self.assertEqual(qualify.is_qualified(v2)[1], 1)
+        self.assertEqual(self.done(self.mine), 0)
 
-    def test_is_qualified_answers(self):
-        version = self.newest(self.mine)
-        self.assertEqual(qualify.is_qualified(version), (False, 0, 30, "0 of 30 counted fights so far."))
-        with override_settings(SKILLS_QUALIFY_FIGHTS=1, SKILLS_QUALIFY_MIN_OPPONENTS=1):
-            self.fight(self.mine, self.theirs)
-            self.assertEqual(qualify.is_qualified(version), (True, 1, 1, "Qualified."))
+    def test_editing_the_other_fighter_does_not_touch_the_count_of_the_one_that_plays(self):
+        self.fight(self.mine, self.theirs)
+        fighters.save_to_slot(self.owner, make("Gladiator Owl", OTHER_SKILLS), game="chess", source="file")
+        fighters.save_to_slot(self.owner, make("Gladiator Owl", {"rule": "give_check", "weight": 2}), game="chess",
+                              source="file")
+        self.assertEqual(self.done(self.mine), 1)
+
+    def test_a_change_in_one_game_never_touches_another_game(self):
+        self.fight(self.mine, self.theirs)
+        _, version = fighters.save_to_slot(self.owner, {"format_version": 1, "game": "breakthrough", "name": "Gladiator Owl",
+                                                        "skills": [{"rule": next(iter(__import__("apps.skills.registry", fromlist=["x"]).catalog("breakthrough"))), "weight": 3}]},
+                                           game="breakthrough")
+        self.assertEqual(qualify.standing_for(self.owner, "breakthrough").done, 0)
+        self.assertEqual(self.done(self.mine), 1)
 
     def test_the_defaults(self):
-        self.assertEqual((conf.qualify_fights(), conf.qualify_daily_cap(), conf.qualify_min_opponents()), (30, 5, 3))
+        self.assertEqual((conf.qualify_fights(), conf.qualify_daily_cap()), (30, 5))
+        with override_settings(TOURNAMENT_MIN_RATED_GAMES=25):
+            self.assertEqual(conf.qualify_fights(), 25)           # one number for the whole site
+
+    def test_a_counter_survives_a_second_slot_being_created_in_a_race(self):
+        self.fight(self.mine, self.theirs)
+        counter = self.row(self.mine)
+        key = SkillQualification.make_counter_key(self.owner.pk, "chess")
+        self.assertEqual(counter.counter_key, key)
+        from django.db import IntegrityError, transaction
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            SkillQualification.objects.create(owner=self.owner, game="chess", skills_key="x", counter_key=key)
 
 
-@override_settings(SKILLS_QUALIFY_FIGHTS=1, SKILLS_QUALIFY_MIN_OPPONENTS=1)
+@override_settings(SKILLS_QUALIFY_FIGHTS=1)
 class LockTests(QualifyTestCase):
-    def test_a_locked_version_is_judged_by_its_own_counts(self):
+    def test_a_locked_version_is_judged_by_the_content_the_counter_follows(self):
         self.fight(self.mine, self.theirs)
         v1 = self.newest(self.mine)
         lock = lock_for(v1)
-        fighters.save_version(self.mine, make("Changed", {"rule": "control_center", "weight": 7}), editor=self.owner)
         self.assertEqual(qualify.is_qualified_for_entry(lock), (True, 1, 1, "Qualified."))
-        self.assertFalse(qualify.is_qualified(self.newest(self.mine))[0])
+        fighters.save_version(self.mine, make("Changed", OTHER_SKILLS), editor=self.owner)
+        ok, done, needed, _ = qualify.is_qualified_for_entry(lock)
+        self.assertEqual((ok, done, needed), (False, 0, 1))        # the content changed, the count started over
 
     def test_a_lock_that_does_not_check_out_is_never_qualified(self):
         self.fight(self.mine, self.theirs)
@@ -296,14 +373,26 @@ class StaffResetTests(QualifyTestCase):
 
 class OwnerPagesTests(QualifyTestCase):
     def test_the_builder_and_edit_pages_say_what_saving_does(self):
-        text = "Saving makes a new version. It needs 30 counted fights before it can enter competitions."
+        text = "If the skills change, the games counted for tournaments start over from 0 and you need 30 again."
         for url in ("/skills/new/", f"/skills/{self.mine.pk}/edit/"):
             self.assertIn(text, " ".join(visible_text(self.clients[self.owner.pk].get(url)).split()), url)
 
     def test_my_fighters_shows_a_badge_and_history_shows_counts(self):
         client = self.clients[self.owner.pk]
         self.fight(self.mine, self.theirs)
-        self.assertIn("1 of 30 fights", visible_text(client.get("/skills/")))
-        self.assertIn("Counted fights: 1 of 30", visible_text(client.get(f"/skills/{self.mine.pk}/history/")))
-        with override_settings(SKILLS_QUALIFY_FIGHTS=1, SKILLS_QUALIFY_MIN_OPPONENTS=1):
+        self.assertIn("1/30 rated games", visible_text(client.get("/skills/")))
+        self.assertIn("Counted games: 1 of 30", visible_text(client.get(f"/skills/{self.mine.pk}/history/")))
+        with override_settings(SKILLS_QUALIFY_FIGHTS=1):
             self.assertIn("Qualified", visible_text(client.get("/skills/")))
+
+    def test_the_profile_shows_progress_and_the_version_history(self):
+        self.give_name(self.owner, "Gladiator Owl")
+        client = self.clients[self.owner.pk]
+        self.fight(self.mine, self.theirs)
+        fighters.save_version(self.mine, make("Gladiator Owl", OTHER_SKILLS), editor=self.owner)
+        page = visible_text(client.get("/users/profile/?tab=fighters"))
+        self.assertIn("Games counted for tournaments", page)
+        self.assertIn("0/30 rated games", page)
+        self.assertIn("Version history", page)
+        self.assertIn("v2", page)
+        self.assertIn("Skills changed", page)

@@ -57,10 +57,13 @@ def _money_tournament(**kw):
 
 
 def _game_model(user, game_type="chess"):
-    """Give the user a fighter for the game (the old name is kept: every join test calls it)."""
-    from apps.skills.testing import give_fighter
+    """Give the user a fighter for the game with the 30 counted games a ranked tournament needs
+    (the old name is kept: every join test calls it)."""
+    from apps.skills.testing import count_games, give_fighter
 
-    return give_fighter(user, game_type)
+    version = give_fighter(user, game_type)
+    count_games(user, version, 30)
+    return version
 
 
 # ── Model tests ───────────────────────────────────────────────────────

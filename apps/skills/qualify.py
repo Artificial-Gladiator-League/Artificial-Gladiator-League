@@ -1,19 +1,19 @@
-"""Qualification: how many real fights a set of skills has been through, before a competition may take it.
+"""The counter: how many real games the skills a user plays with have been through, before a tournament takes them.
 
-Same idea as the Hugging Face repo-change cooldown (a changed model must play N rated games before a
-tournament), but separate code and counted per set of skills:
+ONE counter per user and game (``SkillQualification``), shared by the built fighter and the skill file:
 
-* A "set of skills" is the game plus the normalized skills. The name is not part of it, so a name-only
-  edit, or a restore that gives the same skills, keeps its count. Skill order does not matter either:
-  the bot adds up every skill's score, so a different order plays the same moves.
-* A counted fight is a finished challenge between fighters of two different owners, and only while the
-  fight also changed the records (so the pair limit applies). Guest fights, sparring-bot fights, failed
-  fights and fights between two fighters of one owner never count.
-* Each side is counted on its own: a fight can count for one side and not the other.
-* Per fighter and set of skills at most ``SKILLS_QUALIFY_DAILY_CAP`` fights count in any rolling 24 hours,
-  and they must be against ``SKILLS_QUALIFY_MIN_OPPONENTS`` different owners.
+* Rated games and counted skill fights both add one. A tournament game never does.
+* The counter follows the CONTENT of the version that actually plays: the game and the normalized skills, never
+  the name (``skills_key``). The same content keeps the count (an identical save, a rename, a restore, a built
+  fighter and a skill file with the same skills). A different content starts it over at 0, so switching between a
+  built fighter and a file with different skills cannot borrow the other one's games.
+* It starts over when the content is saved (``on_save``) and, for a version that was never played since, when it
+  plays (``note_play``). Both give the same answer: the count is always about the content that plays.
+* A user needs ``conf.qualify_fights()`` (30) counted games for the same content before a tournament.
 
-No competition calls ``is_qualified`` yet. Locking a version for a competition is in ``locks.py``.
+Skill fights: a finished challenge between fighters of two different owners that also changed the records (so the
+pair limit applies); never guest, sparring-bot, failed or same-owner fights. At most ``qualify_daily_cap()`` skill
+fights count per counter in any rolling 24 hours.
 """
 from __future__ import annotations
 
@@ -27,8 +27,8 @@ from django.db.models import F
 from django.utils import timezone
 
 from apps.skills import conf, locks
-from apps.skills.models import (SkillFighter, SkillMatch, SkillQualification, SkillQualificationReset,
-                                SkillQualifiedFight)
+from apps.skills.models import (SkillFighter, SkillFighterVersion, SkillMatch, SkillQualification,
+                                SkillQualificationReset, SkillQualifiedFight)
 from apps.skills.validation import SkillValidationError, canonical_json, validate_loadout
 
 log = logging.getLogger(__name__)
@@ -48,46 +48,8 @@ def skills_key(loadout: dict) -> str:
     return hashlib.sha256(canonical_json(body).encode("ascii")).hexdigest()
 
 
-# ── Counting ─────────────────────────────────────────────────────────────────────────────────────
-def count_match(match: SkillMatch) -> list[int]:
-    """Count one finished challenge for each side that is allowed to count. Returns the fighter ids counted.
-
-    Call it from ``service.apply_record``, after the records changed. It is safe to call twice: the unique
-    (side, match) row means a second call adds nothing.
-    """
-    if not (match.record_counted and match.challenged_owner_id and match.status == SkillMatch.Status.FINISHED):
-        return []
-    sides = match.fighters
-    if len(sides) != 2:
-        return []
-    ids = [s.get("fighter_id") for s in sides]
-    owners = [s.get("owner_id") for s in sides]
-    if None in ids or None in owners or owners[0] == owners[1]:
-        return []
-    when = match.finished_at or timezone.now()
-    counted = []
-    with transaction.atomic():
-        # The same lock order as the record limit, so two fights finishing together are counted one by one.
-        list(SkillFighter.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
-        for index, side in enumerate(sides):
-            if _count_side(match, ids[index], skills_key(side["loadout"]), owners[1 - index], when):
-                counted.append(ids[index])
-    return counted
-
-
-def _count_side(match, fighter_id, key, opponent_owner_id, when) -> bool:
-    qualification, _ = SkillQualification.objects.get_or_create(fighter_id=fighter_id, skills_key=key)
-    recent = qualification.fight_log.filter(counted_at__gt=when - timedelta(hours=24)).count()
-    if recent >= conf.qualify_daily_cap():
-        return False
-    try:
-        with transaction.atomic():
-            SkillQualifiedFight.objects.create(
-                qualification=qualification, match=match, opponent_owner_id=opponent_owner_id, counted_at=when)
-    except IntegrityError:
-        return False
-    SkillQualification.objects.filter(pk=qualification.pk).update(fights=F("fights") + 1)
-    return True
+def needed() -> int:
+    return conf.qualify_fights()
 
 
 # ── Answers ──────────────────────────────────────────────────────────────────────────────────────
@@ -102,47 +64,170 @@ class Standing:
     def as_tuple(self) -> tuple[bool, int, int, str]:
         return self.ok, self.done, self.needed, self.reason
 
-
-def _standing(done: int, opponents: int) -> Standing:
-    needed, min_opponents = conf.qualify_fights(), conf.qualify_min_opponents()
-    if done < needed:
-        return Standing(False, done, needed, f"{done} of {needed} counted fights so far.", f"{done} of {needed} fights")
-    if opponents < min_opponents:
-        return Standing(False, done, needed,
-                        f"The fights were against {opponents} different player{'s' if opponents != 1 else ''}. "
-                        f"It needs {min_opponents}.", "Needs more opponents")
-    return Standing(True, done, needed, "Qualified.", "Qualified")
+    @property
+    def percent(self) -> int:
+        return min(100, round(100 * self.done / self.needed)) if self.needed else 100
 
 
-def standings(fighter_id: int, versions) -> dict[int, Standing]:
-    """The standing of each version (by version id). Versions with the same skills share one answer."""
-    keys = {v.pk: skills_key(v.loadout) for v in versions}
-    rows = {q.skills_key: q for q in SkillQualification.objects.filter(fighter_id=fighter_id, skills_key__in=set(keys.values()))}
-    cache = {}
-    for key in set(keys.values()):
-        row = rows.get(key)
-        if row is None:
-            cache[key] = _standing(0, 0)
-            continue
-        opponents = row.fight_log.filter(voided=False).values("opponent_owner_id").distinct().count()
-        cache[key] = _standing(row.fights, opponents)
-    return {pk: cache[key] for pk, key in keys.items()}
+def _standing(done: int) -> Standing:
+    total = needed()
+    if done >= total:
+        return Standing(True, done, total, "Qualified.", "Qualified")
+    return Standing(False, done, total, f"{done} of {total} games counted so far.", f"{done}/{total} rated games")
 
 
-def is_qualified(version) -> tuple[bool, int, int, str]:
-    """(qualified, fights done, fights needed, reason in plain words) for one version.
+def counter_for(owner, game: str) -> SkillQualification | None:
+    return SkillQualification.objects.filter(counter_key=SkillQualification.make_counter_key(owner.pk, game)).first()
 
-    A version is judged by the counts of its own skills, however it is locked or restored.
-    """
-    return standings(version.fighter_id, [version])[version.pk].as_tuple()
+
+def standing_for(owner, game: str) -> Standing:
+    """The user's count for the game (0 if nothing was counted yet)."""
+    counter = counter_for(owner, game)
+    return _standing(counter.fights if counter else 0)
+
+
+def standing_of_version(owner, version) -> Standing:
+    """The count that applies if ``version`` is the one that plays: the counter only counts for its own content."""
+    counter = counter_for(owner, version.loadout["game"])
+    if counter is None or counter.skills_key != skills_key(version.loadout):
+        return _standing(0)
+    return _standing(counter.fights)
+
+
+def is_qualified(owner, game: str) -> bool:
+    return standing_for(owner, game).ok
 
 
 def is_qualified_for_entry(lock: dict) -> tuple[bool, int, int, str]:
-    """``is_qualified`` for a locked entry (``locks.lock_for``): the locked version must still check out."""
+    """For a locked tournament entry (``locks.lock_for``): the locked version must still check out, then the count."""
     check = locks.check_locked_version(lock.get("version_id"), lock.get("sha256"))
     if not check.ok:
-        return False, 0, conf.qualify_fights(), check.reason
-    return is_qualified(check.version)
+        return False, 0, needed(), check.reason
+    version = check.version
+    return standing_of_version(version.fighter.owner, version).as_tuple()
+
+
+# ── Changing the counter ─────────────────────────────────────────────────────────────────────────
+def _locked_counter(owner_id: int, game: str, key: str, fighter: SkillFighter) -> SkillQualification:
+    """The user's live counter, locked for the rest of the transaction (created at 0 if there is none)."""
+    counter_key = SkillQualification.make_counter_key(owner_id, game)
+    for attempt in range(2):
+        counter = SkillQualification.objects.select_for_update().filter(counter_key=counter_key).first()
+        if counter is not None:
+            return counter
+        try:
+            with transaction.atomic():
+                return SkillQualification.objects.create(
+                    owner_id=owner_id, game=game, fighter=fighter, source=fighter.source, skills_key=key,
+                    counter_key=counter_key)
+        except IntegrityError:
+            if attempt:
+                raise
+    raise AssertionError("unreachable")
+
+
+def _restart(counter: SkillQualification, key: str, fighter: SkillFighter) -> None:
+    """The content changed: the games counted so far are not about this content. Start over at 0."""
+    before = counter.fights
+    counter.fight_log.filter(voided=False).update(voided=True)
+    counter.skills_key, counter.fights = key, 0
+    counter.fighter, counter.source = fighter, fighter.source
+    counter.save(update_fields=["skills_key", "fights", "fighter", "source", "updated_at"])
+    log.info("SKILL_COUNTER_RESTART | Owner: %s | Game: %s | Counted before: %s", counter.owner_id, counter.game, before)
+
+
+def on_save(fighter: SkillFighter, version: SkillFighterVersion) -> None:
+    """A fighter was saved. If it holds the content the counter follows and the content changed, start over.
+
+    The same content (an identical save, a rename) changes nothing. Saving the OTHER fighter of the user changes
+    nothing either: the counter follows the version that plays, and starts over if that one plays different content.
+    """
+    key = skills_key(version.loadout)
+    with transaction.atomic():
+        counter = SkillQualification.objects.select_for_update().filter(
+            counter_key=SkillQualification.make_counter_key(fighter.owner_id, fighter.game)).first()
+        if counter is None or counter.source != fighter.source:
+            return
+        if counter.skills_key != key:
+            _restart(counter, key, fighter)
+        elif counter.fighter_id != fighter.pk:
+            counter.fighter = fighter
+            counter.save(update_fields=["fighter", "updated_at"])
+
+
+def note_play(owner, loadout: dict, fighter: SkillFighter, *, kind: str, live_game_id: int | None = None,
+              match: SkillMatch | None = None, opponent_owner_id: int | None = None, when=None) -> bool:
+    """Count one game for ``owner`` with the content that played. True if it counted.
+
+    A game is never counted twice (unique per match / live game). If the content is not the one the counter
+    follows, the counter starts over first. Skill fights respect the daily cap.
+    """
+    game, key, when = loadout["game"], skills_key(loadout), when or timezone.now()
+    with transaction.atomic():
+        counter = _locked_counter(owner.pk if hasattr(owner, "pk") else owner, game, key, fighter)
+        if counter.skills_key != key:
+            _restart(counter, key, fighter)
+        elif counter.source != fighter.source or counter.fighter_id != fighter.pk:
+            counter.fighter, counter.source = fighter, fighter.source
+            counter.save(update_fields=["fighter", "source", "updated_at"])
+        if kind == SkillQualifiedFight.Kind.SKILL:
+            recent = counter.fight_log.filter(kind=kind, counted_at__gt=when - timedelta(hours=24)).count()
+            if recent >= conf.qualify_daily_cap():
+                return False
+        try:
+            with transaction.atomic():
+                SkillQualifiedFight.objects.create(
+                    qualification=counter, kind=kind, match=match, live_game_id=live_game_id,
+                    opponent_owner_id=opponent_owner_id, counted_at=when)
+        except IntegrityError:
+            return False
+        SkillQualification.objects.filter(pk=counter.pk).update(fights=F("fights") + 1)
+        return True
+
+
+def count_rated_game(game) -> list[int]:
+    """Count a finished lobby game for both players with the fighter version each played. Returns the user ids counted.
+
+    A tournament game, a guest game, a game with no result and a game without a pinned fighter never count."""
+    if game.is_tournament_game or game.is_guest_game or game.is_instant_game:
+        return []
+    counted = []
+    for user, other, version in ((game.white, game.black, game.white_fighter), (game.black, game.white, game.black_fighter)):
+        if user is None or version is None:
+            continue
+        if note_play(user, version.loadout, version.fighter, kind=SkillQualifiedFight.Kind.RATED,
+                     live_game_id=game.pk, opponent_owner_id=getattr(other, "pk", None)):
+            counted.append(user.pk)
+    return counted
+
+
+def count_match(match: SkillMatch) -> list[int]:
+    """Count one finished challenge for each side that is allowed to count. Returns the fighter ids counted.
+
+    Call it from ``service.apply_record``, after the records changed. Safe to call twice: a second call adds nothing.
+    """
+    if not (match.record_counted and match.challenged_owner_id and match.status == SkillMatch.Status.FINISHED):
+        return []
+    sides = match.fighters
+    if len(sides) != 2:
+        return []
+    ids = [s.get("fighter_id") for s in sides]
+    owners = [s.get("owner_id") for s in sides]
+    if None in ids or None in owners or owners[0] == owners[1]:
+        return []
+    when = match.finished_at or timezone.now()
+    counted = []
+    with transaction.atomic():
+        # The same lock order as the record limit, so two fights finishing together are counted one by one.
+        fighters = {f.pk: f for f in SkillFighter.objects.select_for_update().filter(pk__in=ids).order_by("pk")}
+        for index, side in enumerate(sides):
+            fighter = fighters.get(ids[index])
+            if fighter is None:
+                continue
+            if note_play(owners[index], side["loadout"], fighter, kind=SkillQualifiedFight.Kind.SKILL, match=match,
+                         opponent_owner_id=owners[1 - index], when=when):
+                counted.append(ids[index])
+    return counted
 
 
 # ── Staff reset ──────────────────────────────────────────────────────────────────────────────────
@@ -152,7 +237,6 @@ def reset(qualification: SkillQualification, *, staff, reason: str) -> SkillQual
     if not reason:
         raise ValueError("Give a reason for the reset.")
     with transaction.atomic():
-        list(SkillFighter.objects.select_for_update().filter(pk=qualification.fighter_id))
         locked = SkillQualification.objects.select_for_update().get(pk=qualification.pk)
         before = locked.fights
         locked.fight_log.filter(voided=False).update(voided=True)
@@ -161,6 +245,6 @@ def reset(qualification: SkillQualification, *, staff, reason: str) -> SkillQual
         entry = SkillQualificationReset.objects.create(
             qualification=locked, staff=staff, staff_name=staff.get_username(), reason=reason[:300],
             fights_before=before)
-    log.info("SKILL_QUALIFY_RESET | Fighter: %s | Staff: %s | Fights before: %s | Reason: %s",
-             locked.fighter_id, staff.get_username(), before, reason[:300])
+    log.info("SKILL_QUALIFY_RESET | Owner: %s | Game: %s | Staff: %s | Fights before: %s | Reason: %s",
+             locked.owner_id, locked.game, staff.get_username(), before, reason[:300])
     return entry

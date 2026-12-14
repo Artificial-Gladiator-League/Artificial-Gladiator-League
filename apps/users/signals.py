@@ -171,56 +171,15 @@ def update_stats_after_game(sender, instance, **kwargs):
         _broadcast_leaderboard_refresh(white, black)
         return
 
-    # ── Rated-game tracking & model locking ───────
-    # Tournament games DO NOT count toward the 30-game qualification
-    # threshold — only casual (non-tournament) games do.
-    from apps.users.rating_lock import record_rated_game
-    from apps.users.models import UserGameModel
-    from django.db.models import F
-
-    is_tournament_game = bool(instance.is_tournament_game)
-
-    # Auto-create UserGameModel for legacy users who only have
-    # hf_model_repo_id on CustomUser but no per-game entry yet.
-    # Without this, their rated_games_since_revalidation never
-    # increments and they can never meet the 30-game tournament gate.
-    for player in (white, black):
-        if not UserGameModel.objects.filter(user=player, game_type=game_type).exists():
-            repo = player.hf_model_repo_id if game_type == "chess" else ""
-            if repo:
-                UserGameModel.objects.create(
-                    user=player,
-                    game_type=game_type,
-                    hf_model_repo_id=repo,
-                    model_integrity_ok=player.model_integrity_ok,
-                    original_model_commit_sha=player.original_model_commit_sha or "",
-                    last_known_commit_id=player.last_known_commit_id or "",
-                    rated_games_played=player.rated_games_played,
-                )
-                log.info(
-                    "Auto-created UserGameModel for legacy user %s/%s (repo=%s)",
-                    player.username, game_type, repo,
-                )
-
-    if not is_tournament_game:
-        # Only non-tournament games count toward the qualification gate.
-        record_rated_game(white, game_type=game_type)
-        record_rated_game(black, game_type=game_type)
-
-        # Increment per-game revalidation counter for both players
-        UserGameModel.objects.filter(
-            user__in=[white, black], game_type=game_type,
-        ).update(rated_games_since_revalidation=F("rated_games_since_revalidation") + 1)
-
-        # Clear the repo_changed flag once the cooldown is served so the
-        # clock stops instead of persisting in the DB indefinitely.
-        from apps.users.integrity import TOURNAMENT_MIN_RATED_GAMES
-        UserGameModel.objects.filter(
-            user__in=[white, black],
-            game_type=game_type,
-            repo_changed=True,
-            rated_games_since_revalidation__gte=TOURNAMENT_MIN_RATED_GAMES,
-        ).update(repo_changed=False)
+    # ── The user's counter for this game ───────────
+    # A lobby (non-tournament) game counts for both players, with the fighter version each of them played.
+    # A tournament game never counts. See apps.users.rating_lock and apps.skills.qualify.
+    if not instance.is_tournament_game:
+        from apps.users.rating_lock import record_rated_game
+        try:
+            record_rated_game(instance)
+        except Exception:
+            log.exception("Could not count game %s for the players' counters", instance.pk)
 
     _broadcast_leaderboard_refresh(white, black)
 

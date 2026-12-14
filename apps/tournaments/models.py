@@ -560,6 +560,11 @@ class TournamentParticipant(models.Model):
         max_length=8, blank=True, default="",
         help_text="Which fighter plays this tournament for the player: 'built' or 'file'. Blank = the only one they have.",
     )
+    fighter_version = models.ForeignKey(
+        "skills.SkillFighterVersion", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+        help_text="The fighter version registered. Every game of the tournament is played with it, so editing the "
+                  "fighter while the tournament runs changes nothing.",
+    )
     registered_sha = models.CharField(
         max_length=40,
         blank=True,

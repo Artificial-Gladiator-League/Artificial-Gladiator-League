@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from django.db import IntegrityError, transaction
 
-from apps.skills import conf
+from apps.skills import conf, qualify
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillReport
 from apps.skills.validation import GameNotEnabled, loadout_sha256, validate_loadout
 
@@ -57,6 +57,7 @@ def _add_version(fighter: SkillFighter, loadout: dict) -> SkillFighterVersion:
         fighter=fighter, number=last + 1, loadout=loadout, sha256=loadout_sha256(loadout))
     fighter.name = loadout["name"]
     fighter.save(update_fields=["name", "updated_at"])
+    qualify.on_save(fighter, version)       # different content starts the user's counter over for this game
     return version
 
 

@@ -123,7 +123,7 @@
         </ul>
       </div>
 
-      {% if can_save %}<p class="sk-hint sk-save-note">Saving makes a new version. It needs {{ qualify_fights }} counted fights before it can enter competitions. You can still fight for fun any time.</p>{% endif %}
+      {% if can_save %}<p class="sk-hint sk-save-note">Saving makes a new version. If the skills change, the games counted for tournaments start over from 0 and you need {{ qualify_fights }} again. A new name does not reset them. You can still fight for fun any time.</p>{% endif %}
       <div class="sk-actions">
         {% if can_save and needs_name %}
           <a class="agl-btn agl-btn--main" href="{% url 'users:choose_gladiator_name' %}?next={{ request.get_full_path|urlencode }}">Choose your gladiator name to save</a>

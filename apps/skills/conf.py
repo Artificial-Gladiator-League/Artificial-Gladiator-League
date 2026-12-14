@@ -88,18 +88,16 @@ def record_min_games() -> int:
 
 
 def qualify_fights() -> int:
-    """Counted fights a set of skills needs before it can enter competitions."""
-    return max(1, int(getattr(settings, "SKILLS_QUALIFY_FIGHTS", 30)))
+    """Counted games a user needs for the skills they play with before a tournament ("30 games required").
+
+    One number for the whole site: SKILLS_QUALIFY_FIGHTS if set, otherwise TOURNAMENT_MIN_RATED_GAMES (30)."""
+    default = getattr(settings, "TOURNAMENT_MIN_RATED_GAMES", 30)
+    return max(1, int(getattr(settings, "SKILLS_QUALIFY_FIGHTS", default)))
 
 
 def qualify_daily_cap() -> int:
-    """Fights that may count for one fighter and set of skills in a rolling 24 hours."""
+    """Skill fights that may count for one user's counter in a rolling 24 hours."""
     return max(1, int(getattr(settings, "SKILLS_QUALIFY_DAILY_CAP", 5)))
-
-
-def qualify_min_opponents() -> int:
-    """Different opponent owners the counted fights must be against."""
-    return max(1, int(getattr(settings, "SKILLS_QUALIFY_MIN_OPPONENTS", 3)))
 
 
 def stuck_after_seconds() -> float:
