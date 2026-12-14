@@ -289,92 +289,6 @@ def is_round_complete(tournament: Tournament, round_num: int) -> bool:
 #  Tournament lifecycle
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-REVALIDATION_GAMES_REQUIRED = int(getattr(settings, "TOURNAMENT_MIN_RATED_GAMES", 30))
-
-
-def _build_replacement_game(cancelled: Game) -> Game:
-    """A fresh game for the same match after *cancelled* was aborted (same colours, full clocks)."""
-    parent = cancelled.armageddon_of
-    if parent is not None:
-        # Free the one-to-one Armageddon link so the replacement can take it.
-        cancelled.armageddon_of = None
-        cancelled.save(update_fields=["armageddon_of"])
-        from apps.games.chess_engine import create_armageddon
-        replacement = create_armageddon(parent)
-        replacement.game_type = parent.game_type
-        if parent.game_type != "chess":
-            replacement.current_fen = _starting_fen(parent.game_type)
-        replacement.save()
-        return replacement
-
-    tc = cancelled.time_control or "3+1"
-    parts = tc.split("+")
-    base_sec = int(parts[0]) * 60 if parts else 180
-    inc = int(parts[1]) if len(parts) > 1 else 0
-    return Game.objects.create(
-        white=cancelled.white,
-        black=cancelled.black,
-        white_fighter=cancelled.white_fighter,
-        black_fighter=cancelled.black_fighter,
-        time_control=tc,
-        white_time=float(base_sec),
-        black_time=float(base_sec),
-        increment=inc,
-        status=Game.Status.ONGOING,
-        is_tournament_game=True,
-        tournament_match=cancelled.tournament_match,
-        game_type=cancelled.game_type,
-        current_fen=_starting_fen(cancelled.game_type),
-        white_thinking_seconds=cancelled.white_thinking_seconds,
-        black_thinking_seconds=cancelled.black_thinking_seconds,
-    )
-
-
-@transaction.atomic
-def handle_cancelled_game(game: Game) -> dict:
-    """A tournament game was cancelled because the sandbox is unavailable (no result, no rating change).
-
-    Replays it after a delay, up to TOURNAMENT_PLATFORM_FAULT_MAX_ATTEMPTS cancelled games per match;
-    after the last one the match is postponed and the admins are notified.
-    """
-    max_attempts = int(getattr(settings, "TOURNAMENT_PLATFORM_FAULT_MAX_ATTEMPTS", 3))
-    delay = int(getattr(settings, "TOURNAMENT_PLATFORM_FAULT_RETRY_DELAY_SECONDS", 60))
-    match = game.tournament_match
-    cancelled_count = Game.objects.filter(
-        tournament_match=match, status=Game.Status.ABORTED, result_reason="platform_error",
-    ).count()
-
-    if cancelled_count >= max_attempts:
-        Match.objects.filter(pk=match.pk).update(match_status=Match.MatchStatus.POSTPONED)
-        Match.objects.filter(
-            tournament=match.tournament, round_num=match.round_num,
-            bracket_position=match.bracket_position, is_armageddon=True,
-        ).update(match_status=Match.MatchStatus.POSTPONED)
-        try:
-            from django.core.mail import mail_admins
-            mail_admins(
-                subject=f"[AGL] Match postponed (platform problem): {match.tournament.name} R{match.round_num}",
-                message=(
-                    f"Tournament: {match.tournament.name} (pk={match.tournament_id})\n"
-                    f"Match: {match.player1.username} vs {match.player2.username} (pk={match.pk})\n"
-                    f"{cancelled_count} games were cancelled because the sandbox was unavailable. "
-                    "The match is postponed; resolve it in the admin."
-                ),
-                fail_silently=True,
-            )
-        except Exception:
-            log.exception("Could not notify the admins about postponed match %s", match.pk)
-        log.error("Match %s postponed after %d cancelled games (sandbox unavailable)", match.pk, cancelled_count)
-        return {"postponed": True, "attempt": cancelled_count, "max_attempts": max_attempts}
-
-    replacement = _build_replacement_game(game)
-    _start_bot_game_thread(replacement.pk, delay)
-    return {
-        "postponed": False, "attempt": cancelled_count + 1, "max_attempts": max_attempts,
-        "delay": delay, "replacement_game_id": replacement.pk,
-    }
-
-
 def _disqualify_ineligible_participants(tournament: Tournament) -> list:
     """Remove participants who can no longer play before the tournament starts.
 
@@ -432,7 +346,7 @@ def _disqualify_ineligible_participants(tournament: Tournament) -> list:
 def start_tournament(tournament: Tournament) -> list[Match]:
     """Kick off a tournament: shuffle seeds and generate round‑1 pairings.
 
-    Before starting, all participants are checked for model integrity
+    Before starting, every participant is checked for an eligible fighter
     in the tournament's game_type.  Players who fail are removed.
 
     Precondition: tournament.is_full or start_time has passed with ≥ 2 players.
@@ -556,15 +470,7 @@ def handle_game_result(game: Game) -> None:
         if active_players <= 1:
             _complete_tournament(tournament)
         else:
-            # ── Pre-round SHA check before generating next round ──
-            pre_round_sha_check(tournament)
-            # Re-count after potential SHA disqualifications
-            active_players = tournament.participants.filter(eliminated=False).count()
-            if active_players <= 1:
-                _complete_tournament(tournament)
-            else:
-                # Generate next round
-                generate_pairings(tournament, round_num + 1)
+            generate_pairings(tournament, round_num + 1)
 
 
 def _create_prize_claim(tournament: Tournament, champion) -> None:
@@ -674,12 +580,7 @@ def _create_prize_claim(tournament: Tournament, champion) -> None:
 
 @transaction.atomic
 def _complete_tournament(tournament: Tournament) -> None:
-    """Mark the tournament as completed, set the champion, and distribute prizes.
-
-    Also cleans up all integrity-related fields (tournament_hf_token and
-    registered_sha) on every TournamentParticipant so that sensitive data
-    is not retained after the tournament ends.
-    """
+    """Mark the tournament as completed, set the champion, and distribute prizes."""
     champion_entry = (
         tournament.participants
         .filter(eliminated=False)
@@ -691,22 +592,6 @@ def _complete_tournament(tournament: Tournament) -> None:
     tournament.champion = champion
     tournament.status = Tournament.Status.COMPLETED
     tournament.save(update_fields=["champion", "status"])
-
-    # ── Integrity field cleanup (tokens + SHA records deleted at end) ──
-    try:
-        tournament.participants.update(
-            tournament_hf_token="",
-            registered_sha="",
-        )
-        log.info(
-            "Cleared tournament_hf_token + registered_sha for all participants "
-            "of tournament %s (pk=%s)",
-            tournament.name, tournament.pk,
-        )
-    except Exception:
-        log.exception(
-            "Failed to clear integrity fields for tournament %s", tournament.pk
-        )
 
     # ── PayPal email cleanup (cash tournaments only) ──────────────
     # Non-winners' PayPal emails are auto-cleared here.
@@ -774,224 +659,6 @@ def _complete_tournament(tournament: Tournament) -> None:
         "Tournament %s completed — Champion: %s",
         tournament.name,
         champion.username if champion else "N/A",
-    )
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Pre-round and mid-round SHA integrity checks
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-def _notify_disqualification(user, reason: str) -> None:
-    """Push a WebSocket notification to *user* explaining the disqualification.
-
-    Best-effort — failures are logged but never raised.
-    """
-    try:
-        from asgiref.sync import async_to_sync
-        from channels.layers import get_channel_layer
-        from apps.core.consumers import notif_group_name
-
-        channel_layer = get_channel_layer()
-        if channel_layer is None:
-            return
-        async_to_sync(channel_layer.group_send)(
-            notif_group_name(user.pk),
-            {
-                "type": "send_notification",
-                "verb": "tournament_disqualification",
-                "actor": "",
-                "message": (
-                    "⚠️ You have been disqualified from a tournament. "
-                    f"Reason: {reason} "
-                    "Your model repository must remain unchanged throughout the tournament. "
-                    "See the Fair Play Policy for details."
-                ),
-                "url": "",
-                # Force the user's browser back to the lobby on the next
-                # notification frame — see base.html new_notification handler.
-                "redirect_url": "/games/lobby/",
-                "unread_count": 0,
-            },
-        )
-    except Exception:
-        log.debug("Could not send disqualification notification to user %s", user.pk, exc_info=True)
-
-
-@transaction.atomic
-def pre_round_sha_check(tournament: Tournament) -> list[tuple]:
-    """Fire-and-forget SHA integrity check for every active participant.
-
-    Called from ``start_tournament`` (before round 1) and from
-    ``handle_game_result`` (between rounds). The check itself runs in
-    Celery workers via ``run_sha_check_for_participant.delay`` so this
-    function never blocks game generation.
-
-    Each worker calls ``apps.tournaments.sha_audit.perform_sha_check``
-    which:
-      * compares the participant's pinned baseline (or
-        ``gm.approved_full_sha``) against the live HF commit,
-      * writes a ``TournamentShaCheck`` audit row,
-      * on mismatch invokes ``_handle_mid_round_disqualification`` to
-        eliminate the participant + forfeit any live match, and resets
-        ``rated_games_since_revalidation = 0`` so the user must replay
-        ``REVALIDATION_GAMES_REQUIRED`` (30) rated games before they
-        can rejoin any tournament (enforced by
-        ``apps.users.integrity.can_join_tournament``).
-
-    Returns the list of ``(username, dispatch_outcome)`` tuples for
-    structured logging — the actual PASS/FAIL outcome lives in the
-    audit table once the worker completes.
-    """
-    if tournament.type == Tournament.Type.QA:
-        return []
-
-    dispatched: list[tuple] = []
-
-    candidates = list(
-        tournament.participants
-        .filter(eliminated=False, disqualified_for_sha_mismatch=False)
-        .select_related("user")
-    )
-    if not candidates:
-        return dispatched
-
-    # Resolve the Celery task lazily so the function still works in
-    # environments where Celery is not configured (it falls back to
-    # an inline call so SHA enforcement is never silently skipped).
-    delay_fn = None
-    try:
-        from apps.tournaments.tasks import run_sha_check_for_participant
-        delay_fn = getattr(run_sha_check_for_participant, "delay", None)
-    except Exception:
-        delay_fn = None
-
-    for p in candidates:
-        if delay_fn is not None:
-            try:
-                delay_fn(p.pk)
-                dispatched.append((p.user.username, "dispatched"))
-                continue
-            except Exception:
-                log.exception(
-                    "pre_round_sha_check: failed to enqueue async check "
-                    "for participant=%s — running inline",
-                    p.pk,
-                )
-        # Inline fallback: runs in-process. Synchronous, but only when
-        # Celery is unavailable. Eliminations still happen.
-        try:
-            from apps.tournaments.sha_audit import perform_sha_check
-            row = perform_sha_check(p, context="random_audit")
-            dispatched.append(
-                (p.user.username, row.result if row else "skipped"),
-            )
-        except Exception:
-            log.exception(
-                "pre_round_sha_check: inline check failed for participant=%s",
-                p.pk,
-            )
-            dispatched.append((p.user.username, "error"))
-
-    log.info(
-        "pre_round_sha_check: tournament=%s round=%d dispatched=%d",
-        tournament.pk, tournament.current_round, len(dispatched),
-    )
-    return dispatched
-
-
-@transaction.atomic
-def _handle_mid_round_disqualification(
-    tournament: Tournament,
-    participant,
-    reason: str,
-) -> None:
-    """Disqualify a participant during an active round.
-
-    Steps (all in one transaction):
-      1. Find their current active game (if any) and forfeit it — opponent
-         receives a walkover.  The post-save signal handles ELO updates and
-         bracket advancement.
-      2. Mark the participant eliminated.
-      3. Notify the disqualified user via WebSocket.
-      4. Other active games and participants are completely unaffected.
-    """
-    user = participant.user
-    log.warning(
-        "Mid-round disqualification: user=%s tournament=%s reason=%s",
-        user.username, tournament.pk, reason,
-    )
-
-    # ── Step 1: forfeit their active game ─────────────────────
-    # Find the live Match for this player in the current round
-    current_round = tournament.current_round
-    live_match = (
-        tournament.matches
-        .filter(
-            round_num=current_round,
-            match_status=Match.MatchStatus.LIVE,
-            is_armageddon=False,
-        )
-        .filter(
-            models.Q(player1=user) | models.Q(player2=user),
-        )
-        .select_related("player1", "player2")
-        .first()
-    )
-
-    if live_match:
-        # Determine the opponent
-        opponent = live_match.player2 if live_match.player1 == user else live_match.player1
-
-        # Find the active Game linked to this match
-        from apps.games.models import Game
-
-        active_game = (
-            live_match.games
-            .exclude(status__in=Game.TERMINAL_STATUSES)
-            .select_related("white", "black")
-            .first()
-        )
-
-        if active_game:
-            # Award the game to the opponent
-            if active_game.white == user:
-                active_game.status = Game.Status.BLACK_WINS
-                active_game.result = Game.Result.BLACK_WIN
-                active_game.winner = active_game.black
-            else:
-                active_game.status = Game.Status.WHITE_WINS
-                active_game.result = Game.Result.WHITE_WIN
-                active_game.winner = active_game.white
-
-            active_game.result_reason = "disqualification"
-            # Save triggers post_save → update_stats_after_game → handle_game_result
-            active_game.save()
-
-            log.info(
-                "Forfeited game %s — walkover awarded to %s (disqualification of %s)",
-                active_game.pk, opponent.username, user.username,
-            )
-        else:
-            # No live game — close the match directly with the opponent as winner
-            live_match.winner = opponent
-            live_match.result = "walkover"
-            live_match.match_status = Match.MatchStatus.COMPLETED
-            live_match.save(update_fields=["winner", "result", "match_status"])
-    else:
-        # No live match — simply mark eliminated (between rounds or already done)
-        pass
-
-    # ── Step 2: mark participant eliminated ───────────────────
-    participant.eliminated = True
-    participant.eliminated_in_round = current_round
-    participant.save(update_fields=["eliminated", "eliminated_in_round"])
-
-    # ── Step 3: notify the user ───────────────────────────────
-    _notify_disqualification(user, reason)
-
-    log.info(
-        "Mid-round disqualification complete for user=%s tournament=%s",
-        user.username, tournament.pk,
     )
 
 

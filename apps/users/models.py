@@ -12,31 +12,9 @@ from django.db import models
 
 from apps.users.gladiator import NAME_LOCKED_MESSAGE
 
+
 def validate_hf_repo_id(value):
-    """Basic validation for a Hugging Face repo ID (e.g. 'austindavis/ChessGPT_d12').
-
-    Rejects Space runtime URLs (e.g. 'https://user-space.hf.space') with a
-    specific, actionable message instead of the generic format error, since
-    that is the most common mistake users make when pasting this field.
-    """
-    import re
-    if not value:
-        return
-
-    lowered = value.strip().lower()
-    if "hf.space" in lowered or lowered.startswith(("http://", "https://")):
-        suggestion = ""
-        m = re.match(r'^https?://([\w-]+)-([\w-]+)\.hf\.space/?$', value.strip(), re.IGNORECASE)
-        if m:
-            suggestion = f" Did you mean '{m.group(1)}/{m.group(2)}'?"
-        raise ValidationError(
-            "Enter your repo ID as 'username/repo-name', not the Space URL." + suggestion
-        )
-
-    if not re.match(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$', value):
-        raise ValidationError(
-            "Enter a valid Hugging Face repo ID (e.g. 'austindavis/ChessGPT_d12')."
-        )
+    """Legacy stub: old migrations (0002, 0010, 0012, 0018) still import this name."""
 
 
 # ── Legacy stubs kept so existing migrations can still reference them ──
@@ -62,9 +40,7 @@ COUNTRY_LOCKED_MESSAGE = (
 class CustomUser(AbstractUser):
     """Extended user model with AI bot info, ELO, and aggregated stats.
 
-    Email is inherited from AbstractUser (optional, blank=True) but never
-    collected during registration.  HF tokens are validated at signup and
-    discarded — they are never persisted.
+    Email is inherited from AbstractUser (optional, blank=True).
     """
 
     # ── Pending email change ─────────────────────
@@ -123,15 +99,6 @@ class CustomUser(AbstractUser):
         default="",
         help_text="The AI the user works with. Chooses which help text is shown; it changes no validation.",
     )
-    # DEPRECATED: Use UserGameModel.hf_model_repo_id per game type instead.
-    # Kept for backwards compatibility and existing migrations.
-    hf_model_repo_id = models.CharField(
-        max_length=255,
-        blank=True,
-        validators=[validate_hf_repo_id],
-        help_text="DEPRECATED — use UserGameModel. Legacy chess repo ID.",
-    )
-
     # ── Rating & Stats (aggregated) ─────────────
     elo = models.IntegerField(default=1200)
     # Per-game ELO ratings — tracked independently so Chess and Breakthrough
@@ -165,98 +132,6 @@ class CustomUser(AbstractUser):
         help_text="Positive = win streak, negative = loss streak.",
     )
 
-    # ── Rated-game tracking & model locking ─────
-    # Users must complete 30 rated games before their model is locked.
-    # After locking, the commit SHA is frozen; changing the model blocks
-    # further rated/tournament play (casual games remain allowed).
-    rated_games_played = models.PositiveIntegerField(
-        default=0,
-        help_text="Number of rated games completed with the current AI agent.",
-    )
-    locked_commit_id = models.CharField(
-        max_length=40,
-        null=True,
-        blank=True,
-        help_text="Commit SHA of the HF model at the time the user reached 30 rated games.",
-    )
-    locked_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Timestamp when the model was locked after 30 rated games.",
-    )
-    last_known_commit_id = models.CharField(
-        max_length=40,
-        null=True,
-        blank=True,
-        help_text="Most recent commit SHA seen for this user's HF model repo.",
-    )
-
-    # ── Submission identity (HF model snapshot) ──
-    submission_repo_id = models.CharField(
-        max_length=255,
-        blank=True,
-        help_text="HF repo ID at submission time (e.g. 'user/my-model').",
-    )
-    submission_repo_type = models.CharField(
-        max_length=20,
-        blank=True,
-        default="model",
-        help_text="HF repo type at submission time (e.g. 'model').",
-    )
-    submitted_ref = models.CharField(
-        max_length=255,
-        blank=True,
-        help_text="Branch or tag the user chose at submission (e.g. 'main', 'v1.0').",
-    )
-    approved_full_sha = models.CharField(
-        max_length=40,
-        blank=True,
-        help_text="Exact immutable commit SHA approved at submission.",
-    )
-    submitted_by_user = models.CharField(
-        max_length=255,
-        blank=True,
-        help_text="HF username of the person who submitted this model.",
-    )
-    pinned_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Timestamp when this model version was approved/pinned.",
-    )
-
-    # ── HF OAuth identity ───────────────────────
-    hf_username = models.CharField(
-        max_length=255,
-        blank=True,
-        help_text="Hugging Face username obtained via OAuth.",
-    )
-    hf_oauth_token_encrypted = models.TextField(
-        blank=True,
-        help_text="Fernet-encrypted HF OAuth access token for API calls.",
-    )
-    hf_oauth_linked_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Timestamp when the user linked their HF account via OAuth.",
-    )
-
-    # ── Daily model-integrity verification ──────
-    original_model_commit_sha = models.CharField(
-        max_length=40,
-        null=True,
-        blank=True,
-        help_text="Commit SHA recorded at registration — the baseline for integrity checks.",
-    )
-    last_model_validation_date = models.DateField(
-        null=True,
-        blank=True,
-        help_text="Date (UTC) of the most recent successful daily model integrity check.",
-    )
-    model_integrity_ok = models.BooleanField(
-        default=True,
-        help_text="False = model changed or needs re-validation. Blocks rated/tournament play.",
-    )
-
     # ── PayPal payout email ──────────────────────
     paypal_email = models.EmailField(
         max_length=254,
@@ -268,24 +143,14 @@ class CustomUser(AbstractUser):
         ),
     )
 
-    is_official_bot = models.BooleanField(default=False)
-
     # ── Guest mode ─────────────────────────────────────────────
-    # A guest is a real row that signed in with Hugging Face only. hf_username is
-    # deliberately left blank for guests so the registered-user OAuth login can never
-    # match them; the HF identity lives in hf_sub (stable) and guest_hf_username.
+    # A guest is a real row that was created by "Play now" (see apps/users/instant.py).
     is_guest = models.BooleanField(default=False, db_index=True)
     guest_created_at = models.DateTimeField(null=True, blank=True)
     guest_last_seen = models.DateTimeField(null=True, blank=True)
     guest_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
-    hf_sub = models.CharField(
-        max_length=128, unique=True, null=True, blank=True,
-        help_text="Stable Hugging Face account id (OIDC 'sub'). Kept after a guest upgrades.",
-    )
-    guest_hf_username = models.CharField(max_length=255, blank=True, default="")
-
-    # ── Instant guest (no sign-up, no Hugging Face; Israelis games only) ──
-    # Always combined with is_guest=True. Never has repos, model folders or e-mail.
+    # ── Instant guest (no sign-up; Israelis games only) ──
+    # Always combined with is_guest=True. Never has an e-mail.
     is_instant_guest = models.BooleanField(default=False)
     # Set when a guest logs out (cleared on the next login): their Israelis games are deleted
     # once every guest who played them has logged out.
@@ -432,23 +297,6 @@ class CustomUser(AbstractUser):
         return log
 
     # ── Computed properties ─────────────────────
-    def get_game_model(self, game_type: str):
-        """Return the UserGameModel for the given game type, or None."""
-        try:
-            return self.game_models.get(game_type=game_type)
-        except UserGameModel.DoesNotExist:
-            return None
-
-    def get_repo_for_game(self, game_type: str) -> str:
-        """Return the HF repo ID for a game type, with legacy fallback."""
-        gm = self.get_game_model(game_type)
-        if gm:
-            return gm.hf_model_repo_id
-        # Legacy fallback: use the old field for chess
-        if game_type == "chess" and self.hf_model_repo_id:
-            return self.hf_model_repo_id
-        return ""
-
     # game_type -> per-game ELO field. Every rated game type must be listed here.
     ELO_FIELDS = {
         "chess": "elo_chess",
@@ -571,330 +419,6 @@ class CustomUser(AbstractUser):
             return {"abbr": "", "title": "", "css": ""}
 
 
-class UserGameModel(models.Model):
-    """Per-game AI model configuration for a user.
-
-    Each user can register a different HF model for each supported game type.
-    Integrity-check fields live here instead of on CustomUser so they are
-    tracked independently per game.
-    """
-
-    class GameType(models.TextChoices):
-        CHESS = "chess", "Chess"
-        BREAKTHROUGH = "breakthrough", "Breakthrough"
-        ISRAELIS = "israelis", "Israelis"
-        ISRAELIS_HOLDEM = "israelis_holdem", "Israelis Hold'em"
-
-    user = models.ForeignKey(
-        CustomUser,
-        on_delete=models.CASCADE,
-        related_name="game_models",
-    )
-    game_type = models.CharField(
-        max_length=20,
-        choices=GameType.choices,
-    )
-    hf_model_repo_id = models.CharField(
-        max_length=255,
-        validators=[validate_hf_repo_id],
-        help_text="Hugging Face repo ID for this game (e.g. austindavis/ChessGPT_d12).",
-    )
-    hf_data_repo_id = models.CharField(
-        max_length=255,
-        blank=True,
-        validators=[validate_hf_repo_id],
-        help_text="Hugging Face data repo ID (e.g. username/breakthrough-data or username/chess-data). Used for Breakthrough and Chess.",
-    )
-
-    # ── Integrity & locking (per-game) ──────────
-    original_model_commit_sha = models.CharField(
-        max_length=40,
-        null=True,
-        blank=True,
-        help_text="Commit SHA recorded at submission — baseline for integrity checks.",
-    )
-    last_known_commit_id = models.CharField(
-        max_length=40,
-        null=True,
-        blank=True,
-        help_text="Most recent commit SHA seen for this model.",
-    )
-    model_integrity_ok = models.BooleanField(
-        default=True,
-        help_text="False = model changed or needs re-validation.",
-    )
-    last_model_validation_date = models.DateField(
-        null=True,
-        blank=True,
-        help_text="Date (UTC) of the most recent successful integrity check.",
-    )
-    locked_commit_id = models.CharField(
-        max_length=40,
-        null=True,
-        blank=True,
-        help_text="Commit SHA frozen after the rated-game threshold.",
-    )
-    rated_games_played = models.PositiveIntegerField(
-        default=0,
-        help_text="Number of rated games completed with this model.",
-    )
-    rated_games_since_revalidation = models.PositiveIntegerField(
-        default=0,
-        help_text="Rated games played since the last integrity re-validation. "
-                  "Must reach 30 before tournament entry after a revision change.",
-    )
-    # True only for the user who changed their repo; cleared by the cooldown logic.
-    # Avoids global side-effects: only the offender is flagged, not all participants.
-    repo_changed = models.BooleanField(
-        default=False,
-        help_text="Set when this user changes their HF repo. Requires 30 rated games to clear.",
-    )
-    locked_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Timestamp when the model was locked after reaching the game threshold.",
-    )
-
-    # ── Docker sandbox verification ────────────
-    class VerificationStatus(models.TextChoices):
-        PENDING = "pending", "Pending"
-        APPROVED = "approved", "Approved"
-        REJECTED = "rejected", "Rejected"
-        SUSPICIOUS = "suspicious", "Suspicious"
-
-    verification_status = models.CharField(
-        max_length=20,
-        choices=VerificationStatus.choices,
-        default=VerificationStatus.PENDING,
-        help_text="Result of the Docker sandbox security scan.",
-    )
-    last_verified_commit = models.CharField(
-        max_length=40,
-        blank=True,
-        help_text="Commit SHA that was last verified in the sandbox.",
-    )
-    last_verified_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Timestamp of the most recent sandbox verification.",
-    )
-    scan_report = models.JSONField(
-        default=dict,
-        blank=True,
-        help_text="JSON output from the security scanner (bandit, modelscan, etc.).",
-    )
-    # ── Cached model metadata (persisted after successful verification) ──
-    cached_path = models.CharField(
-        max_length=1024, blank=True,
-        help_text="Filesystem path to the user's cached model directory.",
-    )
-    cached_at = models.DateTimeField(
-        null=True, blank=True,
-        help_text="Timestamp when the cached model files were written.",
-    )
-    cached_commit = models.CharField(
-        max_length=40, blank=True,
-        help_text="Commit SHA corresponding to the cached snapshot.",
-    )
-
-    # ── User-code contract check (apps.games.model_check.check_model) ──
-    # Only a SHA whose check passes (status=ACTIVE) may be used in games.
-    class ContractStatus(models.TextChoices):
-        PENDING = "pending", "Pending"
-        ACTIVE = "active", "Active"
-        FAILED = "failed", "Failed"
-
-    status = models.CharField(
-        max_length=20,
-        choices=ContractStatus.choices,
-        default=ContractStatus.PENDING,
-        help_text="Result of the last model_check.check_model() contract check.",
-    )
-    last_error = models.TextField(
-        blank=True,
-        default="",
-        help_text="Human-readable problems from the last check_model() run.",
-    )
-    prepare_stage = models.CharField(
-        max_length=20, blank=True, default="",
-        help_text="Guest accounts: step of the running download/check (downloading_model, downloading_data, checking).",
-    )
-
-    # ── Sandbox runtime errors (surfaced to the model owner) ────
-    last_sandbox_error = models.TextField(
-        blank=True, default="",
-        help_text="Most recent Docker sandbox error for this model (e.g. missing "
-                  "data file). Cleared automatically after a successful move.",
-    )
-    last_sandbox_error_at = models.DateTimeField(
-        null=True, blank=True,
-        help_text="Timestamp of the most recent sandbox error.",
-    )
-
-    # ── Submission identity ─────────────────────
-    submission_repo_type = models.CharField(
-        max_length=20, blank=True, default="model",
-    )
-    submitted_ref = models.CharField(
-        max_length=255, blank=True,
-        help_text="Branch or tag chosen at submission (e.g. 'main').",
-    )
-    approved_full_sha = models.CharField(
-        max_length=40, blank=True,
-        help_text="Exact immutable commit SHA approved at submission.",
-    )
-    current_repo_sha = models.CharField(
-        max_length=64, null=True, blank=True,
-        help_text="SHA of the repo at the time it was last verified/approved.",
-    )
-    new_repo_sha = models.CharField(
-        max_length=64, null=True, blank=True,
-        help_text="SHA of the incoming repo when a change is detected.",
-    )
-    approved_data_repo_sha = models.CharField(
-        max_length=64, blank=True, default="",
-        help_text="Exact immutable data-repo commit SHA approved at submission.",
-    )
-    current_data_repo_sha = models.CharField(
-        max_length=64, blank=True, default="",
-        help_text="SHA of the data repo at the time it was last verified/approved.",
-    )
-    new_data_repo_sha = models.CharField(
-        max_length=64, blank=True, default="",
-        help_text="SHA of the incoming data repo when a change is detected.",
-    )
-    pinned_at = models.DateTimeField(null=True, blank=True)
-
-    # ── Proof-of-Ownership verification ─────────
-    is_verified = models.BooleanField(
-        default=False,
-        help_text="True once the user has proven repo ownership via AGL_VERIFY.txt challenge.",
-    )
-    # Per-step ownership verification flags (set individually by check_full_ownership)
-    model_repo_ownership_verified = models.BooleanField(
-        default=False,
-        help_text="True when AGL_VERIFY.txt in the model repo matches the verification code.",
-    )
-    data_repo_ownership_verified = models.BooleanField(
-        default=False,
-        help_text="True when AGL_VERIFY.txt in the data repo matches the verification code.",
-    )
-    verification_code = models.CharField(
-        max_length=64,
-        blank=True,
-        help_text="Challenge code the user must place in AGL_VERIFY.txt to prove ownership.",
-    )
-    verification_code_issued_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="When the verification challenge code was last generated.",
-    )
-    verified_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Timestamp of the most recent successful ownership verification.",
-    )
-    repo_last_modified_at_registration = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Latest commit timestamp of the repo at tournament registration. Used to detect post-registration changes.",
-    )
-
-    class VerificationMethod(models.TextChoices):
-        FILE = "file", "AGL_VERIFY.txt in a gated repo"
-        OAUTH_NAMESPACE = "oauth_namespace", "Hugging Face sign-in (public repo)"
-
-    verification_method = models.CharField(
-        max_length=20,
-        choices=VerificationMethod.choices,
-        default=VerificationMethod.FILE,
-        help_text="How ownership was proven. Tournaments and prizes require 'file'.",
-    )
-
-    class Meta:
-        unique_together = ("user", "game_type")
-        verbose_name = "User Game Model"
-        verbose_name_plural = "User Game Models"
-
-    # ── Repo-change guard ──────────────────────────────────────────────────
-    # Whenever the model repo ID is changed (by anyone — admin, view, command)
-    # the user must re-accumulate 30 rated games before entering a tournament.
-    # Resetting the counter here (rather than relying on the async integrity
-    # check) ensures the gate is enforced immediately, regardless of code path.
-    _REPO_CHANGE_FIELDS = ("hf_model_repo_id",)
-
-    def save(self, *args, **kwargs):
-        if self.pk:
-            try:
-                old = UserGameModel.objects.only(*self._REPO_CHANGE_FIELDS).get(pk=self.pk)
-            except UserGameModel.DoesNotExist:
-                old = None
-
-            if old is not None:
-                repo_changed = any(
-                    getattr(old, f) != getattr(self, f)
-                    for f in self._REPO_CHANGE_FIELDS
-                )
-                if repo_changed:
-                    self.current_repo_sha = self.new_repo_sha
-                    self.new_repo_sha = self.last_known_commit_id
-                    self.rated_games_since_revalidation = 0
-                    self.model_integrity_ok = False
-                    self.repo_changed = True
-                    # The next verification is then a first pin and must not reset the counter again.
-                    self.approved_full_sha = ""
-                    # When the caller uses update_fields, ensure our reset
-                    # fields are included so they are actually written to DB.
-                    update_fields = kwargs.get("update_fields")
-                    if update_fields is not None:
-                        extra = {
-                            "rated_games_since_revalidation", "model_integrity_ok",
-                            "repo_changed", "current_repo_sha", "new_repo_sha",
-                            "approved_full_sha",
-                        }
-                        kwargs["update_fields"] = list(set(update_fields) | extra)
-        super().save(*args, **kwargs)
-
-    def __str__(self):
-        return f"{self.user.username} — {self.get_game_type_display()} ({self.hf_model_repo_id})"
-
-
-class DiagnosticRun(models.Model):
-    """One read-only "Diagnostics" run for a user's model (see apps.users.diagnostics)."""
-
-    class State(models.TextChoices):
-        QUEUED = "queued", "Queued"
-        RUNNING = "running", "Running"
-        FINISHED = "finished", "Finished"
-        ERROR = "error", "Error"
-
-    class Verdict(models.TextChoices):
-        NONE = "", "None"
-        PASS = "pass", "Pass"
-        FAIL = "fail", "Fail"
-        PLATFORM_ERROR = "platform_error", "Platform error"
-
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="diagnostic_runs",
-    )
-    game_type = models.CharField(max_length=20, choices=UserGameModel.GameType.choices)
-    state = models.CharField(max_length=10, choices=State.choices, default=State.QUEUED)
-    verdict = models.CharField(max_length=20, choices=Verdict.choices, blank=True, default="")
-    lines = models.JSONField(default=list)
-    created_at = models.DateTimeField(auto_now_add=True)
-    started_at = models.DateTimeField(null=True, blank=True)
-    finished_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ["-created_at"]
-        indexes = [
-            models.Index(fields=["user", "game_type", "-created_at"], name="diagrun_user_game_created"),
-        ]
-
-    def __str__(self):
-        return f"DiagnosticRun {self.pk} {self.user_id}/{self.game_type} ({self.state})"
-
-
 class CountryChangeLog(models.Model):
     """Audit trail of staff changes to a user's locked country."""
 
@@ -989,28 +513,3 @@ class GDPRRequest(models.Model):
 
     def __str__(self):
         return f"{self.get_request_type_display()} — {self.user.username} ({self.status})"
-
-
-class GuestUpgradeRequest(models.Model):
-    """Pending guest -> permanent upgrade, confirmed through a single-use e-mail link."""
-
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="guest_upgrades",
-    )
-    nonce = models.CharField(max_length=64, unique=True)
-    username = models.CharField(max_length=150)
-    ai_name = models.CharField(max_length=120)
-    ai_provider = models.CharField(max_length=20, blank=True, default="")
-    email = models.EmailField(max_length=254)
-    country = models.CharField(max_length=2)
-    password_hash = models.CharField(max_length=256)
-    consented_at = models.DateTimeField()
-    created_at = models.DateTimeField(auto_now_add=True)
-    expires_at = models.DateTimeField()
-    used_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ["-created_at"]
-
-    def __str__(self):
-        return f"upgrade #{self.pk} user={self.user_id} used={bool(self.used_at)}"

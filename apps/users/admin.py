@@ -4,7 +4,7 @@ from django import forms
 from django.template.response import TemplateResponse
 
 from .countries import country_choices, is_valid_country
-from .models import CountryChangeLog, CustomUser, GDPRRequest, GladiatorNameChange, UserGameModel
+from .models import CountryChangeLog, CustomUser, GDPRRequest, GladiatorNameChange
 
 
 class ChangeCountryForm(forms.Form):
@@ -27,25 +27,11 @@ class ChangeCountryForm(forms.Form):
         return reason
 
 
-class UserGameModelForm(forms.ModelForm):
-    class Meta:
-        model = UserGameModel
-        fields = "__all__"
-
 # Fields permanently locked after registration. The gladiator name is read-only for everyone: the only way to
 # change one is the `rename_gladiator` management command, which writes an audit row.
 _ADMIN_LOCKED_FIELDS = (
     "username", "ai_name", "gladiator_name_key",
 )
-
-
-class UserGameModelInline(admin.TabularInline):
-    model = UserGameModel
-    extra = 0
-    readonly_fields = (
-        "original_model_commit_sha", "last_known_commit_id",
-        "approved_full_sha", "pinned_at",
-    )
 
 
 class CountryChangeLogInline(admin.TabularInline):
@@ -85,8 +71,8 @@ class CustomUserAdmin(UserAdmin):
 
     # Extend the default UserAdmin fieldsets
     fieldsets = UserAdmin.fieldsets + (
-        ("AI Bot", {
-            "fields": ("ai_name", "gladiator_name_key", "hf_model_repo_id"),
+        ("Gladiator", {
+            "fields": ("ai_name", "gladiator_name_key"),
             "description": "The gladiator name is permanent and read-only. Use the rename_gladiator command to change it.",
         }),
         ("Stats", {
@@ -101,7 +87,7 @@ class CustomUserAdmin(UserAdmin):
         }),
     )
     add_fieldsets = UserAdmin.add_fieldsets
-    inlines = [UserGameModelInline, CountryChangeLogInline, GladiatorNameChangeInline]
+    inlines = [CountryChangeLogInline, GladiatorNameChangeInline]
 
     _COUNTRY_READONLY = ("country", "country_set_at", "country_locked", "show_flag")
 
@@ -171,24 +157,3 @@ class GDPRRequestAdmin(admin.ModelAdmin):
     list_filter = ("request_type", "status")
     search_fields = ("user__username",)
     readonly_fields = ("user", "request_type", "reason", "created_at")
-
-
-@admin.register(UserGameModel)
-class UserGameModelAdmin(admin.ModelAdmin):
-    form = UserGameModelForm
-    list_display = ("user", "game_type", "hf_model_repo_id", "model_integrity_ok", "rated_games_played", "rated_games_since_revalidation")
-    list_filter = ("game_type", "model_integrity_ok")
-    search_fields = ("user__username", "hf_model_repo_id")
-    readonly_fields = (
-        "original_model_commit_sha", "last_known_commit_id",
-        "approved_full_sha", "pinned_at",
-    )
-    actions = ["reset_readiness_counter"]
-
-    @admin.action(description="Reset tournament readiness counter to 0 (repo changed)")
-    def reset_readiness_counter(self, request, queryset):
-        updated = queryset.update(
-            rated_games_since_revalidation=0,
-            model_integrity_ok=False,
-        )
-        self.message_user(request, f"Reset readiness counter for {updated} model(s).")

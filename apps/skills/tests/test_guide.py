@@ -53,18 +53,15 @@ class GuideLoadsTests(GuideTestCase):
         signed_in.force_login(self.owner)
         self.assertContains(signed_in.get(GUIDE), "Save fighter")
 
-    @override_settings(GUEST_MODE_ENABLED=True)
     def test_it_loads_for_a_guest_account(self):
         from apps.users.instant import _create_instant_guest
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            account = _create_instant_guest()
+        account = _create_instant_guest()
         client = Client()
         client.force_login(account)
         self.assertEqual(client.get(GUIDE).status_code, 200)
 
-    def test_both_guest_allow_lists_include_it(self):
-        for allowed in (guest_middleware.GUEST_ALLOWED_VIEWS, guest_middleware.INSTANT_ALLOWED_VIEWS):
-            self.assertEqual(allowed["skills:guide"], guest_middleware.GET)
+    def test_the_guest_allow_list_includes_it(self):
+        self.assertEqual(guest_middleware.INSTANT_ALLOWED_VIEWS["skills:guide"], guest_middleware.GET)
 
     def test_every_link_on_the_page_works(self):
         self.give_name(self.owner, "Gladiator Owl")     # a real account without a name is sent to choose one first

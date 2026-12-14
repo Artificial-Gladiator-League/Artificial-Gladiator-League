@@ -172,8 +172,7 @@ class ChallengeTests(ArenaTestCase):
         self.challenge()
         match = SkillMatch.objects.get()
         run_match_now(match.pk)
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            stranger = get_user_model().objects.create_user("stranger", password="pw")
+        stranger = get_user_model().objects.create_user("stranger", password="pw")
         client = Client()
         client.force_login(stranger)
         for url in (page_url(match), status_url(match)):
@@ -518,8 +517,7 @@ class RecordFarmingTests(ArenaTestCase):
 class LimitsTests(ArenaTestCase):
     def setUp(self):
         super().setUp()
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            self.third = get_user_model().objects.create_user("third", password="pw")
+        self.third = get_user_model().objects.create_user("third", password="pw")
         self.third_fighter, _ = fighters.create_fighter(self.third, {**CHESS_FIGHTER, "name": "Third Fighter"})
         self.third_client = Client()
         self.third_client.force_login(self.third)
@@ -572,8 +570,7 @@ class LimitsTests(ArenaTestCase):
 class GuestAndReportTests(ArenaTestCase):
     def guest_client(self):
         from apps.users.instant import _create_instant_guest
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            account = _create_instant_guest()
+        account = _create_instant_guest()
         client = Client()
         client.force_login(account)
         return account, client
@@ -593,7 +590,6 @@ class GuestAndReportTests(ArenaTestCase):
         self.assertEqual(SkillMatch.objects.count(), 0)
         self.assertFalse(SkillFighter.objects.get(pk=self.mine.pk).is_published)
 
-    @override_settings(GUEST_MODE_ENABLED=True)
     def test_guest_accounts_cannot_publish_challenge_or_report(self):
         self.open_up(self.theirs)
         account, client = self.guest_client()
@@ -633,8 +629,7 @@ class GuestAndReportTests(ArenaTestCase):
 
     def test_staff_can_unpublish_from_the_django_admin(self):
         self.open_up(self.theirs)
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            staff = get_user_model().objects.create_superuser("staff", "staff@example.com", "pw")
+        staff = get_user_model().objects.create_superuser("staff", "staff@example.com", "pw")
         client = Client()
         client.force_login(staff)
         self.assertEqual(client.get("/admin/skills/skillfighter/").status_code, 200)

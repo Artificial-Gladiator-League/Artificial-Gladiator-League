@@ -4,7 +4,7 @@ Instant games are public: guests waiting for a pairing show in Open Tables, a ma
 there until it starts and then in Ongoing Games, and live and finished games show in Live & Recent
 Games, for every visitor. Only the guest's serial is ever shown ("Guest #n"): never a username, a
 rating, a title badge, a board position, a move or a hand. Live updates go to the ``lobby`` group
-(registered users, logged-out visitors and instant guests) and to ``lobby_guest`` (Hugging Face guests).
+(registered users, logged-out visitors and instant guests) and to ``lobby_guest`` (any other guest).
 """
 from __future__ import annotations
 

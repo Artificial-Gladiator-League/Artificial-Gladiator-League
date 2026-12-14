@@ -8,7 +8,6 @@ urlpatterns = [
     path('favicon.ico', RedirectView.as_view(url='/img/favicon.ico')),
     path("", views.tournament_list, name="list"),
     path("fair-play/", views.fair_play, name="fair_play"),
-    path("disqualified/", views.disqualified, name="disqualified"),
     path("<int:pk>/", views.tournament_detail, name="detail"),
     path("<int:pk>/join/", views.join_tournament, name="join"),
     path("<int:pk>/terms/", views.money_tournament_terms, name="money_terms"),
@@ -27,5 +26,4 @@ urlpatterns = [
     path("gauntlet/", views.gauntlet_detail, name="gauntlet"),
     path("gauntlet/<int:pk>/", views.gauntlet_detail, name="gauntlet_by_pk"),
     path("gauntlet/<int:pk>/standings/", views.gauntlet_standings_partial, name="gauntlet_standings_partial"),
-    path("preview-disqualified/", views.preview_disqualified, name="preview_disqualified"),
 ]

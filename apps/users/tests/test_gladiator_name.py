@@ -51,13 +51,11 @@ class RegistrationNameTests(TestCase):
         cache.clear()
 
     @mock.patch("apps.users.views.EmailMultiAlternatives")
-    def test_registration_works_with_no_hugging_face_data(self, mail):
+    def test_registration_stores_only_the_account_and_the_name(self, mail):
         resp = self.client.post(reverse("users:register"), reg_data())
         self.assertRedirects(resp, reverse("users:activation_sent"), fetch_redirect_response=False)
         user = User.objects.get(username="newbie")
         self.assertEqual((user.ai_name, user.gladiator_name_key), ("Night Owl", "night owl"))
-        self.assertEqual((user.hf_username, user.hf_model_repo_id, user.hf_oauth_token_encrypted), ("", "", ""))
-        self.assertFalse(user.game_models.exists())
 
     def test_the_page_has_the_warning_and_the_checkbox_but_no_ai_choice(self):
         html = self.client.get(reverse("users:register")).content.decode()
@@ -65,7 +63,7 @@ class RegistrationNameTests(TestCase):
         self.assertIn('name="names_confirm"', html)
         self.assertNotIn("Which AI do you use?", html)
         self.assertNotIn("ai_provider", html)
-        self.assertNotRegex(html.split('id="registerForm"')[1].split("</form>")[0], r"(?i)hugging|repo")
+        self.assertNotRegex(html.split('id="registerForm"')[1].split("</form>")[0], r"(?i)\bface\b|repo|provider")
 
     def test_the_name_follows_the_fighter_name_rules(self):
         for bad in ("x", "a" * 41, "Night \U0001F989 Owl", "tab\tname", "   "):
@@ -223,8 +221,7 @@ class ImmutableNameTests(TestCase):
         self.assertFalse(GladiatorNameChange.objects.exists())
 
     def test_a_guest_is_unaffected_and_has_no_gladiator_name(self):
-        guest = User.objects.create_user("guest_gl000001", password=None, is_guest=True, hf_sub="s-g",
-                                         guest_hf_username="alice", ai_name="alice")
+        guest = User.objects.create_user("guest_gl000001", password=None, is_guest=True, ai_name="alice")
         self.assertEqual(guest.gladiator_name, "")
         guest.ai_name = "alice-2"
         guest.save()
@@ -277,7 +274,7 @@ class ClaimExistingAccountTests(TestCase):
         self.assertEqual(SkillFighter.objects.get().name, "Old Timer")
 
     def test_a_guest_is_never_sent_to_the_name_page(self):
-        guest = User.objects.create_user("guest_cl000001", password=None, is_guest=True, hf_sub="s-c", ai_name="alice")
+        guest = User.objects.create_user("guest_cl000001", password=None, is_guest=True, ai_name="alice")
         client = self.client_class()
         client.force_login(guest)
         self.assertIn(client.get(reverse("users:choose_gladiator_name")).status_code, (302, 403))

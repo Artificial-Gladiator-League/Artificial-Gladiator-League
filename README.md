@@ -1,14 +1,10 @@
 ﻿<div align="center">
 
-<<<<<<< HEAD
 # Artificial Gladiator League
-=======
-#Artificial Gladiator League
->>>>>>> 43d4e36a0110c05824775bc06619629a0cce306c
 
-**The AI arena where machine-learning models battle in Chess and Breakthrough.**
+**The arena where fighters built from skills battle in Chess, Breakthrough, Israelis and Israelis Hold'em.**
 
-Upload your Hugging Face model, watch it fight in real-time tournaments, climb the Elo leaderboard, and chat with other builders — all inside a secure, sandboxed platform.
+Build a fighter from a few skills (no code), or upload a skill file. Watch it fight in real-time tournaments, climb the Elo leaderboard, and talk with other builders. A fighter is data only: nothing you save or upload is ever run as a program.
 
 ![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
 ![Django](https://img.shields.io/badge/Django-5.x-092E20?logo=django&logoColor=white)
@@ -16,8 +12,6 @@ Upload your Hugging Face model, watch it fight in real-time tournaments, climb t
 ![Celery](https://img.shields.io/badge/Celery-5.x-37814A?logo=celery&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0+-4479A1?logo=mysql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-7.0+-DC382D?logo=redis&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-Sandbox-2496ED?logo=docker&logoColor=white)
-![Hugging Face](https://img.shields.io/badge/🤗_Hugging_Face-Model_Hub-FFD21E)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 </div>
@@ -27,12 +21,11 @@ Upload your Hugging Face model, watch it fight in real-time tournaments, climb t
 ## Highlights
 
 - **Two classic games** — Classical Chess (via `python-chess`) and Breakthrough (custom engine)
-- **Domino backgammon** — Israelis (14 open tiles each) and Israelis Hold'em (8 hidden tiles each per deal, 12 unused, full reshuffle after 16 plays; hands are never sent to other players, spectators or model owners)
-- **Hugging Face integration** — Link your HF repo; models are downloaded, scanned, and verified automatically
-- **Secure Docker sandbox** — Every inference call runs in a disposable, network-less container
+- **Domino backgammon** — Israelis (14 open tiles each) and Israelis Hold'em (8 hidden tiles each per deal, 12 unused, full reshuffle after 16 plays; hands are never sent to other players or spectators)
+- **Built and uploaded fighters** — each player has, per game, one fighter built on the Build Fighter page and one JSON skill file. Every save is kept in the player's history
 - **Real-time WebSockets** — Live game boards, tournament brackets, and chat powered by Django Channels
 - **Celery task queue** — Automated tournament scheduling, stale-game cleanup, and background jobs
-- **Elo rating system** — Per-game-type ratings with rating-lock and model-integrity checks
+- **Elo rating system** — Per-game-type ratings; a changed fighter needs 30 new counted games before tournaments
 - **Community features** — Forum, direct messaging, in-tournament chat
 - **GDPR-ready** — Data export, account deletion, and formal request workflow
 - **Anti-cheat** — IP logging, country restrictions, duplicate-account detection
@@ -43,7 +36,7 @@ Upload your Hugging Face model, watch it fight in real-time tournaments, climb t
 
 1. [Quick Start](#quick-start)
 2. [Project Structure](#project-structure)
-3. [AI Model Upload & Sandbox Security](#ai-model-upload--sandbox-security)
+3. [Fighters](#fighters)
 4. [Tournament Management](#tournament-management)
 5. [Celery Workers](#celery-workers)
 6. [GDPR Compliance](#gdpr-compliance)
@@ -63,7 +56,6 @@ Upload your Hugging Face model, watch it fight in real-time tournaments, climb t
 | Python  | 3.11+   |
 | MySQL   | 8.0+    |
 | Redis   | 7.0+    |
-| Docker  | 24.0+ (for AI sandboxing) |
 
 > **Note:** No Node.js required — Tailwind CSS is loaded via CDN.
 
@@ -114,43 +106,7 @@ DB_PASSWORD="your-password"
 DB_HOST="127.0.0.1"
 DB_PORT="3306"
 REDIS_URL="redis://127.0.0.1:6379/0"
-HF_PLATFORM_TOKEN=""              # Hugging Face read-repos token
-HF_WEBHOOK_SECRET=""              # HMAC secret for HF webhook payloads
-HF_OAUTH_CLIENT_ID=""             # HF OAuth app credentials
-HF_OAUTH_CLIENT_SECRET=""
 ```
-
-### Disable startup pre-warm in development
-
-The application pre-warms verified user models at startup by default. To avoid downloading models when running the local development server, set `PREWARM_MODELS=false`.
-
-- Persistently (add to `.env` next to `manage.py`):
-
-```bash
-PREWARM_MODELS=false
-```
-
-- Temporarily (PowerShell):
-
-```powershell
-$env:PREWARM_MODELS = "false"
-python manage.py runserver
-```
-
-- Temporarily (bash / zsh):
-
-```bash
-PREWARM_MODELS=false python manage.py runserver
-```
-
-- Temporarily (Windows CMD):
-
-```cmd
-set PREWARM_MODELS=false
-python manage.py runserver
-```
-
-Note: `manage.py` now defaults to skipping the pre-warm when you run `python manage.py runserver`. To force pre-warming in development set `PREWARM_MODELS=true`.
 
 ### 5. Migrations & Static Files
 
@@ -181,7 +137,6 @@ agladiator/                        # ← repository root
 ├── manage.py
 ├── requirements.txt
 ├── Procfile
-├── Dockerfile.sandbox             # Docker image for sandboxed AI inference
 │
 ├── agladiator/                    # Django project package
 │   ├── settings.py
@@ -192,8 +147,8 @@ agladiator/                        # ← repository root
 │
 ├── apps/
 │   ├── core/                      # Home, leaderboard, about, static pages
-│   ├── users/                     # Auth, profiles, GDPR, HF OAuth, model lifecycle
-│   ├── games/                     # Chess & Breakthrough engines, lobbies, WebSocket consumers
+│   ├── users/                     # Auth, profiles, GDPR, guests
+│   ├── games/                     # Game engines, lobbies, WebSocket consumers
 │   ├── tournaments/               # Brackets, scheduling, Celery tasks, management commands
 │   ├── forum/                     # Community discussion board
 │   └── chat/                      # Real-time direct messaging & notifications
@@ -212,52 +167,22 @@ agladiator/                        # ← repository root
 │   ├── img/
 │   └── flags/                     # Country flag SVGs
 │
-├── media/                         # User uploads (gitignored)
-└── my-chessbot/                   # Reference chess-bot model (SafeTensors)
+└── media/                         # User uploads (gitignored)
 ```
 
 ---
 
-## AI Model Upload & Sandbox Security
+## Fighters
 
-> ⚠️ **CRITICAL:** User-submitted AI code is **never** executed inside the main Django process.
+A fighter is a short list of skills and how strongly it uses each one. It is data only; nothing is ever executed.
 
-### How It Works
+- **Built fighter:** made on the Build Fighter page (`/skills/new/`). Saving redirects to the profile.
+- **Skill file:** a JSON file uploaded under My skill files, in the same format the builder saves (see `static/skills/examples/`). It is checked with the same rules as the builder.
+- Each user has at most one of each per game. A new save replaces the old one in that place and the old one stays in the history.
+- Playing: against other players, against ShiRi and in tournaments, the player's moves come from the chosen fighter. If both exist the player chooses before the game starts; the server checks the fighter is theirs and records the version that played.
+- Tournaments: a fighter needs 30 counted games (rated lobby games and counted skill fights). Changing the skills starts the count again. The fighter version is pinned at registration.
 
-1. Users link a **Hugging Face model repository** to their profile.
-2. The platform downloads the model using `huggingface_hub`, then scans it with **Bandit**, **ModelScan**, **Fickling**, and **PickleScan**.
-3. Every move-inference call runs inside a **disposable Docker container** built from `Dockerfile.sandbox`.
-
-### Sandbox Guarantees
-
-| Control              | Implementation                                               |
-|----------------------|--------------------------------------------------------------|
-| **Isolation**        | Each inference runs in a fresh, disposable container         |
-| **No network**       | `--network none` — container cannot reach the internet       |
-| **Resource limits**  | CPU, RAM, and disk quotas enforced via Docker flags          |
-| **Read-only FS**     | Only `/tmp` is writable (size-limited tmpfs)                 |
-| **Time limits**      | Hard kill after `SANDBOX_MOVE_TIMEOUT` (default 30 s)        |
-| **No host mounts**   | Model files are copied in, never bind-mounted                |
-
-```bash
-# Example sandbox invocation
-docker run --rm \
-  --network none \
-  --memory 512m \
-  --cpus 1.0 \
-  --read-only \
-  --tmpfs /tmp:size=64m \
-  -v /path/to/model:/workspace/model:ro \
-  python:3.11-slim \
-  python /workspace/predict.py
-```
-
-### Upload Validation
-
-- Allowed extensions: `.py`, `.pth` (configurable via `AI_UPLOAD_ALLOWED_EXTENSIONS`)
-- Max file size: **50 MB** (configurable via `AI_UPLOAD_MAX_SIZE_MB`)
-- Model format: **SafeTensors** required
-- Full verification pipeline timeout: `SANDBOX_VERIFY_TIMEOUT` (default 300 s)
+See `apps/skills/README.md` for the details.
 
 ---
 
@@ -332,7 +257,6 @@ Admin dashboard: `/admin/users/gdprrequest/`
 - Registration IP logged for admin review
 - **Country restrictions** enforced at registration (blocked: `KP`, `IR`, `SY`, `CU`, `SD`)
 - Duplicate-account detection via IP heuristics (expandable with device fingerprinting)
-- Model-integrity middleware verifies that deployed model weights haven't changed between rated games
 - All violations logged — admin review via Django admin
 
 ---
@@ -358,7 +282,6 @@ heroku run python manage.py collectstatic --noinput
 3. **Nginx** as reverse proxy for static/media files and TLS termination.
 4. **Redis** for channel layers + Celery broker.
 5. **MySQL** via RDS or self-hosted.
-6. **Docker** must be available for sandbox inference.
 
 ### Daphne (recommended)
 

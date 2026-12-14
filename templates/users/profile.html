@@ -99,12 +99,12 @@
   }
   .lichess-profile .profile-tab:hover { color: var(--lp-head); background: var(--lp-hover); }
   .lichess-profile .profile-tab.active { color: var(--lp-head); border-bottom-color: var(--lp-green); }
-  .lichess-profile .ai-subtab, .lichess-profile .stats-subtab, .lichess-profile .diag-subtab {
+  .lichess-profile .stats-subtab {
     padding: 0.5rem 0.9rem; font-size: 0.85rem; font-weight: 500; white-space: nowrap; color: var(--lp-muted);
     background: none; border: 0; border-bottom: 3px solid transparent; cursor: pointer; margin: 0;
   }
-  .lichess-profile .ai-subtab:hover, .lichess-profile .stats-subtab:hover, .lichess-profile .diag-subtab:hover { color: var(--lp-head); }
-  .lichess-profile .ai-subtab.active, .lichess-profile .stats-subtab.active, .lichess-profile .diag-subtab.active { color: var(--lp-head); border-bottom-color: var(--lp-green); }
+  .lichess-profile .stats-subtab:hover { color: var(--lp-head); }
+  .lichess-profile .stats-subtab.active { color: var(--lp-head); border-bottom-color: var(--lp-green); }
   .lichess-profile .tab-panel .overflow-x-auto { scrollbar-width: thin; }
 
   /* Time-control badges (flat) */
@@ -142,20 +142,6 @@
 
   /* Email modal (box look comes from lichess.css) */
   .lichess-profile .lp-modal h3 { font-size: 1rem; }
-
-  /* Diagnostics terminal: dark in both themes, so its colours are fixed */
-  .lichess-profile .diag-terminal {
-    background: #12110f; color: #bababa; border: 1px solid var(--lp-border); border-radius: 3px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-    font-size: 0.78rem; line-height: 1.35; padding: 0.6rem 0.75rem;
-    min-height: 8rem; max-height: 360px; overflow-y: auto;
-  }
-  .lichess-profile .diag-line { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .lichess-profile .diag-line.info { color: #94928d; }
-  .lichess-profile .diag-line.ok { color: #8bc34a; }
-  .lichess-profile .diag-line.warn { color: #e0b030; }
-  .lichess-profile .diag-line.fail { color: #e06060; }
-  .lichess-profile .diag-line.result { font-weight: 700; }
 
   /* Activity heatmap: green scale */
   .lichess-profile .heatmap-scroll { overflow-x: auto; overflow-y: hidden; padding-bottom: 4px; }
@@ -351,10 +337,8 @@
       <div class="lp-box lp-tabs">
         {% if is_own_profile %}
         <button class="profile-tab active" data-tab="edit">Profile</button>
-        {% if user_profile.is_guest %}<button class="profile-tab" data-tab="ai-models">Gladiator</button>{% endif %}
         {% if skill_groups %}<button class="profile-tab" data-tab="fighters">My fighters</button>{% endif %}
         {% if not user_profile.is_guest %}<button class="profile-tab" data-tab="skill-files">My skill files</button>{% endif %}
-        {% if user_profile.is_guest %}<button class="profile-tab" data-tab="diagnostics">Diagnostics</button>{% endif %}
         <button class="profile-tab" data-tab="rivalries">Rivalries</button>
         <button class="profile-tab" data-tab="stats">Activity</button>
         {% if not user_profile.is_guest %}<button class="profile-tab" data-tab="paypal">PayPal</button>{% endif %}
@@ -371,32 +355,6 @@
            ═══════════════════════════════════════ -->
       {% if is_own_profile %}
       <div id="tab-edit" class="tab-panel space-y-3">
-        {% if user_profile.is_guest %}
-        <div class="card" id="guestAccountCard">
-          <h2 class="text-sm capitalize tracking-widest text-gray-500 font-semibold mb-1">Guest account</h2>
-          <p class="text-sm text-gray-200 mb-1">Signed in with Hugging Face as <strong>{{ user_profile.guest_hf_username }}</strong>.</p>
-          <p class="text-xs text-gray-400 mb-3">
-            Your games are unrated and you can play other guests only. This account is deleted
-            {% if user_profile.guest_expires_at %}on {{ user_profile.guest_expires_at|date:"M j, Y" }}{% else %}after a few days{% endif %}
-            unless you come back, and models downloaded for you are removed when you log out.
-          </p>
-          <div class="flex flex-wrap items-center gap-2">
-            <a href="{% url 'users:guest_upgrade' %}" class="btn-gold btn-sm text-sm">Create permanent account</a>
-            <form method="post" action="{% url 'users:guest_delete_data' %}"
-                  onsubmit="return confirm('Delete your guest account and all its data now? This cannot be undone.');">
-              {% csrf_token %}
-              <button type="submit" class="btn-outline btn-sm text-sm">Delete my guest data</button>
-            </form>
-          </div>
-        </div>
-        <div class="card" id="guestUpgradeCard">
-          <h2 class="text-sm capitalize tracking-widest text-gray-500 font-semibold mb-1">Keep your progress</h2>
-          <p class="text-xs text-gray-400">
-            A permanent account adds an email address and password, keeps your connected repos and lets you
-            play rated games. Choose your country and names carefully, they cannot be changed afterwards.
-          </p>
-        </div>
-        {% else %}
         <div class="card">
           <form method="post" enctype="multipart/form-data" id="profileForm" novalidate>
             {% csrf_token %}
@@ -427,7 +385,6 @@
             {# Save Changes button removed per UI update #}
           </form>
         </div>
-        {% endif %}
 
         {% if not user_profile.is_guest %}
         <!-- ── Country of residence ──────────────────── -->
@@ -634,189 +591,6 @@
       </div>{# /tab-paypal #}
       {% endif %}
 
-      <!-- ═══════════════════════════════════════
-           TAB: AI Models (guest accounts only)
-           ═══════════════════════════════════════ -->
-      {% if user_profile.is_guest %}
-      <div id="tab-ai-models" class="tab-panel hidden space-y-3">
-
-        <!-- guided:start -->
-        <p id="ai-next-step" class="text-sm font-semibold" style="color: var(--lp-head);">{{ ai_next_step }}</p>
-        <!-- guided:end -->
-
-        <!-- Subtabs: one per game -->
-        <div class="mb-4">
-          <div class="flex items-center gap-2 overflow-x-auto pb-2">
-            {% for game in game_configs %}
-            <button class="ai-subtab {% if forloop.first %}active{% endif %}" data-game="{{ game.type }}">
-              {{ game.label }}
-            </button>
-            {% endfor %}
-          </div>
-        </div>
-
-        {% for game in game_configs %}
-        <div id="ai-game-{{ game.type }}" class="ai-subtab-panel {% if not forloop.first %}hidden{% endif %}">
-          {% if user_profile.is_guest %}
-          <div class="card">
-            <div class="flex items-center justify-between mb-4">
-              <h2 class="text-xl font-semibold">{{ game.label }}</h2>
-              {% if game.guest_state.stage == 'ready' %}
-                <span id="guest-badge-{{ game.type }}" class="text-sm text-green-400">Ready</span>
-              {% elif game.guest_state.stage == 'failed' %}
-                <span id="guest-badge-{{ game.type }}" class="text-sm text-red-400">Model check failed</span>
-              {% elif game.model %}
-                <span id="guest-badge-{{ game.type }}" class="text-sm text-yellow-400">Preparing your model</span>
-              {% else %}
-                <span id="guest-badge-{{ game.type }}" class="text-sm text-gray-500">Not connected</span>
-              {% endif %}
-            </div>
-
-            <p class="text-sm text-gray-300 mb-3">
-              Your repos must be <strong>public</strong> and belong to your Hugging Face account
-              ({{ user_profile.guest_hf_username }}).
-            </p>
-
-            {% if game.model %}
-            <div class="text-sm text-gray-300 mb-4 space-y-1">
-              <p><span class="text-gray-500">Model repo:</span> <code class="text-gray-200">{{ game.model.hf_model_repo_id }}</code></p>
-              <p><span class="text-gray-500">Model SHA:</span> <code class="text-gray-200">{{ game.model.approved_full_sha|truncatechars:16 }}</code></p>
-              {% if game.model.hf_data_repo_id %}
-              <p><span class="text-gray-500">Data repo:</span> <code class="text-gray-200">{{ game.model.hf_data_repo_id }}</code></p>
-              <p><span class="text-gray-500">Data SHA:</span> <code class="text-gray-200">{{ game.model.approved_data_repo_sha|truncatechars:16 }}</code></p>
-              {% endif %}
-            </div>
-
-            <div id="guest-stage-{{ game.type }}" data-busy="{{ game.guest_state.busy|yesno:'1,0' }}"
-                 data-url="{% url 'users:guest_model_status' game.type %}"
-                 class="rounded-lg border px-4 py-2.5 mb-3 text-sm
-                        {% if game.guest_state.stage == 'ready' %}border-green-700 bg-green-900/20 text-green-300
-                        {% elif game.guest_state.stage == 'failed' %}border-red-700 bg-red-900/20 text-red-300
-                        {% else %}border-yellow-700 bg-yellow-900/20 text-yellow-300{% endif %}">
-              <strong class="guest-stage-label">{% if game.guest_state.stage == 'failed' %}Failed. This version is not used in games.{% elif game.guest_state.stage == 'ready' %}Ready. Both repos are downloaded and the model check passed.{% else %}Preparing your model: {{ game.guest_state.label }}{% endif %}</strong>
-              <span class="guest-stage-error">{{ game.guest_state.error }}</span>
-            </div>
-            <script>
-            (function () {
-              var box = document.getElementById("guest-stage-{{ game.type }}");
-              var badge = document.getElementById("guest-badge-{{ game.type }}");
-              if (!box || box.dataset.busy !== "1") return;
-              var colors = {
-                ready: ["text-green-400", "Ready"],
-                failed: ["text-red-400", "Model check failed"],
-                busy: ["text-yellow-400", "Preparing your model"]
-              };
-              function render(s) {
-                var kind = s.busy ? "busy" : (s.stage === "ready" ? "ready" : "failed");
-                var text = s.stage === "failed" ? "Failed. This version is not used in games."
-                  : s.stage === "ready" ? "Ready. Both repos are downloaded and the model check passed."
-                  : "Preparing your model: " + s.label;
-                box.querySelector(".guest-stage-label").textContent = text;
-                box.querySelector(".guest-stage-error").textContent = s.error || "";
-                if (badge) {
-                  badge.className = "text-sm " + colors[kind][0];
-                  badge.textContent = colors[kind][1];
-                }
-              }
-              function tick() {
-                fetch(box.dataset.url, { headers: { "Accept": "application/json" }, credentials: "same-origin" })
-                  .then(function (r) { return r.json(); })
-                  .then(function (s) {
-                    render(s);
-                    if (s.busy) { setTimeout(tick, 3000); } else { window.location.reload(); }
-                  })
-                  .catch(function () { setTimeout(tick, 6000); });
-              }
-              setTimeout(tick, 2000);
-            })();
-            </script>
-
-            {% if game.model.last_sandbox_error %}
-            <div class="rounded-lg border border-red-700 bg-red-900/20 px-4 py-2.5 mb-3 text-sm text-red-300">
-              <strong>Sandbox error:</strong> {{ game.model.last_sandbox_error }}
-            </div>
-            {% endif %}
-            {% endif %}
-
-            <div class="guided-steps mb-4 space-y-1 text-sm" data-game="{{ game.type }}">
-              {% for s in game.steps %}
-              <p class="guided-step guided-step-{{ s.state }} px-3" style="color: var(--lp-muted);">{{ s.marker }} {{ s.num }}. {{ s.title }}</p>
-              {% endfor %}
-            </div>
-
-            <form method="post" class="space-y-4">
-              {% csrf_token %}
-              <input type="hidden" name="ai_model_form" value="1">
-              <input type="hidden" name="game_type" value="{{ game.type }}">
-              <input type="hidden" name="action" value="connect">
-              <div class="form-group">
-                <label for="id_repo_{{ game.type }}">Hugging Face Model Repo (public)</label>
-                <input type="text" id="id_repo_{{ game.type }}" name="hf_model_repo_id"
-                       value="{{ game.model.hf_model_repo_id|default:'' }}"
-                       placeholder="e.g. {{ user_profile.guest_hf_username }}/MyModel"
-                       class="w-full rounded-lg border border-gray-600 bg-gray-800 text-gray-100 placeholder-gray-500 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition">
-              </div>
-              <div class="form-group">
-                <label for="id_data_repo_{{ game.type }}">Hugging Face Data Repo (public)</label>
-                <input type="text" id="id_data_repo_{{ game.type }}" name="hf_data_repo_id"
-                       value="{{ game.model.hf_data_repo_id|default:'' }}"
-                       placeholder="e.g. {{ user_profile.guest_hf_username }}/{{ game.type }}-data"
-                       class="w-full rounded-lg border border-gray-600 bg-gray-800 text-gray-100 placeholder-gray-500 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition">
-                <span class="text-xs text-gray-500 mt-1 block">It should contain a <code>config_data.json</code> that lists the required data files.</span>
-              </div>
-              <button type="submit" class="btn-gold w-full py-2.5">Save and check</button>
-            </form>
-          </div>
-          {% endif %}
-        </div>
-        {% endfor %}
-
-      </div>{# /tab-ai-models #}
-      {% endif %}
-
-      <!-- ═══════════════════════════════════════
-           TAB: Diagnostics (guest accounts only)
-           ═══════════════════════════════════════ -->
-      {% if user_profile.is_guest %}
-      <div id="tab-diagnostics" class="tab-panel hidden space-y-3">
-
-        <div class="mb-4">
-          <div class="flex items-center gap-2 overflow-x-auto pb-2">
-            {% for game in game_configs %}
-            <button type="button" class="diag-subtab {% if forloop.first %}active{% endif %}" data-diag-game="{{ game.type }}">
-              {{ game.label }}
-            </button>
-            {% endfor %}
-          </div>
-        </div>
-
-        {% for game in game_configs %}
-        <div id="diag-game-{{ game.type }}" class="diag-panel {% if not forloop.first %}hidden{% endif %}"
-             data-diag-game="{{ game.type }}"
-             data-run-url="{% url 'users:run_diagnostics' game_type=game.type %}"
-             data-latest-url="{% url 'users:diagnostics_latest' game_type=game.type %}"
-             {% if game.diag_missing_message %}data-no-model="1"{% endif %}>
-          <div class="card">
-            <h2 class="text-xl font-semibold mb-1">{{ game.label }} diagnostics</h2>
-            <p class="text-sm text-gray-500 mb-3">
-              Checks your registration, repository access, ownership proof, files, version and integrity,
-              then runs a live test of your model. Nothing about your model is changed.
-            </p>
-            <div class="flex items-center gap-3 mb-3">
-              <button type="button" class="btn-brand diag-run-btn"{% if game.diag_missing_message %} disabled{% endif %}>Run diagnostics</button>
-              {% if game.diag_missing_message %}
-              <span class="text-sm text-gray-500 diag-no-model-note">Register a model in the Gladiator tab first.
-                <a href="#" class="underline diag-goto-models">Open the Gladiator tab</a></span>
-              {% endif %}
-              <span class="text-sm text-gray-500 diag-status" role="status" aria-live="polite"></span>
-            </div>
-            <div class="diag-terminal" role="log" aria-label="{{ game.label }} diagnostics output">{% if game.diag_missing_message %}<div class="diag-line warn">[WARN] {{ game.diag_missing_message }}</div>{% endif %}</div>
-          </div>
-        </div>
-        {% endfor %}
-
-      </div>{# /tab-diagnostics #}
-      {% endif %}
       {% endif %}
 
       <!-- Friends tab removed -->
@@ -1536,212 +1310,6 @@
   });
 })();
 </script>
-{% if is_own_profile %}
-<script>
-(function () {
-  var tabBtn = document.querySelector('.profile-tab[data-tab="diagnostics"]');
-  var panels = document.querySelectorAll('.diag-panel');
-  if (!tabBtn || !panels.length) return;
-
-  var STATUS_URL_TEMPLATE = "{% url 'users:diagnostics_status' run_id=0 %}";
-  var CSRF_TOKEN = '{{ csrf_token }}';
-  var POLL_INTERVAL_MS = 1000;
-  var MAX_POLL_MS = 8 * 60 * 1000;
-  var QUEUED_WARN_MS = 15 * 1000;
-  var QUEUED_WARN_TEXT = 'The diagnostics worker has not picked up this run yet. If this persists, the service may be busy; try again in a minute.';
-  var LEVELS = ['info', 'ok', 'warn', 'fail'];
-  var stateByGame = {};
-
-  function panelFor(game) { return document.getElementById('diag-game-' + game); }
-  function activePanel() {
-    var active = document.querySelector('.diag-subtab.active');
-    return active ? panelFor(active.dataset.diagGame) : panels[0];
-  }
-  function parts(panel) {
-    return {
-      term: panel.querySelector('.diag-terminal'),
-      btn: panel.querySelector('.diag-run-btn'),
-      status: panel.querySelector('.diag-status')
-    };
-  }
-  function stateFor(panel) {
-    var game = panel.dataset.diagGame;
-    if (!stateByGame[game]) stateByGame[game] = { polling: false, timer: null, runId: null, next: 0, deadline: 0, startedAt: 0, queuedWarned: false };
-    return stateByGame[game];
-  }
-  function pad(n) { return (n < 10 ? '0' : '') + n; }
-  function clock() {
-    var d = new Date();
-    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-  }
-
-  function appendLine(panel, line) {
-    var term = parts(panel).term;
-    var level = LEVELS.indexOf(line.level) >= 0 ? line.level : 'info';
-    var msg = String(line.msg == null ? '' : line.msg);
-    var el = document.createElement('div');
-    el.className = 'diag-line ' + level + (msg.indexOf('RESULT:') === 0 ? ' result' : '');
-    el.textContent = '[' + String(line.t || clock()) + '] [' + level.toUpperCase() + '] ' + msg;
-    term.appendChild(el);
-    term.scrollTop = term.scrollHeight;
-  }
-  function addLocal(panel, level, msg) { appendLine(panel, { t: clock(), level: level, msg: msg }); }
-  function clearTerminal(panel) { parts(panel).term.textContent = ''; }
-  function setStatus(panel, text) { parts(panel).status.textContent = text; }
-  function setBusy(panel, busy) { parts(panel).btn.disabled = busy; }
-
-  var VERDICT_TEXT = {
-    pass: 'Finished: your model works correctly.',
-    fail: 'Finished: problems found.',
-    platform_error: 'Finished: platform issue, please try again later.'
-  };
-  function finish(panel, data) {
-    var st = stateFor(panel);
-    st.polling = false;
-    if (st.timer) { clearTimeout(st.timer); st.timer = null; }
-    setBusy(panel, false);
-    if (data && data.state === 'error') setStatus(panel, 'Diagnostics failed.');
-    else if (data) setStatus(panel, VERDICT_TEXT[data.verdict] || 'Finished.');
-    else setStatus(panel, '');
-  }
-
-  function fetchJson(url, options) {
-    options = options || {};
-    options.credentials = 'same-origin';
-    options.headers = Object.assign({ 'X-Requested-With': 'XMLHttpRequest' }, options.headers || {});
-    return fetch(url, options).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (data) {
-        return { ok: r.ok, status: r.status, data: data };
-      });
-    });
-  }
-
-  function poll(panel) {
-    var st = stateFor(panel);
-    if (Date.now() > st.deadline) {
-      addLocal(panel, 'warn', 'Stopped waiting for results after 8 minutes. Reopen this tab later to see the final result.');
-      finish(panel, null);
-      return;
-    }
-    var url = STATUS_URL_TEMPLATE.replace('/0/', '/' + st.runId + '/') + '?since=' + st.next;
-    fetchJson(url).then(function (res) {
-      if (!res.ok) {
-        addLocal(panel, 'warn', 'Could not read the diagnostics status. Reopen this tab to try again.');
-        finish(panel, null);
-        return;
-      }
-      (res.data.lines || []).forEach(function (line) { appendLine(panel, line); });
-      st.next = res.data.next;
-      if (res.data.state === 'finished' || res.data.state === 'error') {
-        finish(panel, res.data);
-        return;
-      }
-      if (!st.queuedWarned && res.data.state === 'queued' && !st.next && Date.now() - st.startedAt >= QUEUED_WARN_MS) {
-        st.queuedWarned = true;
-        addLocal(panel, 'warn', QUEUED_WARN_TEXT);
-      }
-      st.timer = setTimeout(function () { poll(panel); }, POLL_INTERVAL_MS);
-    }).catch(function () {
-      st.timer = setTimeout(function () { poll(panel); }, POLL_INTERVAL_MS);
-    });
-  }
-
-  function startPolling(panel, runId, next) {
-    var st = stateFor(panel);
-    st.polling = true;
-    st.runId = runId;
-    st.next = next;
-    st.deadline = Date.now() + MAX_POLL_MS;
-    st.startedAt = Date.now();
-    st.queuedWarned = false;
-    setBusy(panel, true);
-    setStatus(panel, 'Running...');
-    st.timer = setTimeout(function () { poll(panel); }, POLL_INTERVAL_MS);
-  }
-
-  function loadLatest(panel) {
-    var st = stateFor(panel);
-    if (st.polling || panel.dataset.noModel === '1') return;
-    fetchJson(panel.dataset.latestUrl).then(function (res) {
-      if (st.polling || !res.ok) return;
-      var run = res.data.run;
-      clearTerminal(panel);
-      if (!run) {
-        setStatus(panel, 'No diagnostics run yet.');
-        return;
-      }
-      (run.lines || []).forEach(function (line) { appendLine(panel, line); });
-      if (run.state === 'queued' || run.state === 'running') {
-        startPolling(panel, run.run_id, run.next);
-      } else {
-        finish(panel, run);
-      }
-    }).catch(function () {});
-  }
-
-  function runDiagnostics(panel) {
-    var st = stateFor(panel);
-    if (st.polling) return;
-    setBusy(panel, true);
-    clearTerminal(panel);
-    setStatus(panel, 'Starting...');
-    fetchJson(panel.dataset.runUrl, { method: 'POST', headers: { 'X-CSRFToken': CSRF_TOKEN } })
-      .then(function (res) {
-        if (res.ok && res.data.no_model) {
-          addLocal(panel, 'warn', res.data.message || 'No model is registered for this game.');
-          setBusy(panel, false);
-          setStatus(panel, '');
-          return;
-        }
-        if (!res.ok || res.data.run_id == null) {
-          addLocal(panel, 'warn', res.data.message || 'Diagnostics could not be started.');
-          setBusy(panel, false);
-          setStatus(panel, '');
-          return;
-        }
-        startPolling(panel, res.data.run_id, 0);
-      })
-      .catch(function () {
-        addLocal(panel, 'warn', 'Network error while starting diagnostics. Please try again.');
-        setBusy(panel, false);
-        setStatus(panel, '');
-      });
-  }
-
-  panels.forEach(function (panel) {
-    parts(panel).btn.addEventListener('click', function () { runDiagnostics(panel); });
-  });
-
-  document.querySelectorAll('.diag-subtab').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      document.querySelectorAll('.diag-subtab').forEach(function (b) { b.classList.remove('active'); });
-      panels.forEach(function (p) { p.classList.add('hidden'); });
-      btn.classList.add('active');
-      var panel = panelFor(btn.dataset.diagGame);
-      if (panel) {
-        panel.classList.remove('hidden');
-        loadLatest(panel);
-      }
-    });
-  });
-
-  document.querySelectorAll('.diag-goto-models').forEach(function (link) {
-    link.addEventListener('click', function (e) {
-      e.preventDefault();
-      var modelsTab = document.querySelector('.profile-tab[data-tab="ai-models"]');
-      if (modelsTab) modelsTab.click();
-    });
-  });
-
-  tabBtn.addEventListener('click', function () { loadLatest(activePanel()); });
-  if (new URLSearchParams(window.location.search).get('tab') === 'diagnostics') loadLatest(activePanel());
-
-  /* ── Auto-open tab from ?tab= URL param ─── */
-  const _urlTab = new URLSearchParams(window.location.search).get('tab');
-  if (_urlTab) openTab(_urlTab);
-})();
-</script>
-{% endif %}
 {% if is_own_profile and skill_groups %}
 <script>
 /* The skills pages send people back here with ?tab=fighters or ?tab=skill-files. */

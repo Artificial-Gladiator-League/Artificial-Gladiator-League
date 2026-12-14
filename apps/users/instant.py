@@ -1,7 +1,7 @@
 """Instant guests: sign-up-free accounts for Israelis / Israelis Hold'em .
 
 An instant guest is a user with is_guest=True AND is_instant_guest=True. It has no e-mail,
-no repos, no model folders and an unusable password; the existing guest purge removes it.
+no fighters and an unusable password; the existing guest purge removes it.
 """
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def _respond(request, user, created: bool):
 def instant_start(request):
     """CSRF-protected. Creates an instant guest and logs it in; reuses the session's own guest.
 
-    A logged-in registered user or Hugging Face guest is never replaced.
+    A logged-in registered user is never replaced.
     """
     user = request.user
     if user.is_authenticated:

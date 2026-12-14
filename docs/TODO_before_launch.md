@@ -31,9 +31,8 @@ in `docs/MANUAL_TESTS.md`; the items below say which test covers them.
 - [ ] **Challenge limits on real Redis/MySQL.** (Hand test: T9, T19, T20.) The per-user, per-fighter and site-wide challenge
   limits use the cache (`SKILLS_RATE_LIMITS`) and a count of waiting matches
   (`SKILLS_MAX_QUEUED_CHALLENGES`). Check them with two workers and two web processes.
-- [x] **Chess ready fighters tuned.** Berserker 42%, Fortress 38%, Squeezer 43% against the sparring bot
-  (300 matches, 100 each). `castle` and `promote_pawn` now have position tests
-  (`apps/skills/tests/test_verification.py`).
+- [x] **Preset fighters removed.** The site ships no fighters of its own; tests use `apps/skills/tests/samples.py`. Old matches against
+  the former presets stay readable.
 - [x] **Verified Breakthrough, Israelis and Hold'em** with the same report (300 matches each; see
   "Decisions and status" in `copilot_prompt_skills.md` for the numbers). All three pass every gate.
   - [x] Replay page for Breakthrough (board, moves, skill messages): `static/js/skills_boards.js`.
@@ -66,7 +65,7 @@ in `docs/MANUAL_TESTS.md`; the items below say which test covers them.
   Time: core 17 s, news 17 s, shiri 6 s, games 46 s, users 47 s, tournaments 101 s. Skills needs more than
   2 minutes in one process (and `--parallel` fails with "cannot pickle traceback" when a test fails), so it was
   run as 4 processes: `test_arena test_engine` (105 s), `test_fighters test_fights`, `test_games
-  test_hidden_info test_holdem_leaks test_home test_my_fighters`, and `test_presets_and_report test_service
+  test_hidden_info test_holdem_leaks test_home test_my_fighters`, and `test_service
   test_validation test_verification test_views`.
   - The failures that remain are the same tests that fail at HEAD, so none come from the skills work. They are
     not fixed here. Main causes: SQLite "database table is locked: users_usergamemodel" in the tournaments,
@@ -79,11 +78,7 @@ in `docs/MANUAL_TESTS.md`; the items below say which test covers them.
     and skills). `settings_test.py` now uses plain static storage plus a default file storage. This also fixed
     one news test that failed at HEAD because `STORAGES` had no `default`. **On a real server the same error
     appears until `collectstatic` is run** (see the Static files item).
-- [ ] **Hugging Face upload.** Code check: nothing outside skills touches the upload flow. The only edits to
-  `apps/users/views.py` are one import and one `skill_groups` value in `ProfileView`; `apps/games`,
-  `apps/tournaments`, `apps/shiri`, models and migrations of other apps are unchanged; the tournament, terms,
-  upload and verify templates differ from HEAD by one `body_theme` line (the earlier UI work). The existing
-  tests for these pass as at HEAD. Still to do by hand: `docs/MANUAL_TESTS.md` T12.
+- [ ] **Skill file upload and fighter choice.** Hand test: `docs/MANUAL_TESTS.md` T12.
 - [ ] **Hand checks.** Follow `docs/MANUAL_TESTS.md` (T1 to T21). Tests that need MySQL, Redis and a real worker
   are marked there: T12 part B, T13, T14 part B, T16 to T21.
 - [ ] **Request size cap at the web server.** `DEPLOY.md` sets `client_max_body_size 60M` for the whole site.
@@ -102,11 +97,9 @@ in `docs/MANUAL_TESTS.md`; the items below say which test covers them.
     lock: test it with two workers finishing the same pair at the same moment.
   - [ ] **Known gap.** The limit is per pair of fighters. One person with many fighters on two accounts
     still gets 3 counted games per pair per day. If that matters, limit per pair of owners as well.
-- [x] **Qualification (the skills version of the Hugging Face repo-change cooldown).** A set of skills
-  (the name is left out) needs `SKILLS_QUALIFY_FIGHTS` (30) counted fights, at most
-  `SKILLS_QUALIFY_DAILY_CAP` (5) per rolling 24 hours, against `SKILLS_QUALIFY_MIN_OPPONENTS` (3)
-  different owners. `qualify.is_qualified(version)` answers. **No competition uses it yet**, and skill
-  tournaments are not built. Needs `python manage.py migrate` (skills 0005).
+- [x] **Counter.** One counter for each user and game ("12/30 rated games"). Rated lobby games and counted skill fights add to it,
+  at most `SKILLS_QUALIFY_DAILY_CAP` (5) skill fights in a rolling 24 hours. It starts again only when the skills of the fighter
+  that plays change. `qualify.is_qualified` and `rating_lock.can_join_tournament` answer. Tournaments pin the fighter version at registration.
   - [ ] **Cold start.** Only challenges count, and few fighters accept challenges. With a cap of 5 a day,
     qualifying takes at least 6 days. Revisit the numbers, and how a fighter can get counted fights,
     before skill tournaments are built.

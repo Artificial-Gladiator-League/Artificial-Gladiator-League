@@ -975,10 +975,6 @@
       } else if (data.type === 'opponent_back') {
         if (data.color !== myColor) hideOppLeft();
 
-      } else if (data.type === 'game_aborted') {
-        showGameOver('*', '', 'platform_error');
-        if (data.message) resultDetail.textContent = data.message;
-
       } else if (data.type === 'game_cancelled') {
         // Creator cancelled the game (or an instant game was aborted) — redirect everyone else to lobby
         if (instantGame || myColor !== 'white') {

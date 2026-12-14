@@ -4,7 +4,7 @@
 
 It starts a throwaway site on a temporary database filled with made-up demo data (never the real database),
 drives it with Playwright, and writes phone (390 px wide) and desktop (1280 px wide) WebP files under 100 KB
-to static/img/how/. Nothing is sent to Hugging Face. See docs/HOW_SCREENSHOTS.md.
+to static/img/how/. See docs/HOW_SCREENSHOTS.md.
 It lives in tools/, outside apps/, so the no-code isolation tests never scan it.
 """
 import argparse

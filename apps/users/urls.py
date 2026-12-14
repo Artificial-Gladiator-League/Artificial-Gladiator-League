@@ -1,23 +1,11 @@
 from django.urls import path
 from . import gladiator_views, views
-from .webhooks import hf_webhook
-from .hf_oauth import hf_oauth_callback
-from .guest_oauth import guest_hf_start
-from .guest_views import guest_delete_data, guest_upgrade, guest_upgrade_confirm, guest_upgrade_sent
 from .instant import instant_start
 
 app_name = "users"
 
 urlpatterns = [
-    path("webhooks/hf/", hf_webhook, name="hf_webhook"),
-    # Hugging Face sign-in is kept for the guest flow only (registered accounts use a password).
-    path("oauth/hf/callback/", hf_oauth_callback, name="hf_oauth_callback"),
-    path("oauth/hf/guest/", guest_hf_start, name="guest_hf_start"),
-    path("guest/delete-data/", guest_delete_data, name="guest_delete_data"),
     path("instant/start/", instant_start, name="instant_start"),
-    path("guest/upgrade/", guest_upgrade, name="guest_upgrade"),
-    path("guest/upgrade/sent/", guest_upgrade_sent, name="guest_upgrade_sent"),
-    path("guest/upgrade/confirm/<uidb64>/<token>/", guest_upgrade_confirm, name="guest_upgrade_confirm"),
     path("register/", views.register, name="register"),
     path("activate/<uidb64>/<token>/", views.activate, name="activate"),
     path("activation-sent/", views.activation_sent, name="activation_sent"),
@@ -30,13 +18,7 @@ urlpatterns = [
     path("match/<int:match_id>/moves/", views.match_moves, name="match_moves"),
     path("game/<int:game_id>/moves/", views.game_moves, name="game_moves"),
     path("activity-heatmap/", views.activity_heatmap, name="activity_heatmap"),
-    path("profile/model-file-status/<str:game_type>/", views.model_file_status_api, name="model_file_status_api"),
-    path("profile/guest-model-status/<str:game_type>/", views.guest_model_status, name="guest_model_status"),
     path("search/", views.user_search, name="user_search"),
-    # Diagnostics tab (own profile)
-    path("profile/diagnostics/<str:game_type>/run/", views.run_diagnostics_start, name="run_diagnostics"),
-    path("profile/diagnostics/run/<int:run_id>/status/", views.diagnostics_status, name="diagnostics_status"),
-    path("profile/diagnostics/<str:game_type>/latest/", views.diagnostics_latest, name="diagnostics_latest"),
     # GDPR
     path("gdpr/", views.gdpr_portal, name="gdpr"),
     path("gdpr/export/", views.gdpr_export, name="gdpr_export"),

@@ -85,7 +85,7 @@
                 </span>
                 <button type="submit" class="btn-brand text-xs py-1.5 px-4">Join � Free</button>
               </div>
-              <p class="text-xs text-gray-500">Target pace for your AI�s moves. Actual time depends on how your model is hosted.</p>
+              <p class="text-xs text-gray-500">Target pace for your AI�s moves.</p>
             </form>
             {% endif %}
           {% elif games_remaining > 0 %}
@@ -202,7 +202,7 @@
               <button type="button" class="thinking-btn tc-btn text-xs px-2 py-1" data-val="15">15s</button>
               <input type="hidden" name="ai_thinking_seconds" value="5" data-thinking-input>
             </span>
-            <p class="text-xs text-gray-500">Target pace for your AI�s moves. Actual time depends on how your model is hosted.</p>
+            <p class="text-xs text-gray-500">Target pace for your AI�s moves.</p>
             <button type="submit"
                     class="btn-brand text-sm py-2.5 px-8 w-full sm:w-auto text-center block sm:inline-block">
               ? Register
@@ -561,23 +561,6 @@
     };
   }
   connectWS();
-
-  {% if is_participant and tournament.status == "open" or is_participant and tournament.status == "full" %}
-  /* ?? Registration-period anti-cheat poll ??????????????????????
-     While waiting for the tournament to start, periodically ping the
-     server so the SHA/repo audit runs even without page reloads. If
-     the audit disqualifies this user, the server redirects to the
-     disqualified page and we follow it. */
-  setInterval(() => {
-    fetch(window.location.pathname, { redirect: 'follow', headers: { 'X-Sha-Poll': '1' } })
-      .then((r) => {
-        if (r.redirected && r.url.indexOf('/disqualified/') !== -1) {
-          window.location.href = r.url;
-        }
-      })
-      .catch(() => {});
-  }, 16000);
-  {% endif %}
 
   function handleMessage(data) {
     switch (data.type) {

@@ -114,8 +114,7 @@ class JoinGeoGateTest(JoinTermsTestBase):
 
     def _join_from(self, t, terms, country):
         """POST the join form; *country* is what the IP lookup returns."""
-        from apps.tournaments.tests.test_terms_join import PASS_GATES
-        with PASS_GATES[0], PASS_GATES[1], mock.patch(LOOKUP, return_value=country):
+        with mock.patch(LOOKUP, return_value=country):
             return self.client.post(
                 f"/tournaments/{t.pk}/join/", data=self.shown(terms, **self.ALL),
                 HTTP_X_FORWARDED_FOR=PUBLIC_IP,
@@ -176,12 +175,10 @@ class JoinGeoGateTest(JoinTermsTestBase):
         self.set_country("IN")
         t, terms = self._setup(Tournament.Type.GLADIATORMANIA, ["IN"], "m-off")
         with mock.patch(LOOKUP) as lookup:
-            from apps.tournaments.tests.test_terms_join import PASS_GATES
-            with PASS_GATES[0], PASS_GATES[1]:
-                self.client.post(
-                    f"/tournaments/{t.pk}/join/", data=self.shown(terms, **self.ALL),
-                    HTTP_X_FORWARDED_FOR=PUBLIC_IP,
-                )
+            self.client.post(
+                f"/tournaments/{t.pk}/join/", data=self.shown(terms, **self.ALL),
+                HTTP_X_FORWARDED_FOR=PUBLIC_IP,
+            )
             lookup.assert_not_called()
         row = TournamentParticipant.objects.get(tournament=t, user=self.user)
         self.assertEqual((row.join_country_code, row.geo_eligible), ("", None))

@@ -24,34 +24,34 @@ All the others can be done on a laptop.
 
 ## A. Visitors
 
-### T1. New visitor on a phone: home page to a finished match (do it once per game)
+### T1. New visitor on a phone: home page to a saved fighter (do it once per game)
 
-Goal: **under 2 minutes**, no code, no Hugging Face. Use a private tab, signed out, on the phone. Repeat for
+Goal: **under 2 minutes**, no code. Use a private tab, signed out, on the phone. Repeat for
 Chess, Breakthrough, Israelis and Israelis Hold'em.
 
 - [ ] Chess  - [ ] Breakthrough  - [ ] Israelis  - [ ] Israelis Hold'em
 
 1. **Do this:** Start the stopwatch. Open the home page.
-   **You should see:** "No code: create skills" with a **Build your fighter** button, and "For coders: upload a model" with **Upload a Hugging Face model**.
+   **You should see:** "No code: create skills" with a **Build your fighter** button, and "Already have a fighter file?" with **Upload a fighter file**.
 2. **Do this:** Tap **Build your fighter**. Pick the game.
-   **You should see:** The builder with ready-made fighters and skill cards. No code and no sign-in is asked yet.
-3. **Do this:** Pick a ready-made fighter (or tick a skill and move its slider). Tap **Fight now**.
-   **You should see:** "Getting ready...", then the replay page with a board.
-4. **Do this:** Tap **Play**. Watch until the end.
-   **You should see:** Moves on the board, messages like "Turn 14: Queen Hunter +5", and a result at the end. After the last move, **Rematch** and **Change a skill** appear.
+   **You should see:** The builder with skill cards. No code is asked. Saving asks you to sign in.
+3. **Do this:** Sign in, pick skills, name the fighter and tap **Save fighter**.
+   **You should see:** You land on your profile, on **My fighters**. A message says the fighter was saved. **No fight starts.**
+4. **Do this:** Open the lobby and start a game against ShiRi with that fighter.
+   **You should see:** The fighter plays the moves.
 5. **Do this:** Stop the stopwatch.
    **You should see:** Under 2 minutes in total. Write the time here: ______
 6. **Do this:** Look at every page you passed.
-   **You should see:** No "JSON", "endpoint", "repo" or "hash". Nothing asks for a Hugging Face account.
+   **You should see:** No "JSON", "endpoint", "repo" or "hash" on the no-code pages.
 
-### T2. Builder: sliders, rematch and change a skill
+### T2. Builder: sliders and change a skill
 
 1. **Do this:** In the builder, turn on 1 skill. Move its slider to the far left and to the far right.
    **You should see:** The sentence next to it changes with the slider, from -10 to 10. You cannot pick more than 5 skills (a clear message tells you).
-2. **Do this:** Turn off every skill and tap **Fight now**.
+2. **Do this:** Turn off every skill and tap **Save fighter**.
    **You should see:** A plain message telling you to pick at least one skill. No error page.
-3. **Do this:** Finish a fight. Tap **Change a skill**, change one thing, fight again. Then tap **Rematch**.
-   **You should see:** The builder keeps your choices. The rematch starts a new fight with the same fighters.
+3. **Do this:** Open a replay of a challenge. Tap **Change a skill**, change one thing and save.
+   **You should see:** The builder keeps your choices. The save is a new version of the same fighter.
 
 ### T3. "Make it with your own AI"
 
@@ -85,26 +85,10 @@ Make four small files on your computer (any text editor): **good.json** (use a f
 5. **Do this:** Upload a picture or a .zip.
    **You should see:** A plain message. No error page.
 
-### T5. Guest: try a fight, then sign up and keep the fighter
+### T5. Guests
 
-Use a private tab on the laptop, signed out. Use an email address you can read.
-
-1. **Do this:** Open `/skills/new/`. Build a fighter. Tap **Fight now**.
-   **You should see:** The fight and the replay work without signing in.
-2. **Do this:** Tap **Save fighter** (or **Sign in to save**) before signing up.
-   **You should see:** You are asked to sign in or sign up. Nothing is saved yet.
-3. **Do this:** On the fight page, tap **Sign up free**. Fill in the form.
-   **You should see:** A page saying an email was sent.
-4. **Do this:** Open the email. Click the activation link **in the same browser**.
-   **You should see:** The account is active.
-5. **Do this:** Sign in. Open `/skills/`.
-   **You should see:** A button **Save <your fighter's name>**. Tap it.
-6. **Do this:** Check My fighters.
-   **You should see:** The fighter is listed with its skills.
-7. **Do this:** Repeat steps 1 to 5, but open the activation link in a **different browser** than the one where you built the fighter.
-   **You should see:** The account works, but the fighter may not be offered (it waited in the first browser). Write down what you see.
-7. **Do this:** As a guest, try to open `/skills/` and `/skills/arena/`.
-   **You should see:** Guests can build and fight, but cannot save, edit, delete, publish or challenge.
+1. **Do this:** Use "Play now" as a guest. Try to open `/skills/new/`, `/skills/` and `/skills/arena/`.
+   **You should see:** Guests can read the guide and play Israelis games, but cannot build, save, upload, publish or challenge.
 
 ---
 
@@ -114,8 +98,8 @@ Use a private tab on the laptop, signed out. Use an email address you can read.
 
 Sign in as Ana. Use any game.
 
-1. **Do this:** Build and save a fighter named "Alpha" with 2 skills. Tap **Fight now** and let it finish.
-   **You should see:** "Saved Alpha. Here is its first fight."
+1. **Do this:** Build and save a fighter with 2 skills.
+   **You should see:** You land on your profile and a message says it was saved. No fight starts.
 2. **Do this:** In My fighters tap **Edit**, change one slider, tap **Save changes**.
    **You should see:** "Saved Alpha as version 2."
 3. **Do this:** Tap **Version history**.
@@ -183,11 +167,9 @@ Do this on top of T7 for Israelis Hold'em. Open the browser's developer tools (F
 
 ### T9. Rate limits
 
-Defaults: 30 saves/hour, 20 uploads/hour, 30 pastes/hour, 30 fights/hour for an account, 10 fights/hour for a guest on one internet address, 10 challenges/hour, 10 challenges per target fighter/hour, 10 reports/hour. Also: at most 3 fights waiting at once per user. (Ask a developer to lower `SKILLS_RATE_LIMITS` on staging to make this quick.)
+Defaults: 30 saves/hour, 20 uploads/hour, 30 pastes/hour, 10 challenges/hour, 10 challenges per target fighter/hour, 10 reports/hour. Also: at most 3 fights waiting at once per user. (Ask a developer to lower `SKILLS_RATE_LIMITS` on staging to make this quick.)
 
-1. **Do this:** As a guest (private tab), tap **Fight now** again and again, until it stops.
-   **You should see:** After about 10 fights: "You are starting fights too quickly. Wait a few minutes, then try again." No error page.
-2. **Do this:** As Ana, start fights quickly one after another.
+1. **Do this:** As Ana, send challenges quickly one after another.
    **You should see:** At most 3 waiting at once: "You already have 3 fights waiting. Wait for one to finish, then try again." (This one is fully proven only in T19.) Later, the "too quickly" message.
 3. **Do this:** Save many fighters in a row (change the name each time).
    **You should see:** After about 30 saves: "You are saving too quickly. Wait a few minutes, then save again."
@@ -226,20 +208,20 @@ Use Ana and Ben, one published fighter each, both accepting challenges.
 
 ## E. Existing parts must work as before
 
-### T12. Hugging Face upload
+### T12. Skill file upload and choosing a fighter
 
-Part A (laptop) - [ ] Part B **[PROD-LIKE]** (real download, real worker) - [ ]
+Part A (laptop) - [ ] Part B **[PROD-LIKE]** (real worker) - [ ]
 
-1. **Do this:** Open `/how-to-upload/`, then your profile, tab **Gladiator**. Pick a game. Enter your Hugging Face model name and data name. Tap **Save and check**.
-   **You should see:** The same steps and messages as before the skills work. The model is checked and shown as ready.
-2. **Do this:** Join a game or tournament with that model.
-   **You should see:** It plays as before.
-3. **Do this:** Check the home page link **Upload a Hugging Face model**.
-   **You should see:** It opens the how-to-upload page.
+1. **Do this:** Open your profile, tab **My skill files**. Upload a fighter file for one game (see `static/skills/examples/`).
+   **You should see:** The file is accepted and shown as the current file for that game. A file for another game, or a broken file, is refused with a clear message.
+2. **Do this:** With both a built fighter and a file for the same game, start a lobby game and a game against ShiRi.
+   **You should see:** You choose which fighter plays before the game starts. With only one, it is selected for you. With none, the game cannot start and links to the builder and the upload page.
+3. **Do this:** Change the file's skills (upload a new one) and look at your profile.
+   **You should see:** The counter for that game starts again at 0. A new name alone does not reset it.
 
 ### T13. Ratings, money tournaments and the lobby **[PROD-LIKE]**
 
-1. **Do this:** Play a rated game from the lobby with a model. Open the leaderboard.
+1. **Do this:** Play a rated game from the lobby with a fighter. Open the leaderboard.
    **You should see:** Ratings change as before. **Skill fights never change a rating** and never show on the leaderboard.
 2. **Do this:** Open `/tournaments/`. Read a money tournament page, the money terms, the prize and payout pages.
    **You should see:** Same rules, text, prizes, payouts and eligibility checks as before. No skill fighter can join.
@@ -269,7 +251,7 @@ Part A - [ ]  Part B **[PROD-LIKE]**: the same on the real admin site - [ ]
 
 ## F. Home page and comfort
 
-### T15. Home page: desktop, phone, light, dark, keyboard, reduced motion, recorded match
+### T15. Home page: desktop, phone, light, dark, keyboard, reduced motion, history board
 
 Do each on desktop (about 1280 px wide) **and** on the phone, in light and dark mode.
 
@@ -278,15 +260,13 @@ Do each on desktop (about 1280 px wide) **and** on the phone, in light and dark 
 1. **Do this:** Open the home page.
    **You should see:** Nothing overlaps or is cut off. Text is easy to read. Both main buttons are visible without hunting.
 2. **Do this:** Look at the game board.
-   **You should see:** A recorded chess match, Berserker vs Fortress. The note says it was played once and saved, not live.
-3. **Do this:** Tap **Play**, then pause, then loop.
-   **You should see:** The board moves, skill cards light up when they fire, and the controls work.
+   **You should see:** A replay of a famous chess game. The note says it is a historic game, not a match on this site.
+3. **Do this:** Pause and resume the replay.
+   **You should see:** The board moves and the pause control works.
 4. **Do this:** Keyboard only: press Tab through the whole home page, builder, fight page, My fighters, arena, and the publish switches. Use arrow keys on the replay. Press Enter or Space on switches and buttons.
    **You should see:** A visible focus mark on every control, in a sensible order. Nothing traps you.
 5. **Do this:** Turn on "reduce motion" in the operating system. Reload the home page and a fight page.
    **You should see:** Nothing plays by itself. The replay starts only when you press **Play**. The switches do not animate.
-6. **Do this:** Delete or rename `apps/core/data/home_match.json` on a test copy and reload.
-   **You should see:** The older board shows. No error. Put the file back.
 7. **Do this:** Open the builder, My fighters, Arena, My challenges and a fight page at desktop width, and at phone width, in dark mode too.
    **You should see:** The same colours, fonts and buttons as the rest of the site.
 
@@ -296,9 +276,9 @@ Do each on desktop (about 1280 px wide) **and** on the phone, in light and dark 
 
 ### T16. Fights finish with a real worker **[PROD-LIKE]**
 
-Part A: **Fight now** with your own fighter. Part B: a challenge between two accounts. - [ ] A  - [ ] B
+Part A: a challenge between two accounts. Part B: a game against ShiRi with your own fighter. - [ ] A  - [ ] B
 
-1. **Do this:** On staging with Redis and a running Celery worker, start a fight, then a challenge (Ana to Ben).
+1. **Do this:** On staging with Redis and a running Celery worker, send a challenge (Ana to Ben).
    **You should see:** The fight page shows "Getting ready...", then the replay. The challenge result is visible to both owners.
 2. **Do this:** Watch the worker log while you do this.
    **You should see:** The match runs in the worker, not in the web process.

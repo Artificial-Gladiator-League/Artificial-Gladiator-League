@@ -12,24 +12,17 @@
 # truth for stat/ELO updates.
 # ──────────────────────────────────────────────
 import logging
-import sys
-import threading
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.contrib.auth.signals import user_logged_in, user_logged_out
-import os
-import shutil
-from apps.games.model_preloader import preload_user_models, clear_user_models
-from django.conf import settings
-from pathlib import Path
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.utils import timezone
 
 from apps.games.chess_engine import compute_elo_deltas
 from apps.games.models import Game
-from apps.users.models import CustomUser, UserGameModel
+from apps.users.models import CustomUser
 from apps.games.israelis_holdem_engine import uses_models  # dispatches by game_type
 
 log = logging.getLogger(__name__)
@@ -165,8 +158,7 @@ def update_stats_after_game(sender, instance, **kwargs):
     white.save(update_fields=elo_fields + stat_fields)
     black.save(update_fields=elo_fields + stat_fields)
 
-    # Israelis human tables (Human vs Human) have no AI models: they never touch the
-    # UserGameModel rows, the legacy chess counters or the model-lock counter.
+    # Israelis human tables (Human vs Human) are played by people: they never touch the fighter counter.
     if not uses_models(instance):
         _broadcast_leaderboard_refresh(white, black)
         return
@@ -189,241 +181,6 @@ def update_stats_after_game(sender, instance, **kwargs):
         handle_game_result(instance)
 
 
-# ── Auto-pin SHA for legacy models on first finished game ──────
-
-def _auto_pin_legacy_sha(player, game_type: str) -> None:
-    """Resolve and persist ``approved_full_sha`` for a legacy UGM row.
-
-    Called after a finished Game when the player's UserGameModel for
-    *game_type* still has an empty ``approved_full_sha``. Mirrors the
-    write set performed by the ``pin_chess_model_shas`` management
-    command so manual backfill and signal-driven backfill stay in sync.
-
-    Errors are logged and swallowed — this must never crash the post_save
-    chain for a Game.
-    """
-    try:
-        from apps.users.integrity import _get_stored_token, _resolve_ref_sha
-        from apps.users.models import UserGameModel
-    except Exception:
-        log.exception("auto_pin: import failed")
-        return
-
-    try:
-        gm = UserGameModel.objects.filter(
-            user=player, game_type=game_type,
-        ).first()
-    except Exception:
-        log.exception("auto_pin: DB lookup failed for user=%s game=%s",
-                      getattr(player, "username", "?"), game_type)
-        return
-
-    if gm is None:
-        return
-    if (gm.approved_full_sha or "").strip():
-        return  # already pinned
-    repo_id = (gm.hf_model_repo_id or "").strip()
-    if not repo_id:
-        return
-
-    token = _get_stored_token(player) or ""
-    if not token:
-        log.info(
-            "auto_pin: skipped user=%s repo=%s — no HF token available",
-            getattr(player, "username", "?"), repo_id,
-        )
-        return
-
-    ref = (gm.submitted_ref or "main").strip() or "main"
-    repo_type = (gm.submission_repo_type or "model").strip() or "model"
-    try:
-        latest_sha = _resolve_ref_sha(repo_id, token, ref=ref, repo_type=repo_type)
-    except Exception:
-        log.exception("auto_pin: _resolve_ref_sha raised for repo=%s", repo_id)
-        return
-    if not latest_sha:
-        log.info("auto_pin: HF returned no sha for repo=%s ref=%s", repo_id, ref)
-        return
-
-    now = timezone.now()
-    gm.approved_full_sha = latest_sha
-    gm.original_model_commit_sha = gm.original_model_commit_sha or latest_sha
-    gm.last_known_commit_id = latest_sha
-    gm.model_integrity_ok = True
-    gm.last_model_validation_date = now.date()
-    if not gm.pinned_at:
-        gm.pinned_at = now
-    try:
-        gm.save(update_fields=[
-            "approved_full_sha",
-            "original_model_commit_sha",
-            "last_known_commit_id",
-            "model_integrity_ok",
-            "last_model_validation_date",
-            "pinned_at",
-        ])
-        log.info(
-            "auto_pin: pinned legacy SHA user=%s game=%s repo=%s sha=%s",
-            getattr(player, "username", "?"), game_type, repo_id, latest_sha[:12],
-        )
-    except Exception:
-        log.exception("auto_pin: save failed for user=%s repo=%s",
-                      getattr(player, "username", "?"), repo_id)
-
-
-@receiver(post_save, sender=Game)
-def auto_pin_sha_after_first_game(sender, instance, **kwargs):
-    """Backfill ``approved_full_sha`` the first time a finished Game is saved.
-
-    Targets legacy users whose UserGameModel still has an empty SHA. We
-    only run on terminal games and only for players whose SHA is missing,
-    so the HF lookup happens at most once per (user, game_type).
-    """
-    if instance.result in ("*", ""):
-        return
-    if getattr(instance, "is_guest_game", False):
-        return
-    if instance.white is None or instance.black is None:
-        return
-    game_type = getattr(instance, "game_type", "chess") or "chess"
-    if not uses_models(instance):
-        return  # Israelis human table: no AI model / SHA to pin
-    for player in (instance.white, instance.black):
-        try:
-            _auto_pin_legacy_sha(player, game_type)
-        except Exception:
-            log.exception(
-                "auto_pin_sha_after_first_game: unexpected error for user=%s",
-                getattr(player, "username", "?"),
-            )
-
-
-# ── Login-time model verification ──────────────
-
-def _verify_local_models_for_user(user) -> None:
-    """Verify committed local model files are present for all of the user's game models.
-
-    Replaces the old HF-download-based _preload_for_user().
-    No network I/O — reads only from the git-committed repo paths.
-
-    For each UserGameModel:
-      1. Call verify_local_files() — checks files exist and are non-empty.
-      2. Set local_path on the record if files are present.
-      3. Optionally run the full sandbox verification (scan + smoke test)
-         in a nested thread (non-blocking, best-effort).
-    """
-    try:
-        from django.conf import settings
-        from apps.games.local_inference import (
-            verify_local_files,
-            _game_type_dir,
-            verify_model as _verify_model,
-        )
-        from apps.users.models import UserGameModel
-
-        # Local-inference is opt-in. When it isn't required globally we
-        # still set local_path on success (cheap, harmless) but we do
-        # NOT warn / notify on missing files — those users run via the
-        # remote HF inference path and missing local files are expected.
-        local_required = bool(getattr(settings, "LOCAL_MODEL_REQUIRED", False))
-
-        game_models = UserGameModel.objects.filter(user=user)
-        if not game_models.exists():
-            log.info("[local] %s — no game models registered, skipping local file check", user.username)
-            return
-
-        for gm in game_models:
-            game_type = gm.game_type
-            ok, msg = verify_local_files(gm)
-            if not ok:
-                if local_required:
-                    log.warning(
-                        "[local] %s/%s — local files missing: %s",
-                        user.username, game_type, msg,
-                    )
-                    print(f"⚠️ [local] {user.username}/{game_type} — local files missing: {msg}")
-                    _notify_user_verification_failed(user, game_type, msg)
-                else:
-                    # Expected when local inference isn't enabled —
-                    # downgrade to info and skip the user notification.
-                    log.info(
-                        "[local] %s/%s — local files not present (local inference not required): %s",
-                        user.username, game_type, msg,
-                    )
-                continue
-
-            # Files exist — set local_path so inference can find them fast.
-            try:
-                gt_dir = _game_type_dir(gm.user_id, game_type)
-                if gm.local_path != str(gt_dir):
-                    gm.local_path = str(gt_dir)
-                    gm.save(update_fields=["local_path"])
-                    log.info(
-                        "[local] %s/%s — local_path set: %s",
-                        user.username, game_type, gt_dir,
-                    )
-            except Exception:
-                log.exception("[local] Failed to update local_path for %s/%s", user.username, game_type)
-
-            print(f"✅ [local] {user.username}/{game_type} — local model files confirmed at {gm.local_path}")
-
-            # Background verification (non-blocking, best-effort).
-            def _sandbox_verify(_gm=gm, _user=user):
-                try:
-                    passed, vmsg, _ = _verify_model(_gm)
-                    if passed:
-                        print(
-                            f"[local] {_user.username}/{_gm.game_type} "
-                            f"— verification passed"
-                        )
-                    else:
-                        print(
-                            f"[local] {_user.username}/{_gm.game_type} "
-                            f"— verification failed: {vmsg}"
-                        )
-                        _notify_user_verification_failed(_user, _gm.game_type, vmsg)
-                except Exception:
-                    log.exception(
-                        "[local] Verify failed for %s/%s",
-                        _user.username, _gm.game_type,
-                    )
-
-            t = threading.Thread(
-                target=_sandbox_verify,
-                daemon=True,
-                name=f"verify-{user.pk}-{game_type}",
-            )
-            t.start()
-
-    except Exception:
-        log.exception("[local] _verify_local_models_for_user failed for %s", getattr(user, "username", "?"))
-
-
-def _notify_user_verification_failed(user, game_type: str, error_msg: str):
-    """Send a WebSocket notification when model verification fails."""
-    try:
-        from channels.layers import get_channel_layer
-        from apps.core.consumers import notif_group_name
-
-        channel_layer = get_channel_layer()
-        async_to_sync(channel_layer.group_send)(
-            notif_group_name(user.pk),
-            {
-                "type": "send_notification",
-                "verb": f"{game_type}_verification_failed",
-                "actor": "",
-                "message": (
-                    f"⚠️ Your {game_type.title()} model failed verification: {error_msg}. "
-                    f"Please check your model repo and ensure it uses SafeTensors format."
-                ),
-                "url": "",
-                "unread_count": 0,
-            },
-        )
-    except Exception:
-        pass  # WebSocket broadcast is best-effort
-
-
 @receiver(user_logged_in)
 def clear_guest_logged_out_on_login(sender, request, user, **kwargs):
     """A guest who signs in again is back on the site: their games are no longer abandoned."""
@@ -431,51 +188,7 @@ def clear_guest_logged_out_on_login(sender, request, user, **kwargs):
         CustomUser.objects.filter(pk=user.pk).update(guest_logged_out_at=None)
 
 
-@receiver(user_logged_in)
-def preload_breakthrough_on_login(sender, request, user, **kwargs):
-    """Verify local model files for the user after login.
-
-    Runs in a background thread so login is never delayed or blocked.
-    Steps performed (all non-fatal):
-      1. Ensure per-user directory skeleton exists.
-      2. Verify committed local model files are present (no HF downloads).
-      3. Set local_path on each UserGameModel so inference can resolve
-         model directories without hitting the database repeatedly.
-
-    Note: HF snapshot_download() is NOT called here. All model files
-    must be pre-committed to user_models/user_{id}/{game}/model/.
-    """
-    if user is None:
-        return
-    if getattr(user, "is_instant_guest", False):
-        return  # instant guests have no models: no folders, no verification
-
-    user_pk = getattr(user, "pk", None)
-    if user_pk is None:
-        return
-
-    def _background():
-        try:
-            # Ensure per-user dirs exist (creates placeholders if absent).
-            try:
-                from apps.users.model_lifecycle import ensure_user_dirs
-                ensure_user_dirs(user_pk)
-            except Exception:
-                log.exception("Failed to ensure user dirs for user=%s on login", user_pk)
-
-            # Verify local committed model files and update local_path.
-            _verify_local_models_for_user(user)
-
-        except Exception:
-            log.exception(
-                "Background login task failed for user %s", getattr(user, "username", "?"),
-            )
-
-    t = threading.Thread(target=_background, daemon=True, name=f"local-login-{user_pk}")
-    t.start()
-
-
-# ── Logout handler (no-op — zero persistent storage) ──
+# ── Logout handlers ──
 
 @receiver(user_logged_out)
 def on_user_logged_out_presence(sender, request, user, **kwargs):
@@ -490,65 +203,13 @@ def on_user_logged_out_presence(sender, request, user, **kwargs):
 
 
 @receiver(user_logged_out)
-def clear_breakthrough_on_logout(sender, request, user, **kwargs):
-    """Clean up cached model files on logout.
-
-    Always runs ``cleanup_for_user`` directly in a background thread so
-    it works regardless of whether a Celery worker is running.
-    """
-    if user is None:
+def mark_guest_logged_out(sender, request, user, **kwargs):
+    """A guest who logs out leaves their games behind: they are deleted once every guest who played them has left."""
+    if user is None or not getattr(user, "is_guest", False) or getattr(user, "pk", None) is None:
         return
     try:
-        user_id = getattr(user, "pk", None)
-        if user_id is None:
-            return
-
-        if getattr(user, "is_guest", False):
-            # Synchronous; leaves everything in place while the guest is in a game.
-            from apps.users.guest_lifecycle import delete_abandoned_guest_israelis_games, delete_guest_snapshots
-            CustomUser.objects.filter(pk=user_id).update(guest_logged_out_at=timezone.now())
-            delete_abandoned_guest_israelis_games()
-            delete_guest_snapshots(user_id)
-            return
-
-        try:
-            from apps.users.model_lifecycle import delete_hf_cache_for_user
-            delete_hf_cache_for_user(user_id)
-        except Exception:
-            log.exception("Failed to remove HF cache for user %s on logout", user.username)
-
-        try:
-            clear_user_models(user_id)
-            log.info("Removed preloaded models for user %s on logout", user.username)
-        except Exception:
-            log.exception("Failed to remove preloaded models for user %s on logout", user.username)
+        from apps.users.guest_lifecycle import delete_abandoned_guest_israelis_games
+        CustomUser.objects.filter(pk=user.pk).update(guest_logged_out_at=timezone.now())
+        delete_abandoned_guest_israelis_games()
     except Exception:
-        log.exception("Failed to start logout cleanup for user %s", getattr(user, "username", "?"))
-
-
-# ── Ensure per-user dirs created on user creation and on new UserGameModel ──
-@receiver(post_save, sender=CustomUser)
-def create_user_dirs_on_create(sender, instance, created, **kwargs):
-    if not created:
-        return
-    if getattr(instance, "is_instant_guest", False):
-        return  # instant guests never get model folders
-    try:
-        from apps.users.model_lifecycle import ensure_user_dirs
-        ensure_user_dirs(instance.pk)
-        log.info("Ensured model dirs for new user %s", instance.pk)
-    except Exception:
-        log.exception("Failed to create user dirs for %s", instance.pk)
-
-
-@receiver(post_save, sender=UserGameModel)
-def ensure_game_dirs_on_gamemodel_create(sender, instance, created, **kwargs):
-    if not created:
-        return
-    try:
-        from apps.users.model_lifecycle import ensure_user_dirs
-        ensure_user_dirs(instance.user_id)
-        log.info("Ensured model dirs for user %s game %s", instance.user_id, instance.game_type)
-    except Exception:
-        log.exception("Failed to ensure game dirs for user %s game %s", instance.user_id, instance.game_type)
-
+        log.exception("Failed to record the logout of guest %s", getattr(user, "username", "?"))

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Tournament Terms — {{ tournament.name }}{% endblock %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Artificial Gladiator League – {{ tournament.name }} | agladiator.com{% endblock %}
 
 {% block content %}
 <div class="animate-fade-in max-w-2xl mx-auto">
@@ -180,6 +181,7 @@
   <!-- Acceptance form -->
   <form method="post" action="{% url 'tournaments:join' tournament.pk %}">
     {% csrf_token %}
+    {% include "tournaments/_fighter_pick.html" %}
 
     {% if tournament.join_password %}
     <div class="rounded-lg border border-purple-700/50 bg-purple-900/20 p-4 mb-5">

@@ -41,19 +41,14 @@ class ExperimentalMenuTests(TestCase):
         for blocked in ("Arenas", "Ranks", "Profile"):
             self.assertNotIn(blocked, bar)
 
-    def test_registered_user_and_hf_guest_see_no_menu_and_full_bar(self):
+    def test_registered_user_sees_no_menu_and_full_bar(self):
         registered = User.objects.create_user("reg", password="x")
-        hf_guest = User.objects.create_user(
-            "hfg", password=None, is_guest=True, hf_sub="sub-hfg",
-            guest_expires_at=timezone.now() + timezone.timedelta(days=3),
-        )
-        for user in (registered, hf_guest):
-            html = self._lobby(user)
-            self.assertNotIn("Experimental games", html)
-            self.assertNotIn('id="mobilePlayBtn"', html)
-            bar = html.split('class="mobile-bottom-nav"')[1].split("</nav>")[0]
-            for item in ("Arenas", "Ranks", "Profile"):
-                self.assertIn(item, bar)
+        html = self._lobby(registered)
+        self.assertNotIn("Experimental games", html)
+        self.assertNotIn('id="mobilePlayBtn"', html)
+        bar = html.split('class="mobile-bottom-nav"')[1].split("</nav>")[0]
+        for item in ("Arenas", "Ranks", "Profile"):
+            self.assertIn(item, bar)
 
     def test_plain_logged_out_lobby_has_no_instant_parts(self):
         html = Client().get(reverse("games:lobby")).content.decode()
@@ -77,8 +72,8 @@ class InstantGamesArePublicTests(TestCase):
     def test_ongoing_lists_show_instant_games_to_everyone(self):
         from apps.games.views import _build_ongoing_games
 
-        for hf_guest in (False, True):  # registered / logged-out / instant guests, and Hugging Face guests
-            items = _build_ongoing_games(hf_guest)
+        for other_guest in (False, True):  # registered / logged-out / instant guests, and any other guest
+            items = _build_ongoing_games(other_guest)
             self.assertEqual([g["pk"] for g in items], [self.game.pk])
             self.assertEqual((items[0]["white_name"], items[0]["black_name"]), (f"Guest #{self.a.pk}", f"Guest #{self.b.pk}"))
 

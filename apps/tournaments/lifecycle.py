@@ -1,17 +1,15 @@
-"""Generic tournament lifecycle / integrity-recovery manager.
+"""Generic tournament lifecycle recovery manager.
 
 Production data drifts: tournaments end up with status='open' but the
 start_time has passed and they have enough participants; or they are
-ONGOING with current_round=0 and no matches; or matches were generated
-but no SHA baseline was pinned. This module provides a single
-idempotent entry point that fixes all of those cases and re-arms the
-anti-cheat audit chain.
+ONGOING with current_round=0 and no matches. This module provides a single
+idempotent entry point that fixes those cases.
 
 Public API
 ----------
 ``ensure_tournament_integrity(tournament) -> dict``
-    Inspect a single tournament, fix any inconsistencies, dispatch any
-    missing SHA work, and return a structured report.
+    Inspect a single tournament, fix any inconsistencies and return a
+    structured report.
 
 Used by:
     * The Celery task ``apps.tournaments.tasks.ensure_tournament_integrity``
@@ -38,7 +36,7 @@ def _safe_call(label: str, fn, *args, **kwargs):
 
 
 def ensure_tournament_integrity(tournament) -> dict:
-    """Fix any lifecycle/integrity inconsistencies on *tournament*.
+    """Fix any lifecycle inconsistencies on *tournament*.
 
     Steps (each is best-effort and isolated — a failure in one step
     does NOT abort the others):
@@ -48,24 +46,13 @@ def ensure_tournament_integrity(tournament) -> dict:
        may have raw strings that don't compare equal to the enum.
     2. If the tournament can be started (FULL, or OPEN past
        ``start_time`` with ≥ 2 players, non-QA), call
-       ``engine.start_tournament`` — which itself runs the pre-round
-       SHA check + dispatches the per-round audit.
+       ``engine.start_tournament``.
     3. If the tournament is ONGOING but ``current_round == 0`` (matches
-       never generated), call ``engine.generate_pairings(t, 1)``. That
-       hook also pins the round-1 baseline and schedules the per-round
-       integrity check.
-    4. If the tournament is ONGOING and there ARE matches but NO
-       baseline rows for the current round (audit infra was added
-       after the round started, or the prior baseline call crashed),
-       capture the baseline now AND fire a one-shot async audit pass
-       so every active participant is verified immediately.
-    5. Always (re-)dispatch ``pre_round_sha_check(tournament)`` on
-       ONGOING non-QA tournaments — this is idempotent and guarantees
-       the audit chain is armed even if Celery beat is currently down.
+       never generated), call ``engine.generate_pairings(t, 1)``.
 
     Returns a structured report ``dict`` so callers can print/log it.
     """
-    from apps.tournaments.models import Tournament, TournamentShaCheck
+    from apps.tournaments.models import Tournament
 
     report = {
         "tournament_id": tournament.pk,
@@ -93,14 +80,13 @@ def ensure_tournament_integrity(tournament) -> dict:
                 f"normalised_status:{normalised}",
             )
 
-    # Skip QA — it has its own lobby/ready flow and is exempt from audit.
+    # Skip QA — it has its own lobby/ready flow.
     if tournament.type == Tournament.Type.QA.value:
         report["actions"].append("skipped_qa")
         report["status_after"] = str(tournament.status)
         return report
 
     from apps.tournaments import engine as tengine
-    from apps.tournaments.sha_audit import capture_round_baseline
 
     # ── Step 2: auto-start eligible OPEN/FULL tournaments ───────
     can_auto_start = (
@@ -137,37 +123,6 @@ def ensure_tournament_integrity(tournament) -> dict:
         )
         tournament.refresh_from_db()
         report["actions"].append("generated_round_1")
-
-    # ── Step 4: ONGOING but missing baseline for current round ──
-    if (
-        tournament.status == Tournament.Status.ONGOING.value
-        and tournament.current_round >= 1
-    ):
-        rnum = tournament.current_round
-        has_baseline = TournamentShaCheck.objects.filter(
-            tournament=tournament,
-            round_num=rnum,
-            context=TournamentShaCheck.Context.ROUND_START,
-        ).exists()
-        if not has_baseline:
-            pinned = _safe_call(
-                "capture_round_baseline_recovery",
-                capture_round_baseline, tournament, rnum,
-            )
-            if pinned is not None:
-                report["actions"].append(
-                    f"recovered_baseline_round_{rnum}"
-                )
-
-        # ── Step 5: always (re-)arm the audit chain ─────────────
-        dispatched = _safe_call(
-            "pre_round_sha_check",
-            tengine.pre_round_sha_check, tournament,
-        )
-        if dispatched:
-            report["actions"].append(
-                f"dispatched_audits:{len(dispatched)}",
-            )
 
     report["status_after"] = str(tournament.status)
     report["current_round_after"] = tournament.current_round

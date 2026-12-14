@@ -629,9 +629,9 @@ def client_view(state: dict) -> dict:
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Model interface (users' models in the sandbox)
+#  Move interface (the answer a fighter gives)
 #
-#  A model's get_move(state, fen, player) receives
+#  A fighter's move function receives
 #  ``fen`` = "israelis <w|b> <json>"; the JSON is
 #  the board view plus "decision" and "legal":
 #    "tile" → answer a tile from the hand, "35"
@@ -640,7 +640,7 @@ def client_view(state: dict) -> dict:
 #    "done" → answer "done"
 #  The draft is never a model decision (the
 #  server deals tiles at random), and the platform
-#  presses Done for a model automatically.
+#  presses Done for a fighter automatically.
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 DECISION_TILE, DECISION_MOVE, DECISION_DONE = "tile", "move", "done"
 

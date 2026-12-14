@@ -1,7 +1,5 @@
 import json
 import logging
-import shutil
-from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
@@ -36,46 +34,13 @@ from .forms import (
 )
 from .countries import country_name as _country_name
 from .gladiator import NAME_TAKEN_MESSAGE
-from .diagnostics import get_missing_model_message
-from .models import CustomUser, DiagnosticRun, GDPRRequest, UserGameModel, validate_hf_repo_id
-from .repo_id import normalize_hf_repo_id
+from .models import CustomUser, GDPRRequest
 from .guests import registered_required, is_guest, guest_blocked_response
-from .guided_steps import build_steps, next_step_line
 from apps.games.models import Game
 from apps.skills import mine as skill_mine
 from apps.tournaments.models import Match
 
 log = logging.getLogger(__name__)
-
-# ── Hugging Face Hub — optional; graceful fallback if not installed ──────────
-try:
-    from huggingface_hub import HfApi, hf_hub_download
-    from huggingface_hub.utils import (
-        EntryNotFoundError,
-        GatedRepoError,
-        HfHubHTTPError,
-        LocalEntryNotFoundError,
-        RepositoryNotFoundError,
-    )
-    _HF_AVAILABLE = True
-except ImportError:
-    _HF_AVAILABLE = False
-    # Sentinel classes keep except-clauses valid even when the library is absent.
-    class _MissingHfImport(Exception):
-        pass
-    HfApi = None  # type: ignore[assignment,misc]
-    hf_hub_download = None  # type: ignore[assignment]
-    GatedRepoError = _MissingHfImport  # type: ignore[assignment,misc]
-    HfHubHTTPError = _MissingHfImport  # type: ignore[assignment,misc]
-    EntryNotFoundError = _MissingHfImport  # type: ignore[assignment,misc]
-    LocalEntryNotFoundError = _MissingHfImport  # type: ignore[assignment,misc]
-    RepositoryNotFoundError = _MissingHfImport  # type: ignore[assignment,misc]
-    log.warning(
-        "huggingface_hub is not installed — HF model validation and file-status "
-        "endpoints will be unavailable. Install it with: "
-        "pip install 'huggingface-hub>=0.20,<1.0'"
-    )
-
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  User Search (autocomplete for navbar)
@@ -322,22 +287,9 @@ def activate(request, uidb64, token):
 
     if user is not None and account_activation_token.check_token(user, token):
         # Atomic: only activates if still inactive — prevents race conditions
-        updated = CustomUser.objects.filter(pk=user.pk, is_active=False).update(
-            is_active=True,
-            last_model_validation_date=timezone.now().date(),
-        )
+        updated = CustomUser.objects.filter(pk=user.pk, is_active=False).update(is_active=True)
         if updated:
             user.refresh_from_db()
-            # Preload models before finalizing login (non-blocking).
-            try:
-                from apps.games.model_preloader import preload_user_models
-                try:
-                    preload_user_models(user.pk)
-                except Exception as e:
-                    log.exception("Preload failed (non-critical) during activation for user %s: %s", user.pk, e)
-            except Exception:
-                log.exception("Model preload import failed during activation for user %s", user.pk)
-
             login(request, user)
             messages.success(request, "Your account has been activated! Welcome.", extra_tags="activation")
             return redirect("games:lobby")
@@ -364,172 +316,12 @@ def _check_duplicate_ip(ip: str, new_user):
     )
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  AI Models (per-game configuration)
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-def _check_repo_id_shape(repo_id: str):
-    """Return an error string if *repo_id* isn't a valid 'owner/repo' shape. None on success.
-
-    Delegates to the shared ``validate_hf_repo_id`` so pasted Space URLs get
-    the specific "not the Space URL" message instead of a generic format error.
-    """
-    try:
-        validate_hf_repo_id(repo_id)
-        return None
-    except ValidationError as exc:
-        return exc.messages[0]
-
-
-def validate_hf_repo(repo_id: str, repo_type: str = "model") -> None:
-    """Validate that *repo_id* exists on Hugging Face and meets its type's rule.
-
-    - repo_type="model": must exist and be GATED (access-requests enabled).
-    - repo_type="dataset": must exist and be PUBLIC (readable anonymously).
-
-    Raises ``django.core.exceptions.ValidationError`` with a single clean,
-    user-facing message on failure. Returns ``None`` on success.
-    """
-    if not _HF_AVAILABLE:
-        log.warning("huggingface_hub not installed — skipping HF validation for %s", repo_id)
-        return
-
-    if repo_type == "dataset":
-        not_found_hint = "make sure it is public"
-    else:
-        not_found_hint = "make sure it is gated"
-
-    api = HfApi()
-    try:
-        info = api.repo_info(repo_id, repo_type=repo_type, expand=["gated"], token=False)
-    except RepositoryNotFoundError:
-        raise ValidationError(
-            f"Repository '{repo_id}' was not found on Hugging Face. "
-            f"Check the repo ID and {not_found_hint}."
-        )
-    except GatedRepoError:
-        if repo_type == "dataset":
-            raise ValidationError(
-                f"Repository '{repo_id}' is gated. Your data repo must be set to "
-                "public on Hugging Face so it can be read anonymously."
-            )
-        return  # model: anonymous call blocked → gated, as required
-    except HfHubHTTPError as exc:
-        response = getattr(exc, "response", None)
-        log.warning(
-            "HF API error validating %s repo %s: status=%s body=%s error=%s",
-            repo_type, repo_id,
-            getattr(response, "status_code", "?"),
-            getattr(response, "text", "?"),
-            exc,
-        )
-        raise ValidationError(
-            "Could not reach Hugging Face to verify the repository. Please try again in a moment."
-        )
-
-    # Anonymous call succeeded (repo is publicly readable) — enforce per-type rule.
-    if repo_type == "model" and not getattr(info, "gated", None):
-        raise ValidationError(
-            f"Repository '{repo_id}' is public — please set it to GATED "
-            "(enable 'Access Requests' in repo Settings) before connecting it."
-        )
-
-
-def _check_repo_is_gated(repo_id: str):
-    """Return an error string if *repo_id* fails either gating or platform-access checks.
-
-    Two checks are performed in order:
-      1. The repo must exist and be gated — see ``validate_hf_repo``.
-      2. The platform account (ArtificialGladiatorLeague) must have been
-         granted access.  We verify by retrying model_info with the platform
-         token; a second GatedRepoError means the user hasn't approved us yet.
-
-    Returns None when both checks pass.
-    """
-    try:
-        if not _HF_AVAILABLE:
-            log.warning("huggingface_hub not installed — skipping gated-repo check for %s", repo_id)
-            return None
-
-        try:
-            validate_hf_repo(repo_id, repo_type="model")
-        except ValidationError as exc:
-            return exc.messages[0]
-
-        api = HfApi()
-
-        # ── Confirm platform account has approved access ───
-        _NOT_APPROVED = (
-            "Required: Grant Access to Our Platform Account — "
-            "your repo must be Gated and you must approve 'ArtificialGladiatorLeague' "
-            "in the Access Settings of your Hugging Face repo, "
-            "otherwise your submission will be rejected."
-        )
-        platform_token = settings.HF_PLATFORM_TOKEN or None
-        if platform_token:
-            try:
-                api.model_info(repo_id, token=platform_token)
-                # Success — platform account has access
-            except GatedRepoError:
-                # Explicitly a gated-access denial
-                return _NOT_APPROVED
-            except HfHubHTTPError as exc:
-                # HF sometimes raises a plain 403 HfHubHTTPError instead of
-                # the GatedRepoError subclass when a token is present but not
-                # approved — treat any 403 as "not approved".
-                status = getattr(getattr(exc, "response", None), "status_code", None)
-                if status == 403:
-                    return _NOT_APPROVED
-                log.warning("Platform token access check failed for %s: %s", repo_id, exc)
-                # Fail open for other HTTP errors (5xx, timeouts, etc.)
-            except RepositoryNotFoundError as exc:
-                log.warning("Platform token access check — repo not found for %s: %s", repo_id, exc)
-                # Fail open
-        else:
-            log.warning("HF_PLATFORM_TOKEN not set — skipping platform-access check for %s", repo_id)
-
-        return None
-
-    except Exception as exc:
-        log.warning("Unexpected error in _check_repo_is_gated for %s: %s", repo_id, exc)
-        return None  # fail open so a transient error doesn't permanently block submission
-
-
-def _check_data_repo(data_repo_id: str):
-    """Return an error string if *data_repo_id* doesn't exist or isn't public. None on success."""
-    if not data_repo_id or not _HF_AVAILABLE:
-        return None
-    try:
-        validate_hf_repo(data_repo_id, repo_type="dataset")
-        return None
-    except ValidationError as exc:
-        return exc.messages[0]
-    except Exception as exc:
-        log.warning("Unexpected error validating data repo %s: %s", data_repo_id, exc)
-        return None  # fail open so a transient error doesn't permanently block submission
-
-
 GAME_TYPES = [
     {"type": "chess", "label": "Chess"},
     {"type": "breakthrough", "label": "Breakthrough"},
     {"type": "israelis", "label": "Israelis"},
     {"type": "israelis_holdem", "label": "Israelis Hold'em"},
 ]
-
-
-def _schedule_model_preload(user_id):
-    """Fetch the user's approved model revisions now; Celery first, direct call as fallback."""
-    try:
-        from apps.users.tasks import preload_user_models_task
-        preload_user_models_task.delay(user_id)
-        return
-    except Exception:
-        log.warning("Could not enqueue model preload for user=%s; running it directly", user_id, exc_info=True)
-    try:
-        from apps.games.model_preloader import preload_user_models
-        preload_user_models(user_id)
-    except Exception:
-        log.exception("Model preload failed for user=%s", user_id)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -540,76 +332,9 @@ class UserLoginView(LoginView):
     authentication_form = StyledLoginForm
     redirect_authenticated_user = True
 
-    def form_valid(self, form):
-        # Attempt to preload models before finalizing login, but do not block.
-        user = getattr(form, "get_user", lambda: None)()
-        try:
-            if user and getattr(user, "pk", None) is not None:
-                from apps.games.model_preloader import preload_user_models, ensure_user_folders
-                try:
-                    preload_user_models(user.pk)
-                except Exception as e:
-                    # Log a warning and ensure minimal folders exist so login proceeds.
-                    log.warning("Preload failed for user %s: %s", getattr(user, "pk", None), e)
-                    try:
-                        ensure_user_folders(user.pk)
-                    except Exception:
-                        log.exception("ensure_user_folders failed for user %s", getattr(user, "pk", None))
-        except Exception:
-            log.exception("Model preload import failed during login for user %s", getattr(user, "pk", None))
-
-        # Proceed with regular login now that models are preloaded
-        response = super().form_valid(form)
-
-        # Best-effort: create a per-session live models directory for this user.
-        try:
-            user = getattr(self.request, "user", None)
-            if user and getattr(user, "pk", None) is not None:
-                live_root = getattr(settings, "LIVE_MODELS_ROOT", None)
-                if live_root:
-                    live_dir = Path(live_root) / f"user_{user.pk}"
-                    live_dir.mkdir(parents=True, exist_ok=True)
-                    try:
-                        (live_dir / ".placeholder").write_text("Live models dir\n")
-                    except Exception:
-                        # Non-fatal; directory existence is the important part
-                        pass
-        except Exception:
-            log.exception("Failed to create live models directory for user on login")
-
-        return response
-
 
 class UserLogoutView(LogoutView):
     next_page = "/"
-
-    def dispatch(self, request, *args, **kwargs):
-        # Best-effort: remove the per-session live models directory for this user.
-        try:
-            user = getattr(request, "user", None)
-            if user and getattr(user, "pk", None) is not None:
-                live_root = getattr(settings, "LIVE_MODELS_ROOT", None)
-                if live_root:
-                    live_dir = Path(live_root) / f"user_{user.pk}"
-                    if live_dir.exists():
-                        shutil.rmtree(live_dir, ignore_errors=True)
-        except Exception:
-            log.exception("Failed to remove live models directory for user on logout")
-
-        # Logout cleanup is also scheduled by the user_logged_out signal in
-        # apps.users.signals which captures the user id and schedules
-        # `cleanup_on_logout` asynchronously.
-        # As a best-effort additional cleanup, remove preloaded models now.
-        try:
-            if user and getattr(user, "pk", None) is not None and not is_guest(user):
-                from apps.games.model_preloader import clear_user_models
-                try:
-                    clear_user_models(user.pk)
-                except Exception:
-                    log.exception("Best-effort clear_user_models failed for user %s", user.pk)
-        except Exception:
-            log.exception("Could not perform best-effort clear_user_models")
-        return super().dispatch(request, *args, **kwargs)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -722,259 +447,6 @@ def public_profile(request, username):
         "friends_list": profile_user.friends.only("pk", "username", "elo", "last_login"),
         **_rivalry_context(profile_user),
     })
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Breakthrough file-status helper
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-def _build_breakthrough_file_status(user, gm):
-    """Fetch config_model.json and config_data.json to build file status lists.
-
-    Uses the exact pinned revision from the UserGameModel:
-      1. ``approved_full_sha`` (immutable commit)
-      2. ``submitted_ref`` (branch/tag chosen at submission)
-      3. ``"main"`` as last resort
-    """
-    import json as _json
-    from apps.users.hf_oauth import get_user_hf_token
-
-    if not _HF_AVAILABLE:
-        log.warning("huggingface_hub not installed — file status unavailable for user=%s", user.username)
-        return {
-            "model_files": [],
-            "data_files": [],
-            "model_error": "huggingface_hub is not installed on this server.",
-            "data_error": "",
-            "revision_used": "N/A",
-        }
-
-    model_files = []
-    data_files = []
-    model_error = ""
-    data_error = ""
-    found_any = False
-
-    # For profile display we use ONLY the platform-level read token
-    # (HF_PLATFORM_TOKEN) rather than any user's personal token.
-    # This ensures we only use a read-only token when rendering
-    # profile.html.
-    platform_token = settings.HF_PLATFORM_TOKEN or None
-    hf_data_repo_id = (gm.hf_data_repo_id or "").strip()
-
-    # Determine the correct revision for this user's model
-    revision = gm.approved_full_sha or gm.submitted_ref or "main"
-
-    # Model repo (gated — needs token)
-    try:
-        api = HfApi()
-        # Use only the platform token (read-only) for profile checks.
-        tokens_to_try = [platform_token] if platform_token else [None]
-
-        repo_files = None
-        token_used = None
-        last_exc = None
-
-        for tkn in tokens_to_try:
-            try:
-                repo_files = api.list_repo_files(
-                    repo_id=gm.hf_model_repo_id,
-                    revision=revision,
-                    token=tkn,
-                )
-                token_used = tkn
-                break
-            except RepositoryNotFoundError as exc:
-                # Could be not found or lack of access with this token — try next
-                last_exc = exc
-                continue
-            except HfHubHTTPError as exc:
-                # Revision not found or permission issue — try next token
-                last_exc = exc
-                # If it's clearly a revision-not-found, expose that to the caller
-                exc_str = str(exc)
-                if "404" in exc_str or "RevisionNotFound" in exc_str:
-                    raise EntryNotFoundError(
-                        f"Revision '{revision}' not found in repo '{gm.hf_model_repo_id}'."
-                    )
-                continue
-
-        if repo_files is None:
-            # Could not access the repo with any token
-            model_error = f"Model repo '{gm.hf_model_repo_id}' not found or you lack access."
-            # If we have a platform token, try to determine the platform username
-            try:
-                if platform_token:
-                    platform_api = HfApi(token=platform_token)
-                    who = platform_api.whoami()
-                    plat_name = (who and (who.get("name") or who.get("login"))) or None
-                else:
-                    plat_name = None
-            except Exception:
-                plat_name = None
-
-            if plat_name:
-                model_error += f" Please add '{plat_name}' to your authorized users on Hugging Face, or link your Hugging Face account to this site."
-            else:
-                if not platform_token:
-                    model_error += (
-                        " Server configuration: HF_PLATFORM_TOKEN is not set on this server. "
-                        "Set the environment variable HF_PLATFORM_TOKEN to a Hugging Face token for the platform account "
-                        "(the account that was granted access) and restart the server."
-                    )
-                else:
-                    model_error += " Please link your Hugging Face account to this site or contact an administrator to grant platform access."
-
-            log.warning("Could not list repo files for %s (user=%s): %s", gm.hf_model_repo_id, user.username, last_exc)
-        else:
-            if "config_model.json" not in repo_files:
-                model_error = (
-                    f"config_model.json not found in '{gm.hf_model_repo_id}' "
-                    f"at revision '{revision[:12]}…'."
-                )
-                log.warning(
-                    "config_model.json missing from file listing: repo=%s rev=%s files=%s",
-                    gm.hf_model_repo_id, revision, repo_files[:20],
-                )
-            else:
-                config_path = hf_hub_download(
-                    repo_id=gm.hf_model_repo_id,
-                    filename="config_model.json",
-                    token=token_used,
-                    revision=revision,
-                )
-                with open(config_path, "r") as fh:
-                    config = _json.load(fh)
-                expected = config.get("files", [])
-                # Mark each expected file as present/absent based on the
-                # repo file listing we retrieved above.
-                present_map = [{"name": f, "present": (f in (repo_files or []))} for f in expected]
-                missing = [m["name"] for m in present_map if not m["present"]]
-                if missing:
-                    # Show a clear textual error to the user when any
-                    # listed file is missing (template will display
-                    # model_error when model_files is empty).
-                    model_error = (
-                        "The model repo is missing files listed in config_model.json: "
-                        + ", ".join(missing)
-                        + "."
-                    )
-                    model_files = []
-                else:
-                    model_files = present_map
-                found_any = True
-
-    except GatedRepoError:
-        # Platform token exists but was not granted access to this gated repo.
-        try:
-            if platform_token:
-                _who = HfApi(token=platform_token).whoami() or {}
-                plat_name = _who.get("name") or _who.get("login")
-            else:
-                plat_name = None
-        except Exception:
-            plat_name = None
-        account_hint = f" Please add '{plat_name}' to the list of approved users on your Hugging Face repo." if plat_name else " Please grant access to the platform account on your Hugging Face repo."
-        model_error = f"Access denied (403) for repo '{gm.hf_model_repo_id}'.{account_hint}"
-        log.warning("GatedRepoError for %s (user=%s) — platform token present but not approved", gm.hf_model_repo_id, user.username)
-    except RepositoryNotFoundError:
-        model_error = f"Model repo '{gm.hf_model_repo_id}' not found or you lack access."
-        log.warning("Repo not found: %s (user=%s)", gm.hf_model_repo_id, user.username, exc_info=True)
-    except EntryNotFoundError as e:
-        # File or revision not found
-        model_error = str(e) or f"config_model.json not found at revision '{revision[:12]}…'."
-        log.warning("Entry not found: repo=%s rev=%s user=%s", gm.hf_model_repo_id, revision, user.username, exc_info=True)
-    except LocalEntryNotFoundError as e:
-        # Hugging Face could not be reached and the file isn't in the local cache.
-        # This commonly happens when the server has no outbound network access
-        # or when a proxy/firewall blocks requests to huggingface.co.
-        model_error = (
-            "Could not reach Hugging Face to download model files and they are not present in the local cache. "
-            "Please check the server's network/proxy settings and ensure it can reach https://huggingface.co, "
-            "or pre-download the files on this machine using `hf_hub_download` and retry."
-        )
-        log.exception("LocalEntryNotFoundError when fetching model files: repo=%s user=%s", gm.hf_model_repo_id, user.username)
-    except HfHubHTTPError as e:
-        model_error = f"HuggingFace API error reading model repo (HTTP {getattr(e, 'response', None) and e.response.status_code})."
-        log.exception("HfHub HTTP error: repo=%s rev=%s user=%s", gm.hf_model_repo_id, revision, user.username)
-    except _json.JSONDecodeError:
-        model_error = "config_model.json exists but contains invalid JSON."
-        log.warning("Invalid JSON in config_model.json: repo=%s rev=%s", gm.hf_model_repo_id, revision)
-    except Exception:
-        model_error = "Unexpected error reading config_model.json from model repo."
-        log.exception("Unexpected error loading config_model.json: repo=%s rev=%s user=%s", gm.hf_model_repo_id, revision, user.username)
-
-    # The data repo is optional: with none saved there is nothing to check (no default repo is guessed).
-    if not hf_data_repo_id:
-        if not found_any and not model_error:
-            return None
-        return {"model_files": model_files, "data_files": [], "model_error": model_error,
-                "data_error": "", "revision_used": revision}
-
-    # Data repo (public — no token needed, always uses main)
-    try:
-        # Download the data config and then verify each listed file exists
-        # in the public dataset repo.
-        config_path = hf_hub_download(
-            repo_id=hf_data_repo_id,
-            filename="config_data.json",
-            repo_type="dataset",
-            token=None,
-        )
-        with open(config_path, "r") as fh:
-            config = _json.load(fh)
-        expected = config.get("files", [])
-        # List dataset repo files (public) and check presence
-        try:
-            data_api = HfApi()
-            data_repo_files = data_api.list_repo_files(repo_id=hf_data_repo_id, repo_type="dataset", token=None)
-        except Exception:
-            data_repo_files = None
-
-        present_map = [{"name": f, "present": (f in (data_repo_files or []))} for f in expected]
-        missing = [m["name"] for m in present_map if not m["present"]]
-        if missing:
-            data_error = (
-                "The data repo is missing files listed in config_data.json: "
-                + ", ".join(missing)
-                + "."
-            )
-            data_files = []
-        else:
-            data_files = present_map
-        found_any = True
-    except RepositoryNotFoundError:
-        data_error = f"Data repo '{hf_data_repo_id}' not found."
-        log.warning("Data repo not found: %s (user=%s)", hf_data_repo_id, user.username)
-    except EntryNotFoundError:
-        data_error = f"config_data.json not found in data repo '{hf_data_repo_id}'."
-        log.warning("config_data.json missing: repo=%s user=%s", hf_data_repo_id, user.username)
-    except LocalEntryNotFoundError:
-        data_error = (
-            "Could not reach Hugging Face to download data files and they are not present in the local cache. "
-            "Please check the server's network/proxy settings and ensure it can reach https://huggingface.co, "
-            "or pre-download the files on this machine using `hf_hub_download` and retry."
-        )
-        log.exception("LocalEntryNotFoundError when fetching data files: repo=%s user=%s", hf_data_repo_id, user.username)
-    except HfHubHTTPError:
-        data_error = "HuggingFace API error reading data repo."
-        log.exception("HfHub HTTP error: data repo=%s user=%s", hf_data_repo_id, user.username)
-    except _json.JSONDecodeError:
-        data_error = "config_data.json exists but contains invalid JSON."
-        log.warning("Invalid JSON in config_data.json: repo=%s", hf_data_repo_id)
-    except Exception:
-        data_error = "Unexpected error reading config_data.json from data repo."
-        log.exception("Unexpected error loading config_data.json: repo=%s user=%s", hf_data_repo_id, user.username)
-
-    if not found_any and not model_error and not data_error:
-        return None
-
-    return {
-        "model_files": model_files,
-        "data_files": data_files,
-        "model_error": model_error,
-        "data_error": data_error,
-        "revision_used": revision,
-    }
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1472,35 +944,11 @@ class ProfileView(LoginRequiredMixin, UpdateView):
             _build_format_block("One-on-One Games", "⚔️", oneonone_entries),
         ]
 
-        # ── AI Models tab context (guests only: they connect public repos; real accounts have no such tab) ──
-        game_configs = []
-        guest_view = is_guest(user)
-        if guest_view:
-            from .guest_snapshot import guest_model_state
-            for g in GAME_TYPES:
-                gm = user.get_game_model(g["type"])
-                game_configs.append({
-                    "type": g["type"],
-                    "label": g["label"],
-                    "model": gm,
-                    "guest_state": guest_model_state(user, gm),
-                    # model_files_status is loaded lazily via AJAX (users:model_file_status_api)
-                    # to avoid blocking the profile page load with HuggingFace HTTP requests.
-                    "model_files_status": None,
-                    "diag_missing_message": get_missing_model_message(user, g["type"]),
-                    "steps": build_steps(gm, guest=True),
-                })
-        ctx["game_configs"] = game_configs
-        ctx["ai_next_step"] = next_step_line(game_configs, guest=True) if guest_view else ""
-        if guest_view:
-            from .guest_snapshot import ensure_guest_snapshots
-            ensure_guest_snapshots(user)
-
         # ── Tournament readiness per game: the user's counter ("12/30 rated games") ─────────────
         from apps.users import rating_lock
 
         tournament_readiness = []
-        if not guest_view:
+        if not is_guest(user):
             for g in GAME_TYPES:
                 standing = rating_lock.progress(user, g["type"])
                 tournament_readiness.append({
@@ -1516,28 +964,10 @@ class ProfileView(LoginRequiredMixin, UpdateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        """Only guests post here (their repo form). A registered account has nothing to save on this page."""
+        """A registered account has nothing to save on this page."""
         if is_guest(request.user):
-            if request.POST.get("ai_model_form"):
-                return self._handle_guest_model_post(request)
             return guest_blocked_response(request)
         return redirect("users:profile")
-
-    def _handle_guest_model_post(self, request):
-        action = request.POST.get("action", "connect")
-        game_type = request.POST.get("game_type", "").strip()
-        repo_id = normalize_hf_repo_id(request.POST.get("hf_model_repo_id", ""))
-        data_repo_id = normalize_hf_repo_id(request.POST.get("hf_data_repo_id", ""))
-        profile_url = reverse("users:profile") + "?tab=ai-models"
-
-        if game_type not in [g["type"] for g in GAME_TYPES]:
-            messages.error(request, "Invalid game type.")
-            return redirect(profile_url)
-
-        # Public repos proven by HF sign-in: no gated check, no AGL_VERIFY.txt.
-        from .guest_repos import handle_guest_post
-        handle_guest_post(request, game_type, repo_id, data_repo_id, action)
-        return redirect(profile_url)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1699,17 +1129,6 @@ def gdpr_delete(request):
     username = user.username
     user_id = user.pk
 
-    # Remove the user's model folder (user_{id}) before deleting the DB record.
-    from apps.users.model_lifecycle import delete_hf_cache_for_user
-    delete_hf_cache_for_user(user_id)  # needs the user's repo ids, so run before user.delete()
-    user_folder = Path(settings.USER_MODELS_BASE_DIR) / f"user_{user_id}"
-    if user_folder.exists():
-        try:
-            shutil.rmtree(user_folder)
-            log.info("GDPR deletion: removed model folder %s", user_folder)
-        except Exception:
-            log.exception("GDPR deletion: failed to remove model folder %s", user_folder)
-
     # Permanently delete user — cascades to games, matches, etc.
     user.delete()
 
@@ -1766,167 +1185,6 @@ def match_moves(request, match_id):
         "date": match.timestamp.strftime("%Y-%m-%d %H:%M") if match.timestamp else "",
         "game_type": "chess",
     })
-
-
-@login_required
-def model_file_status_api(request, game_type):
-    """Return model + data repo file status as JSON (lazy-loaded by profile page).
-
-    Called by the AI Models tab via AJAX to avoid blocking the profile page load
-    with synchronous outbound HuggingFace HTTP requests.
-    """
-    if game_type not in [g["type"] for g in GAME_TYPES]:
-        return JsonResponse({"error": "Invalid game type."}, status=400)
-    gm = request.user.get_game_model(game_type)
-    if not gm or not gm.hf_model_repo_id:
-        return JsonResponse({"status": "no_model"})
-    result = _build_breakthrough_file_status(request.user, gm)
-    if result is None:
-        return JsonResponse({"status": "no_data"})
-    return JsonResponse({"status": "ok", **result})
-
-
-@login_required
-def guest_model_status(request, game_type):
-    """Guest Gladiator tab: download/check stage as JSON (read-only; the page polls it)."""
-    if not is_guest(request.user):
-        return JsonResponse({"error": "Guest accounts only."}, status=403)
-    if game_type not in [g["type"] for g in GAME_TYPES]:
-        return JsonResponse({"error": "Invalid game type."}, status=400)
-    from .guest_snapshot import guest_model_state
-
-    return JsonResponse(guest_model_state(request.user, request.user.get_game_model(game_type)))
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Diagnostics tab (read-only model check, polled by the profile page)
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-DIAGNOSTICS_COOLDOWN_SECONDS = 60
-# A queued/running run older than this is treated as dead (worker crashed or was killed).
-DIAGNOSTICS_STALE_SECONDS = 600
-
-
-def _valid_game_type(game_type: str) -> bool:
-    return game_type in [g["type"] for g in GAME_TYPES]
-
-
-def _expire_stale_diagnostic_runs(user, game_type: str) -> None:
-    from datetime import timedelta
-
-    cutoff = timezone.now() - timedelta(seconds=DIAGNOSTICS_STALE_SECONDS)
-    stale = DiagnosticRun.objects.filter(
-        user=user,
-        game_type=game_type,
-        state__in=(DiagnosticRun.State.QUEUED, DiagnosticRun.State.RUNNING),
-        created_at__lt=cutoff,
-    )
-    for run in stale:
-        run.lines = list(run.lines or []) + [{
-            "t": timezone.now().strftime("%H:%M:%S"),
-            "level": "fail",
-            "msg": "Diagnostics did not finish in time. Please try again.",
-        }]
-        run.state = DiagnosticRun.State.ERROR
-        run.finished_at = timezone.now()
-        run.save(update_fields=["lines", "state", "finished_at"])
-
-
-def _diagnostic_payload(run, since: int = 0) -> dict:
-    lines = list(run.lines or [])
-    return {
-        "run_id": run.pk,
-        "state": run.state,
-        "verdict": run.verdict,
-        "lines": lines[since:],
-        "next": len(lines),
-    }
-
-
-@login_required
-@require_POST
-def run_diagnostics_start(request, game_type):
-    """Queue a read-only diagnostics run for the current user's model of *game_type*."""
-    from datetime import timedelta
-
-    from apps.users.tasks import run_diagnostics_task
-
-    if not _valid_game_type(game_type):
-        return JsonResponse({"message": "Invalid game type."}, status=400)
-
-    message = get_missing_model_message(request.user, game_type)
-    if message:
-        return JsonResponse({"no_model": True, "message": message})
-
-    _expire_stale_diagnostic_runs(request.user, game_type)
-
-    with transaction.atomic():
-        # Serialise concurrent starts for the same user.
-        CustomUser.objects.select_for_update().get(pk=request.user.pk)
-        runs = DiagnosticRun.objects.filter(user=request.user, game_type=game_type)
-        if runs.filter(state__in=(DiagnosticRun.State.QUEUED, DiagnosticRun.State.RUNNING)).exists():
-            return JsonResponse(
-                {"message": "Diagnostics are already running for this game. Please wait for them to finish."},
-                status=429,
-            )
-        cutoff = timezone.now() - timedelta(seconds=DIAGNOSTICS_COOLDOWN_SECONDS)
-        if runs.filter(created_at__gt=cutoff).exists():
-            return JsonResponse(
-                {
-                    "message": (
-                        f"Please wait {DIAGNOSTICS_COOLDOWN_SECONDS} seconds between diagnostics runs."
-                    ),
-                    "retry_after": DIAGNOSTICS_COOLDOWN_SECONDS,
-                },
-                status=429,
-            )
-        run = DiagnosticRun.objects.create(user=request.user, game_type=game_type)
-
-    try:
-        if is_guest(request.user):
-            run_diagnostics_task.apply_async(args=[run.pk], queue=settings.GUEST_CELERY_QUEUE)
-        else:
-            run_diagnostics_task.delay(run.pk)
-    except Exception:
-        log.exception("Could not enqueue diagnostics run %s", run.pk)
-        run.state = DiagnosticRun.State.ERROR
-        run.finished_at = timezone.now()
-        run.lines = [{
-            "t": timezone.now().strftime("%H:%M:%S"),
-            "level": "fail",
-            "msg": "Diagnostics could not be started. Please try again later.",
-        }]
-        run.save(update_fields=["state", "finished_at", "lines"])
-        return JsonResponse({"message": "Diagnostics could not be started. Please try again later."}, status=503)
-
-    return JsonResponse({"run_id": run.pk})
-
-
-@login_required
-def diagnostics_status(request, run_id):
-    """Return the state of one of the current user's runs plus the lines after ?since=N."""
-    run = get_object_or_404(DiagnosticRun, pk=run_id, user=request.user)
-    try:
-        since = max(0, int(request.GET.get("since", 0)))
-    except (TypeError, ValueError):
-        since = 0
-    return JsonResponse(_diagnostic_payload(run, since))
-
-
-@login_required
-def diagnostics_latest(request, game_type):
-    """Return the newest run (all lines) for this user and game, or {"run": null}."""
-    if not _valid_game_type(game_type):
-        return JsonResponse({"message": "Invalid game type."}, status=400)
-    _expire_stale_diagnostic_runs(request.user, game_type)
-    run = (
-        DiagnosticRun.objects.filter(user=request.user, game_type=game_type)
-        .order_by("-created_at", "-id")
-        .first()
-    )
-    if run is None:
-        return JsonResponse({"run": None})
-    return JsonResponse({"run": _diagnostic_payload(run)})
 
 
 @login_required

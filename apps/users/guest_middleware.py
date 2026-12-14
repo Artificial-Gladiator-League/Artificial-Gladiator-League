@@ -11,7 +11,7 @@ from django.shortcuts import redirect
 from django.urls import Resolver404, resolve
 from django.utils import timezone
 
-from apps.users.guests import guest_blocked_response, guest_mode_enabled, is_guest
+from apps.users.guests import guest_blocked_response, is_guest
 from apps.users.instant import is_instant_guest
 
 log = logging.getLogger(__name__)
@@ -19,38 +19,8 @@ log = logging.getLogger(__name__)
 GET = frozenset({"GET", "HEAD", "OPTIONS"})
 ANY = None  # every method; the view itself decides what a guest may do
 
-# Guests may reach only these views. Everything else (including every view added
-# later) is refused. Read-only pages are GET-only so no write path is exposed.
-GUEST_ALLOWED_VIEWS: dict[str, frozenset | None] = {
-    # public information
-    "core:home": GET, "core:privacy": GET, "core:about": GET, "core:terms": GET,
-    "core:accessibility": GET, "core:cookies": GET, "core:contact": GET, "core:presence": GET,
-    # read-only leaderboard / news / forum / tournaments
-    "core:leaderboard": GET, "core:leaderboard_json": GET,
-    "news:list": GET, "news:detail": GET,
-    "forum:category_list": GET, "forum:topic_list": GET, "forum:topic_detail": GET,
-    "tournaments:list": GET, "tournaments:detail": GET, "tournaments:fair_play": GET,
-    "tournaments:gauntlet": GET,
-    "tournaments:gauntlet_by_pk": GET, "tournaments:gauntlet_standings_partial": GET,
-    # own account: Gladiator tab, diagnostics, upgrade, deletion
-    "users:logout": ANY, "users:profile": ANY, "users:save_gladiator_field": ANY,
-    "users:model_file_status_api": GET, "users:guest_model_status": GET, "users:run_diagnostics": ANY,
-    "users:diagnostics_status": GET, "users:diagnostics_latest": GET,
-    "users:activity_heatmap": GET, "users:user_search": GET, "users:public_profile": GET,
-    "users:match_moves": GET, "users:game_moves": GET,
-    "users:guest_upgrade": ANY, "users:guest_upgrade_sent": GET,
-    "users:guest_upgrade_confirm": GET, "users:guest_delete_data": ANY,
-    # guest games (isolation is enforced inside the views)
-    "games:lobby": GET, "games:shiri": GET, "games:create_game": ANY, "games:create_lobby_game": ANY,
-    "games:join_game": ANY, "games:cancel_game": ANY, "games:leave_game": ANY,
-    "games:next_live_ai_game": GET, "games:spectate": GET, "games:game_detail": GET,
-    "games:history": GET, "games:game_comments": GET,
-    # no-code Skills: guests only read the guide (building, saving and fighting need an account)
-    "skills:guide": GET,
-}
-
-# Instant guests get their OWN, much smaller allowlist (they do not depend on
-# GUEST_MODE_ENABLED). No profile, upgrade, create, join, cancel or history.
+# Instant guests may reach only these views. Everything else (including every view added later) is refused.
+# Read-only pages are GET-only so no write path is exposed. No profile, create, join, cancel or history.
 INSTANT_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     # public information
     "core:home": GET, "core:privacy": GET, "core:about": GET, "core:terms": GET,
@@ -81,8 +51,8 @@ def _is_static_path(path: str) -> bool:
 
 
 class GuestAccessMiddleware:
-    """For guest users only: end the session when guest mode is off, refresh activity,
-    refuse everything outside GUEST_ALLOWED_VIEWS and mark all responses noindex."""
+    """For guest users only: end the session of a guest that is not an instant guest, refresh activity,
+    refuse everything outside INSTANT_ALLOWED_VIEWS and mark all responses noindex."""
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -92,14 +62,14 @@ class GuestAccessMiddleware:
         if not is_guest(user):
             return self.get_response(request)
 
-        instant = is_instant_guest(user)
-        if not instant and not guest_mode_enabled():
+        if not is_instant_guest(user):
+            # Only instant guests exist now; an older guest session simply ends.
             logout(request)
             return redirect("/")
 
         self._touch(user)
 
-        if not self._allowed(request, INSTANT_ALLOWED_VIEWS if instant else GUEST_ALLOWED_VIEWS):
+        if not self._allowed(request, INSTANT_ALLOWED_VIEWS):
             response = guest_blocked_response(request)
         else:
             response = self.get_response(request)
@@ -107,7 +77,7 @@ class GuestAccessMiddleware:
         return response
 
     @staticmethod
-    def _allowed(request, table=GUEST_ALLOWED_VIEWS) -> bool:
+    def _allowed(request, table=INSTANT_ALLOWED_VIEWS) -> bool:
         path = request.path_info
         if _is_static_path(path):
             return True

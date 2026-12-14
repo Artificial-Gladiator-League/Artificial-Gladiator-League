@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.tournaments.models import Tournament, TournamentParticipant, TournamentTerms
 from apps.tournaments.terms import build_terms_context, residency_field_name
-from apps.tournaments.tests.test_terms_join import PASS_GATES, JoinTermsTestBase
+from apps.tournaments.tests.test_terms_join import JoinTermsTestBase
 
 LOOKUP = "apps.tournaments.eligibility.lookup_country"
 AGE_INDIA = "18 or the age of majority where I live, whichever is higher"
@@ -100,7 +100,7 @@ class JoinDeclarationTest(JoinTermsTestBase):
 
     def _join(self, t, terms, country="IN", **post):
         data = {"terms_slug": terms.slug, "terms_version": terms.version, **post}
-        with PASS_GATES[0], PASS_GATES[1], mock.patch(LOOKUP, return_value=country):
+        with mock.patch(LOOKUP, return_value=country):
             return self.client.post(
                 f"/tournaments/{t.pk}/join/", data=data, HTTP_X_FORWARDED_FOR="194.90.0.1",
             )

@@ -35,12 +35,6 @@ class HomeButtonsTests(TestCase):
         self.assertLess(hero.index("Build your fighter"), hero.index("Upload a fighter file"))
         self.assertIn("agl-btn--main", re.search(r'<a[^>]*>Build your fighter', hero).group(0))
 
-    @override_settings(GUEST_MODE_ENABLED=True)
-    def test_the_guest_sign_in_with_hugging_face_is_still_there(self):
-        hero = self.hero()
-        self.assertIn(reverse("users:login") + "#guestSignIn", hero)
-        self.assertIn(reverse("games:lobby"), hero)
-
     def test_hero_uses_no_banned_words(self):
         text = re.sub(r"<[^>]+>", " ", self.hero())
         self.assertIsNone(BANNED.search(text), BANNED.search(text))

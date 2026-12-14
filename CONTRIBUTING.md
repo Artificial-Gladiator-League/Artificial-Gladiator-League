@@ -56,7 +56,6 @@ Unacceptable behaviour can be reported to **contact@agladiator.com**. All report
 | Python  | 3.11+       | Runtime                              |
 | MySQL   | 8.0+        | Primary database                     |
 | Redis   | 7.0+        | Channel layers & Celery broker       |
-| Docker  | 24.0+       | AI sandbox inference                 |
 | Git     | Any recent  | Version control                      |
 
 > **No Node.js required** — Tailwind CSS is loaded via CDN.
@@ -110,14 +109,8 @@ DB_PASSWORD="your-password"
 DB_HOST="127.0.0.1"
 DB_PORT="3306"
 REDIS_URL="redis://127.0.0.1:6379/0"
-HF_PLATFORM_TOKEN=""        # optional for local dev
-HF_WEBHOOK_SECRET=""
-HF_OAUTH_CLIENT_ID=""
-HF_OAUTH_CLIENT_SECRET=""
-PREWARM_MODELS=false        # skip model downloads in dev
 ```
 
-> `PREWARM_MODELS=false` prevents the server from downloading Hugging Face models on startup — highly recommended for local development.
 
 ### 4. Migrations & Static Files
 
@@ -158,7 +151,7 @@ celery -A agladiator beat -l info
 | App              | Responsibility                                                  |
 |------------------|-----------------------------------------------------------------|
 | `apps/core/`     | Home, leaderboard, about, static pages                          |
-| `apps/users/`    | Auth, profiles, GDPR, Hugging Face OAuth, model lifecycle       |
+| `apps/users/`    | Auth, profiles, GDPR, guests       |
 | `apps/games/`    | Chess & Breakthrough engines, lobbies, WebSocket consumers      |
 | `apps/tournaments/` | Brackets, scheduling, Celery tasks, management commands      |
 | `apps/forum/`    | Community discussion board                                      |
@@ -194,7 +187,7 @@ Write commits in the **imperative mood**, present tense:
 ```
 feat(games): add time-control support to Breakthrough engine
 fix(tournaments): correct Elo delta when player forfeits
-docs: update sandbox security table in README
+docs: update the fighters section in README
 test(users): add GDPR export endpoint coverage
 ```
 
@@ -232,7 +225,7 @@ ruff check .
 
 ### Security
 
-> ⚠️ User-submitted AI code must **never** execute inside the main Django process. All inference must go through the Docker sandbox (`apps/games/local_sandbox_inference.py`).
+> Fighters are data only (a validated list of skills). Never execute anything a user uploads or pastes; the skills engine only reads it (`apps/skills/validation.py`).
 
 - Validate all user inputs at the boundary (forms, serializers, consumers).
 - Use Django's built-in CSRF, XSS, and SQL-injection protections — do not bypass them.
@@ -273,7 +266,7 @@ def test_leaderboard_returns_200(client):
     assert response.status_code == 200
 ```
 
-- Mock external services (Hugging Face API, Docker daemon) in tests — do not hit live endpoints.
+- Mock external services (e-mail, the Celery broker) in tests; do not hit live endpoints.
 - All existing tests must pass before your PR can be merged.
 
 ---
@@ -305,7 +298,7 @@ Use the same imperative-mood, scoped format as commits:
 
 ```
 feat(games): add draw-by-repetition detection to Chess engine
-fix(users): prevent duplicate HF model links on profile save
+fix(users): prevent a duplicate fighter save on profile submit
 docs(contributing): add pytest examples to Testing section
 ```
 
@@ -381,8 +374,8 @@ Areas of particular sensitivity:
 
 | Area                        | Risk                                              |
 |-----------------------------|---------------------------------------------------|
-| Docker sandbox (`apps/games/local_sandbox_inference.py`) | Container escape, code execution |
-| Hugging Face model pipeline (`apps/users/model_lifecycle.py`) | Malicious model execution |
+| Fighter files and the skills engine (`apps/skills/validation.py`) | Unsafe input reaching the engine |
+| Fighter choice for live games (`apps/skills/choice.py`) | Playing with a fighter that is not yours |
 | Anti-cheat / IP logging     | Privacy and data-protection implications          |
 | Authentication & sessions   | Account takeover                                  |
 | GDPR endpoints              | Unauthorised data access or deletion              |

@@ -18,9 +18,9 @@
     </div>
   </div>
 
-  <div id="noRepoAlert" class="hidden rounded-lg px-4 py-3 text-sm flex items-center justify-center gap-2 bg-red-900/60 text-red-200 border border-red-800">
+  <div id="noFighterAlert" class="hidden rounded-lg px-4 py-3 text-sm flex items-center justify-center gap-2 bg-red-900/60 text-red-200 border border-red-800">
     <span class="flex-shrink-0">⚠️</span>
-    <span id="noRepoAlertMsg"></span>
+    <span id="noFighterAlertMsg"></span>
   </div>
 
   {% if instant_quick %}
@@ -1187,7 +1187,7 @@
         break;
 
       case 'error':
-        // Server-sent error (e.g. missing repo gate) — show red toast,
+        // Server-sent error (e.g. no fighter yet) — show red toast,
         // do NOT modify the waiting/ongoing lists.
         showLobbyErrorToast(data.message || 'Action blocked by server.');
         break;
@@ -1416,7 +1416,7 @@
 </script>
 
 <script>
-// ── Repo-gate: intercept Join / Create and surface 403 as a toast ─────────
+// ── Fighter gate: intercept Join / Create and surface 403 as a toast ─────────
 (function () {
   function escH(s) {
     const d = document.createElement('div');
@@ -1454,10 +1454,10 @@
     };
   }
 
-  var _noRepoAlertTimer = null;
-  function showNoRepoAlert(msg, data) {
-    var alertEl = document.getElementById('noRepoAlert');
-    var msgEl = document.getElementById('noRepoAlertMsg');
+  var _noFighterAlertTimer = null;
+  function showNoFighterAlert(msg, data) {
+    var alertEl = document.getElementById('noFighterAlert');
+    var msgEl = document.getElementById('noFighterAlertMsg');
     if (!alertEl || !msgEl) return;
     msgEl.textContent = msg + ' ';
     if (data && data.builder_url && data.upload_url) {
@@ -1477,8 +1477,8 @@
     alertEl.style.opacity = '1';
     alertEl.classList.remove('hidden');
     alertEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    if (_noRepoAlertTimer) clearTimeout(_noRepoAlertTimer);
-    _noRepoAlertTimer = setTimeout(function () {
+    if (_noFighterAlertTimer) clearTimeout(_noFighterAlertTimer);
+    _noFighterAlertTimer = setTimeout(function () {
       alertEl.style.transition = 'opacity 0.5s ease';
       alertEl.style.opacity = '0';
       setTimeout(function () {
@@ -1497,7 +1497,7 @@
         if (modal) modal.classList.add('hidden');
         var joinModal = document.getElementById('joinGameModal');
         if (joinModal) joinModal.classList.add('hidden');
-        showNoRepoAlert(data.error || 'You need a fighter to play this game.', data);
+        showNoFighterAlert(data.error || 'You need a fighter to play this game.', data);
       } else if (res.status === 403 || res.status === 409) {
         showErrorToast(data.error || 'Action not allowed.');
       } else if (data.redirect) {

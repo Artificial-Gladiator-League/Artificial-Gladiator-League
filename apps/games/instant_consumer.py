@@ -1,6 +1,6 @@
 """ws/instant/ -- quick pairing for instant guests.
 
-Only instant guests may connect (registered users and Hugging Face guests are refused here, on
+Only instant guests may connect (registered users and any other guests are refused here, on
 the server). The socket carries queue and match messages only: ids, urls and game types. It never
 sends a board, ``current_fen``, ``move_list``, deal events or any hand.
 

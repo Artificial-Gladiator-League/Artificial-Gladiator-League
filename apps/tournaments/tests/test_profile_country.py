@@ -13,7 +13,7 @@ from apps.tournaments.profile_country import (
     AGREE, MISMATCH, MISSING, NO_DATA, NOT_ALLOWED, NOT_ELIGIBLE_NOTICE, country_agreement,
     profile_country_verdict,
 )
-from apps.tournaments.tests.test_terms_join import PASS_GATES, JoinTermsTestBase
+from apps.tournaments.tests.test_terms_join import JoinTermsTestBase
 
 User = get_user_model()
 
@@ -83,10 +83,9 @@ class EarlyFilterViewsTest(JoinTermsTestBase):
         return reverse("tournaments:money_terms", args=[t.pk])
 
     def join(self, t, terms, **kw):
-        with PASS_GATES[0], PASS_GATES[1]:
-            return self.client.post(
-                reverse("tournaments:join", args=[t.pk]), data=self.shown(terms, **ALL), **kw,
-            )
+        return self.client.post(
+            reverse("tournaments:join", args=[t.pk]), data=self.shown(terms, **ALL), **kw,
+        )
 
     def test_missing_country_redirects_terms_and_join_to_profile_settings(self):
         t, terms = _make("e1", Tournament.Type.GLADIATORMANIA, ["IN"])
@@ -151,11 +150,10 @@ class EarlyFilterViewsTest(JoinTermsTestBase):
         self.user.claim_country("IN")
         with override_settings(MONEY_TOURNAMENT_GEO_ENABLED=True), \
                 mock.patch("apps.tournaments.eligibility.lookup_country", return_value="US"):
-            with PASS_GATES[0], PASS_GATES[1]:
-                resp = self.client.post(
-                    reverse("tournaments:join", args=[t.pk]), data=self.shown(terms, **ALL),
-                    HTTP_X_FORWARDED_FOR="194.90.0.1",
-                )
+            resp = self.client.post(
+                reverse("tournaments:join", args=[t.pk]), data=self.shown(terms, **ALL),
+                HTTP_X_FORWARDED_FOR="194.90.0.1",
+            )
         self.assertFalse(self.joined(t))
         self.assertIn("Your location does not qualify", _messages(resp)[-1])
 

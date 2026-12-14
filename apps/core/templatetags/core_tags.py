@@ -89,21 +89,6 @@ def country_name(code):
     return _get_country_names().get(code.upper(), code)
 
 
-@register.filter
-def gamemodel(user, game_type):
-    """Return the UserGameModel for a user + game_type, or None.
-
-    Usage:  {% with gm=user|gamemodel:tournament.game_type %}
-    """
-    if not user or not hasattr(user, 'pk'):
-        return None
-    from apps.users.models import UserGameModel
-    try:
-        return UserGameModel.objects.get(user=user, game_type=game_type)
-    except UserGameModel.DoesNotExist:
-        return None
-
-
 @register.simple_tag
 def fide_badge(user):
     """Render a FIDE title badge for a user object.

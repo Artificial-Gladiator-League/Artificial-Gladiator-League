@@ -68,10 +68,9 @@ class QualifyTestCase(ArenaTestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            users = get_user_model().objects
-            cls.third = users.create_user("third", password="pw")
-            cls.fourth = users.create_user("fourth", password="pw")
+        users = get_user_model().objects
+        cls.third = users.create_user("third", password="pw")
+        cls.fourth = users.create_user("fourth", password="pw")
 
     def setUp(self):
         super().setUp()
@@ -330,8 +329,7 @@ class LockTests(QualifyTestCase):
 class StaffResetTests(QualifyTestCase):
     def setUp(self):
         super().setUp()
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            self.staff = get_user_model().objects.create_superuser("staffer", password="pw")
+        self.staff = get_user_model().objects.create_superuser("staffer", password="pw")
 
     def test_a_reset_needs_a_reason_and_is_logged(self):
         self.fight(self.mine, self.theirs)

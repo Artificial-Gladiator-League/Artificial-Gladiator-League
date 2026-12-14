@@ -22,5 +22,4 @@ urlpatterns = [
     path("<int:game_id>/comments/add/", views.add_comment, name="add_comment"),
     path("<int:game_id>/israelis-replay/", views.israelis_replay, name="israelis_replay"),
     path("history/", views.game_history, name="history"),
-    path("api/chess_mcvs/", views.chess_mcvs_move, name="chess_mcvs_move"),
 ]

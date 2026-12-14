@@ -202,11 +202,9 @@ class GuestTests(FightTestCase):
             self.assertEqual(self.guest.get(url).status_code, 302, url)
         self.assertEqual(self.guest.post("/skills/fight/", {"fighter": self.fighter.pk}).status_code, 404)
 
-    @override_settings(GUEST_MODE_ENABLED=True)
     def test_a_guest_account_reaches_only_the_guide(self):
         from apps.users.instant import _create_instant_guest
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            account = _create_instant_guest()
+        account = _create_instant_guest()
         client = Client()
         client.force_login(account)
         self.assertEqual(client.get("/skills/guide/").status_code, 200)
@@ -217,11 +215,9 @@ class GuestTests(FightTestCase):
             self.assertEqual(client.post(url, form()).status_code, 403, url)
         self.assertEqual(SkillFighter.objects.count(), 1)
 
-    @override_settings(GUEST_MODE_ENABLED=True)
     def test_a_guest_account_cannot_save_even_if_the_page_is_reached_directly(self):
         from apps.users.instant import _create_instant_guest
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            account = _create_instant_guest()
+        account = _create_instant_guest()
         with self.assertRaises(fighters.NotAllowed):
             fighters.create_fighter(account, CHESS_FIGHTER)
 

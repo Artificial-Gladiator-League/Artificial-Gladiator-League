@@ -45,16 +45,9 @@ def _tournament(ttype, name, **kw):
 
 
 def _external_patches(stack, *, confirmation_email=False):
-    """Everything that would call Hugging Face, spawn bot threads or hit the channel layer."""
+    """Everything that would spawn bot threads or hit the channel layer."""
     targets = {
-        "apps.users.integrity.live_sha_check": dict(return_value=(True, "a" * 40, "a" * 40)),
-        "apps.users.integrity.can_join_tournament": dict(return_value=(True, "")),
-        "apps.tournaments.engine.pre_round_sha_check": dict(return_value=[]),
         "apps.tournaments.engine._start_bot_game_thread": {},
-        "apps.tournaments.sha_audit.capture_round_baseline": dict(return_value=0),
-        "apps.tournaments.sha_audit.schedule_round_integrity_check": dict(return_value=0.0),
-        "apps.tournaments.sha_audit.schedule_immediate_start_check": {},
-        "apps.tournaments.tasks.run_registration_period_sha_audit": {},
         "apps.users.signals._broadcast_leaderboard_refresh": {},
     }
     if not confirmation_email:
@@ -81,7 +74,7 @@ def _join(user, tournament, terms):
     return client.post(reverse("tournaments:join", args=[tournament.pk]), data=data)
 
 
-@override_settings(MONEY_TOURNAMENT_GEO_ENABLED=False, HF_PLATFORM_TOKEN="hf_test")
+@override_settings(MONEY_TOURNAMENT_GEO_ENABLED=False)
 class MoneyLikeLifecycleTest(TestCase):
     """Gauntlet and Gladiatormania must walk exactly the same registration -> completion path."""
 
@@ -227,7 +220,7 @@ class TournamentAdminTermsDropdownTest(TestCase):
             self.assertTrue(self._form(ttype, self.active).is_valid(), ttype)
 
 
-@override_settings(MONEY_TOURNAMENT_GEO_ENABLED=False, HF_PLATFORM_TOKEN="hf_test")
+@override_settings(MONEY_TOURNAMENT_GEO_ENABLED=False)
 class ConfirmationEmailFailureTest(TestCase):
     """Behaviour today: the registration is kept and the failure is logged (no rollback)."""
 

@@ -542,7 +542,7 @@
     if (isIsr(gameType)) {
       var hc = s.human_color[0];
       var nm = hc === 'w' ? { w: s.model_name, b: 'ShiRi' } : { w: 'ShiRi', b: s.model_name };
-      // Your model plays: the board is read-only (the platform presses Done for the model).
+      // Your fighter plays: the board is read-only (the platform presses Done for the fighter).
       ensureIsr(hc, nm, s.israelis_player !== 'model').render(s.israelis);
     }
     else if (gameType === 'breakthrough') renderBtBoard(s.fen, s.last_move, modelColor);

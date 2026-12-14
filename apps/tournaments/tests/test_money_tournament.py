@@ -20,7 +20,6 @@ from apps.tournaments.eligibility import (
     check_geo_eligibility,
 )
 from apps.tournaments.models import Tournament, TournamentParticipant
-from apps.users.models import UserGameModel
 
 User = get_user_model()
 
@@ -261,7 +260,6 @@ class CheckGeoEligibilityTest(TestCase):
 
 @override_settings(
     MONEY_TOURNAMENT_GEO_ENABLED=False,   # bypass geo for view tests
-    HF_PLATFORM_TOKEN="hf_test",
 )
 class MoneyTermsViewTest(TestCase):
 
@@ -328,7 +326,6 @@ class MoneyTermsViewTest(TestCase):
 @override_settings(
     MONEY_TOURNAMENT_GEO_ENABLED=True,
     MONEY_TOURNAMENT_ELIGIBLE_COUNTRIES=["IL"],
-    HF_PLATFORM_TOKEN="hf_test",
     CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
 )
 class JoinMoneyTournamentGeoTest(TestCase):
@@ -364,13 +361,7 @@ class JoinMoneyTournamentGeoTest(TestCase):
         # Set PayPal email on the user's profile so the new gate passes.
         self.user.paypal_email = "dana@paypal.com"
         self.user.save()
-        with (
-            mock.patch(
-                "apps.tournaments.eligibility.lookup_country", return_value="IL"
-            ),
-            mock.patch("apps.users.integrity.live_sha_check", return_value=(True, "a" * 40, "a" * 40)),
-            mock.patch("apps.users.integrity.can_join_tournament", return_value=(True, "")),
-        ):
+        with mock.patch("apps.tournaments.eligibility.lookup_country", return_value="IL"):
             resp = self._join(ip="194.90.0.1")
         # Should be registered (redirect to detail)
         self.assertEqual(resp.status_code, 302)
@@ -382,7 +373,6 @@ class JoinMoneyTournamentGeoTest(TestCase):
 
 @override_settings(
     MONEY_TOURNAMENT_GEO_ENABLED=False,
-    HF_PLATFORM_TOKEN="hf_test",
 )
 class PayPalEmailRegistrationTest(TestCase):
     """Verify that paypal_email is stored on the participant at registration."""
@@ -400,14 +390,10 @@ class PayPalEmailRegistrationTest(TestCase):
         """PayPal email from user profile is saved on the participant record."""
         self.user.paypal_email = "eve@paypal.com"
         self.user.save()
-        with (
-            mock.patch("apps.users.integrity.live_sha_check", return_value=(True, "a" * 40, "a" * 40)),
-            mock.patch("apps.users.integrity.can_join_tournament", return_value=(True, "")),
-        ):
-            resp = self.client.post(
-                f"/tournaments/{self.tournament.pk}/join/",
-                data=self.CONFIRMATIONS, follow=False,
-            )
+        resp = self.client.post(
+            f"/tournaments/{self.tournament.pk}/join/",
+            data=self.CONFIRMATIONS, follow=False,
+        )
         self.assertEqual(resp.status_code, 302)
         self.assertIn(self.user, self.tournament.players.all())
         p = TournamentParticipant.objects.get(tournament=self.tournament, user=self.user)
@@ -416,14 +402,10 @@ class PayPalEmailRegistrationTest(TestCase):
     def test_join_redirects_to_terms_page_when_paypal_email_missing(self):
         """Without a PayPal email on the profile the join is redirected to terms."""
         # user.paypal_email is '' by default
-        with (
-            mock.patch("apps.users.integrity.live_sha_check", return_value=(True, "a" * 40, "a" * 40)),
-            mock.patch("apps.users.integrity.can_join_tournament", return_value=(True, "")),
-        ):
-            resp = self.client.post(
-                f"/tournaments/{self.tournament.pk}/join/",
-                data=self.CONFIRMATIONS, follow=False,
-            )
+        resp = self.client.post(
+            f"/tournaments/{self.tournament.pk}/join/",
+            data=self.CONFIRMATIONS, follow=False,
+        )
         self.assertEqual(resp.status_code, 302)
         self.assertIn("/terms/", resp["Location"])
         self.assertNotIn(self.user, self.tournament.players.all())

@@ -1,4 +1,4 @@
-"""Shared helpers for guest mode (inert unless guest accounts exist / GUEST_MODE_ENABLED is on)."""
+"""Shared helpers for guest accounts (instant guests)."""
 from __future__ import annotations
 
 import ipaddress
@@ -16,10 +16,6 @@ log = logging.getLogger(__name__)
 GUEST_BLOCK_MESSAGE = "Create a permanent account to compete"
 RESERVED_USERNAME_PREFIX = "guest_"
 RESERVED_USERNAME_MESSAGE = "Usernames starting with 'guest_' are reserved for guest accounts."
-
-
-def guest_mode_enabled() -> bool:
-    return bool(getattr(settings, "GUEST_MODE_ENABLED", False))
 
 
 def is_guest(user) -> bool:
@@ -97,19 +93,3 @@ def can_view_game(user, game) -> bool:
     if getattr(user, "is_authenticated", False) and user.pk in (game.white_id, game.black_id):
         return True
     return bool(game.is_guest_game) == is_guest(user)
-
-
-def guest_snapshot_block(user, game_type: str) -> str | None:
-    """Why a guest cannot start or join a game yet ("Preparing your model..."), else None.
-
-    Also re-queues a missing pinned download (e.g. after the idle clean-up).
-    """
-    if not is_guest(user):
-        return None
-    from apps.users.guest_snapshot import ensure_guest_snapshots, guest_snapshot_ready
-
-    ready, reason = guest_snapshot_ready(user, game_type)
-    if ready:
-        return None
-    ensure_guest_snapshots(user)
-    return reason

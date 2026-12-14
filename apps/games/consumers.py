@@ -763,7 +763,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         return self._game_type_cache in ISRAELIS_FAMILY
 
     async def _needs_model(self) -> bool:
-        """False only for Israelis / Hold'em human tables; every other game is played by models."""
+        """False only for Israelis / Hold'em human tables; every other game is played by fighters."""
         if getattr(self, "_needs_model_cache", None) is None:
             from .models import Game
             from . import israelis_family as fam
@@ -966,26 +966,6 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         """Notify all connected clients that the game was cancelled by the creator."""
         await self.send(text_data=json.dumps({"type": "game_cancelled"}))
 
-    async def broadcast_game_aborted(self, event):
-        """The game was cancelled because the platform's sandbox is unavailable (no rating change)."""
-        await self.send(text_data=json.dumps(event["data"]))
-        try:
-            await self._lobby_send({
-                "type": "lobby_update",
-                "data": {"type": "ongoing_game_removed", "game_pk": self.game_id},
-            })
-        except Exception:
-            pass
-
-    async def _send_game_aborted(self, payload):
-        await self.channel_layer.group_send(
-            self.group_name, {"type": "broadcast_game_aborted", "data": payload},
-        )
-        if payload.get("match_id"):
-            await self.channel_layer.group_send(
-                f"match_{payload['match_id']}", {"type": "game_aborted", "data": payload},
-            )
-
     def _sides_without_fighter(self) -> list[str]:
         """Usernames of seated players whose side has no fighter pinned to this game."""
         from .models import Game
@@ -1059,10 +1039,6 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             if result.get("already_finished"):
                 break
 
-            if result.get("cancelled"):
-                await self._send_game_aborted(result["cancelled"])
-                break
-
             if result.get("error"):
                 # Bot failed to produce a move — forfeit
                 forfeit = await self._bot_forfeit(result.get("forfeit_color"))
@@ -1128,8 +1104,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
     def _pad_to_target(total_elapsed, target) -> float:
         """Seconds still to wait so the whole turn lasts at least ``target``.
 
-        Computed directly (not via a per-repo helper) so a cold/first move
-        gets exactly the same floor as any other move.
+        Computed directly so the first move gets exactly the same floor as any other move.
         """
         from .bot_runner import MOVE_DELAY
         return max(0.0, max(target or 0.0, MOVE_DELAY) - total_elapsed)
@@ -1240,7 +1215,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         target_secs = self._resolve_thinking_target(
             game, moving_user, moving_color == chess.WHITE,
         )
-        # WALL-CLOCK for the whole turn (SHA check, DB, sandbox start-up, inference).
+        # WALL-CLOCK for the whole turn (DB, fighter, move).
         total_elapsed = time.monotonic() - turn_started
         result["thinking_delay"] = self._pad_to_target(total_elapsed, target_secs)
         log.info(
@@ -1405,10 +1380,6 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             result = await self._bt_bot_make_move()
 
             if result.get("already_finished"):
-                break
-
-            if result.get("cancelled"):
-                await self._send_game_aborted(result["cancelled"])
                 break
 
             if result.get("error"):

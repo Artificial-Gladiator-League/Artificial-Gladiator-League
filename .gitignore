@@ -21,11 +21,9 @@ config_model.json
 *.env*
 settings_local.py
 
-# HF models and large files
-*.safetensors
+# Large files
 *.bin
 *.pt
-my-chessbot/model.safetensors
 
 # OS generated files
 .DS_Store

@@ -228,17 +228,6 @@ class LiveMatchConsumer(AsyncWebsocketConsumer):
     async def armageddon_start(self, event):
         await self.send(text_data=json.dumps(event["data"]))
 
-    async def game_aborted(self, event):
-        """A game of this match was cancelled because the sandbox is unavailable."""
-        await self.send(text_data=json.dumps(event["data"]))
-
-    async def user_disqualified(self, event):
-        await self.send(text_data=json.dumps({
-            "type": "disqualified",
-            "tournament_name": event["tournament_name"],
-            "reason": event["reason"],
-        }))
-
     # ── "Gladiate!" intro ──────────────────────
     async def _maybe_gladiate_intro(self):
         """Once both players of a live match are connected (and no move was seen yet), tell the

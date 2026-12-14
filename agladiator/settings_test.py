@@ -1,30 +1,12 @@
-"""Settings for running the test suite on a laptop: no MySQL server, no Redis, and no writes to the
-real user_models/ folder.
+"""Settings for running the test suite on a laptop: no MySQL server and no Redis.
 
 Use it with:  python manage.py test --settings=agladiator.settings_test
 Production settings (settings.py) are imported unchanged; only the things below are replaced.
 """
-import atexit
 import os
-import shutil
-import tempfile
-
-# Set before settings.py is read, so every path it derives (live folder, model cache, Hugging Face
-# cache) lands in a throwaway folder that is deleted when the test run ends.
-_TMP_MODELS = tempfile.mkdtemp(prefix="agl_test_models_")
-atexit.register(shutil.rmtree, _TMP_MODELS, ignore_errors=True)
-for _name, _sub in (("AGL_USER_MODELS_DIR", "user_models"), ("AGL_SHARED_MODELS_DIR", "shared_models"),
-                    ("LIVE_MODELS_ROOT", "live"), ("MODEL_CACHE_ROOT", "user_models"),
-                    ("HF_HOME", "hf_home"), ("HF_HUB_CACHE", "hf_hub_cache")):
-    os.environ[_name] = os.path.join(_TMP_MODELS, _sub)
-
-# The tests assume the shipped default (guest mode off); a developer's .env may turn it on.
-# Set before settings.py is read so everything derived from it follows. Tests that need it on use override_settings.
-os.environ["GUEST_MODE_ENABLED"] = "False"
 
 from agladiator.settings import *  # noqa: E402,F401,F403
 
-SKILL_FILES_ROOT = os.path.join(_TMP_MODELS, "skill_files")
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",

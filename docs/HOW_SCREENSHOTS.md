@@ -16,7 +16,7 @@ It needs Playwright in `.venv` only (not in `requirements.txt`):
 What it does: makes a temporary database (set by `AGL_TEST_DB_FILE`, used only by `settings_test.py`),
 adds made-up demo data (`demo_coach`, `demo_rival`, three chess fighters, one finished fight), starts a
 throwaway server on port 8765, takes the pictures at 390 px and 1280 px wide, then stops the server and
-deletes the database. It never touches the real database, `user_models/` or Hugging Face.
+deletes the database. It never touches the real database.
 It sets `agladiator.settings_test` itself and refuses to run if `AGL_TEST_DB_FILE` is already set. The script
 lives in `tools/` (not `apps/`) so the no-code isolation tests never scan it.
 

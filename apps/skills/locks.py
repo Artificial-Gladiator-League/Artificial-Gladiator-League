@@ -1,6 +1,6 @@
 """Version locks: a competition pins an entry to one version id and hash at registration.
 
-Same idea as the Hugging Face SHA audit (pin what was registered, compare before play, treat a
+Pin what was registered, compare before play, treat a
 mismatch as a problem and record it), but separate code. The rule here: if anything is off, the
 match is skipped and flagged, and no other version is ever used in its place.
 """

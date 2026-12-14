@@ -12,11 +12,6 @@ from apps.tournaments.tests.test_money_tournament import _game_model
 
 User = get_user_model()
 
-PASS_GATES = (
-    mock.patch("apps.users.integrity.live_sha_check", return_value=(True, "a" * 40, "a" * 40)),
-    mock.patch("apps.users.integrity.can_join_tournament", return_value=(True, "")),
-)
-
 
 def _terms(slug="join-terms", version="3.1", **kw):
     defaults = dict(
@@ -39,7 +34,7 @@ def _tournament(**kw):
     return Tournament.objects.create(**defaults)
 
 
-@override_settings(MONEY_TOURNAMENT_GEO_ENABLED=False, HF_PLATFORM_TOKEN="hf_test")
+@override_settings(MONEY_TOURNAMENT_GEO_ENABLED=False)
 class JoinTermsTestBase(TestCase):
     paypal = "pal@example.com"
     profile_country = ""   # set to a code to give the player that profile country (country-restricted tests)
@@ -59,10 +54,9 @@ class JoinTermsTestBase(TestCase):
         _game_model(self.user)
 
     def post_join(self, tournament, data=None, follow=False):
-        with PASS_GATES[0], PASS_GATES[1]:
-            return self.client.post(
-                reverse("tournaments:join", args=[tournament.pk]), data=data or {}, follow=follow,
-            )
+        return self.client.post(
+            reverse("tournaments:join", args=[tournament.pk]), data=data or {}, follow=follow,
+        )
 
     @staticmethod
     def shown(terms, **extra):

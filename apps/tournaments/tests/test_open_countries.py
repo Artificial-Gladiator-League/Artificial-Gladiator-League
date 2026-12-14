@@ -25,7 +25,7 @@ from apps.tournaments.profile_country import (
 from apps.tournaments.tests.test_gladiatormania import _external_patches, _players
 from apps.tournaments.tests.test_gladiatormania import _terms as _mania_terms
 from apps.tournaments.tests.test_gladiatormania import _tournament as _make_tournament
-from apps.tournaments.tests.test_terms_join import PASS_GATES, JoinTermsTestBase
+from apps.tournaments.tests.test_terms_join import JoinTermsTestBase
 from apps.tournaments.tests.test_terms_join import _terms as _join_terms
 from apps.tournaments.tests.test_terms_join import _tournament as _join_tournament
 from apps.tournaments.tests.test_terms_pdf import _paragraph_texts
@@ -211,7 +211,7 @@ class OpenToAllJoinFlowTest(JoinTermsTestBase):
     @override_settings(MONEY_TOURNAMENT_GEO_ENABLED=True)
     def test_public_ip_joins_without_a_lookup_even_if_the_service_is_down(self):
         t, terms = self._open()
-        with PASS_GATES[0], PASS_GATES[1], mock.patch(LOOKUP, return_value=None) as lookup:
+        with mock.patch(LOOKUP, return_value=None) as lookup:
             resp = self.client.post(
                 reverse("tournaments:join", args=[t.pk]),
                 data=self.shown(terms, terms_accepted="1", confirmed_age_18_plus="1"),
@@ -236,10 +236,10 @@ class RestrictedGauntletTest(JoinTermsTestBase):
         t = _join_tournament(allowed_countries=["IN"], prize_currency="INR", terms=terms)
         self.set_country("IN")  # the profile gate passes, so only the IP decides
         data = self.shown(terms, **ALL)
-        with PASS_GATES[0], PASS_GATES[1], mock.patch(LOOKUP, return_value="US"):
+        with mock.patch(LOOKUP, return_value="US"):
             self.client.post(reverse("tournaments:join", args=[t.pk]), data=data, HTTP_X_FORWARDED_FOR=PUBLIC_IP)
         self.assertFalse(self.joined(t))
-        with PASS_GATES[0], PASS_GATES[1], mock.patch(LOOKUP, return_value="IN"):
+        with mock.patch(LOOKUP, return_value="IN"):
             self.client.post(reverse("tournaments:join", args=[t.pk]), data=data, HTTP_X_FORWARDED_FOR=PUBLIC_IP)
         self.assertTrue(self.joined(t))
 
@@ -252,7 +252,7 @@ class RestrictedGauntletTest(JoinTermsTestBase):
         self.assertContains(resp, NOT_ELIGIBLE_NOTICE)
 
 
-@override_settings(MONEY_TOURNAMENT_GEO_ENABLED=False, HF_PLATFORM_TOKEN="hf_test")
+@override_settings(MONEY_TOURNAMENT_GEO_ENABLED=False)
 class QaCountryBenchTest(TestCase):
     """Two QA players: one inside the allowed countries, one outside."""
 

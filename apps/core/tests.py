@@ -11,19 +11,7 @@ PLAIN_STATIC = override_settings(
     },
 )
 
-CUSTOM = dict(
-    SANDBOX_MOVE_TIMEOUT=45,
-    SANDBOX_MEMORY_LIMIT_MB=768,
-    SANDBOX_CPU_LIMIT=2.0,
-    SANDBOX_PIDS_LIMIT=256,
-    SANDBOX_WORKER_START_TIMEOUT=90,
-    SANDBOX_WORKER_IDLE_SECONDS=600,
-    GUEST_SNAPSHOT_IDLE_MINUTES=60,
-    GUEST_TTL_DAYS=1,
-    TOURNAMENT_MIN_RATED_GAMES=25,
-    TOURNAMENT_PLATFORM_FAULT_MAX_ATTEMPTS=4,
-    TOURNAMENT_PLATFORM_FAULT_RETRY_DELAY_SECONDS=90,
-)
+CUSTOM = dict(GUEST_TTL_DAYS=1, TOURNAMENT_MIN_RATED_GAMES=25)
 
 
 def _limits():
@@ -35,50 +23,24 @@ class PlatformLimitsTests(TestCase):
         processors = settings.TEMPLATES[0]["OPTIONS"]["context_processors"]
         self.assertIn("apps.core.context_processors.platform_limits", processors)
 
-    def test_undefined_worker_settings_use_the_sandbox_defaults(self):
-        with override_settings():
-            # settings.py does not define these two; the getattr defaults must match apps.games.sandbox_runner.
-            for name in ("SANDBOX_WORKER_IDLE_SECONDS", "SANDBOX_WORKER_START_TIMEOUT"):
-                if hasattr(settings, name):
-                    delattr(settings, name)
-            ctx = _limits()
-        self.assertEqual(ctx["sandbox_cold_start_timeout"], 120)
-        self.assertEqual(ctx["sandbox_idle_minutes"], 15)
-
     def test_default_settings_values(self):
         ctx = _limits()
-        self.assertEqual(ctx["sandbox_move_timeout"], 30)
-        self.assertEqual(ctx["sandbox_memory_mb"], 512)
-        self.assertEqual(ctx["sandbox_cpu"], 1.0)
-        self.assertEqual(ctx["sandbox_pids"], 128)
-        self.assertEqual(ctx["guest_snapshot_idle_hours"], 2)
-        self.assertEqual(ctx["guest_ttl_days"], 3)
-        self.assertEqual(ctx["tournament_min_rated_games"], 30)
-        self.assertEqual(ctx["platform_fault_max_attempts"], 3)
-        self.assertEqual(ctx["platform_fault_retry_seconds"], 60)
+        self.assertEqual(ctx, {"guest_ttl_days": 3, "tournament_min_rated_games": 30})
 
     @override_settings(**CUSTOM)
     def test_values_follow_settings(self):
         ctx = _limits()
-        self.assertEqual(ctx["sandbox_move_timeout"], 45)
-        self.assertEqual(ctx["sandbox_memory_mb"], 768)
-        self.assertEqual(ctx["sandbox_cpu"], 2.0)
-        self.assertEqual(ctx["sandbox_pids"], 256)
-        self.assertEqual(ctx["sandbox_cold_start_timeout"], 90)
-        self.assertEqual(ctx["sandbox_idle_minutes"], 10)
-        self.assertEqual(ctx["guest_snapshot_idle_hours"], 1)
-        self.assertEqual(ctx["guest_ttl_days"], 1)
-        self.assertEqual(ctx["tournament_min_rated_games"], 25)
-        self.assertEqual(ctx["platform_fault_max_attempts"], 4)
-        self.assertEqual(ctx["platform_fault_retry_seconds"], 90)
+        self.assertEqual(ctx, {"guest_ttl_days": 1, "tournament_min_rated_games": 25})
 
 
 class TournamentGameCountSettingTests(TestCase):
-    def test_integrity_and_engine_use_the_one_setting(self):
-        from apps.tournaments import engine
-        from apps.users import integrity
+    def test_the_requirement_follows_the_one_setting(self):
+        from apps.users import rating_lock
 
-        expected = settings.TOURNAMENT_MIN_RATED_GAMES
-        self.assertEqual(integrity.TOURNAMENT_MIN_RATED_GAMES, expected)
-        self.assertEqual(integrity.REVALIDATION_GAMES_REQUIRED, expected)
-        self.assertEqual(engine.REVALIDATION_GAMES_REQUIRED, expected)
+        self.assertEqual(rating_lock.games_required(), settings.TOURNAMENT_MIN_RATED_GAMES)
+
+    @override_settings(TOURNAMENT_MIN_RATED_GAMES=25)
+    def test_changing_the_setting_changes_the_requirement(self):
+        from apps.users import rating_lock
+
+        self.assertEqual(rating_lock.games_required(), 25)

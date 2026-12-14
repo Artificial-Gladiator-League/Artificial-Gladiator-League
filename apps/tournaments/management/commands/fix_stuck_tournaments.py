@@ -1,4 +1,4 @@
-"""Repair stuck tournaments and re-arm anti-cheat enforcement.
+"""Repair stuck tournaments.
 
 Usage::
 
@@ -15,7 +15,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 
 class Command(BaseCommand):
-    help = "Repair stuck tournaments and arm SHA integrity enforcement."
+    help = "Repair stuck tournaments."
 
     def add_arguments(self, parser):
         parser.add_argument(

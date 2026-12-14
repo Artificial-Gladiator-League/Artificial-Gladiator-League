@@ -179,12 +179,9 @@ def tournament_detail(request, pk):
         user_ready = participant.ready if participant else False
 
     # QA lobby data: list of participants with ready status
-    # Disqualified players are unregistered from the roster, so exclude them.
     qa_participants = []
     if tournament.type == Tournament.Type.QA:
-        for p in tournament.participants.select_related("user").exclude(
-            disqualified_for_sha_mismatch=True,
-        ):
+        for p in tournament.participants.select_related("user"):
             fide = p.user.get_fide_title()
             qa_participants.append({
                 "username": p.user.username,
@@ -308,7 +305,6 @@ def tournament_detail(request, pk):
             "pick": pick,
             "country_notice": country_notice,
             "country_prompt": country_prompt,
-            "REVALIDATION_GAMES_REQUIRED": 30,
         },
     )
 
@@ -321,15 +317,6 @@ def live_match(request, pk, match_id):
         pk=match_id,
         tournament=tournament,
     )
-
-    if request.user.is_authenticated:
-        from .disqualification import find_active_dq_participant
-        dq = find_active_dq_participant(request.user)
-        if dq is not None:
-            request.session["dq_participant_id"] = dq.pk
-            request.session["dq_tournament_id"] = dq.tournament_id
-            request.session["dq_tournament_name"] = dq.tournament.name
-            return redirect("tournaments:disqualified")
 
     # Determine time per side based on time_control string
     parts = match.time_control.split("+")
@@ -887,9 +874,7 @@ def _broadcast_qa_ready_state(tournament):
         return
 
     participants = []
-    for p in TournamentParticipant.objects.filter(
-        tournament=tournament,
-    ).exclude(disqualified_for_sha_mismatch=True).select_related("user"):
+    for p in TournamentParticipant.objects.filter(tournament=tournament).select_related("user"):
         participants.append({
             "username": p.user.username,
             "elo": p.user.get_elo_for_game(tournament.game_type),
@@ -1167,82 +1152,6 @@ def gauntlet_standings_partial(request, pk):
 def fair_play(request):
     """Static page explaining the tournament integrity policy to users."""
     return render(request, "tournaments/fair_play.html", {})
-
-
-@login_required
-def disqualified(request):
-    """Trap page shown to users disqualified for an SHA mismatch.
-
-    The actual interception happens in
-    ``apps.tournaments.middleware.DisqualificationInterceptMiddleware`` —
-    this view just renders the page. Context is pulled from the
-    session keys the middleware sets, with a graceful fallback so a
-    direct visit (e.g. via bookmark) still produces a coherent page.
-
-    The raw ``disqualified_reason`` string (baseline/live SHA prefixes,
-    round details) is for admins and logs only — it is never passed to
-    the template.
-    """
-    from .disqualification import find_active_dq_participant
-
-    # ── "Return to Lobby" button ─────────────────────────────────
-    # Acknowledging the disqualification unregisters the player from any
-    # pre-start (OPEN/FULL) tournament they were disqualified from, freeing
-    # the slot. ONGOING tournaments are left intact (bracket integrity).
-    if request.method == "POST":
-        if request.user.is_authenticated:
-            dq_parts = list(
-                TournamentParticipant.objects.filter(
-                    user=request.user,
-                    disqualified_for_sha_mismatch=True,
-                    tournament__status__in=[
-                        Tournament.Status.OPEN, Tournament.Status.FULL,
-                    ],
-                ).select_related("tournament")
-            )
-            for part in dq_parts:
-                _t = part.tournament
-                _was_full = _t.status == Tournament.Status.FULL
-                part.delete()
-                if _was_full:
-                    _t.status = Tournament.Status.OPEN
-                    _t.save(update_fields=["status"])
-                log.warning(
-                    "disqualified: unregistered user=%s from tournament=%s "
-                    "after acknowledging disqualification",
-                    request.user.username, _t.pk,
-                )
-        for _k in ("dq_participant_id", "dq_tournament_id", "dq_tournament_name"):
-            request.session.pop(_k, None)
-        return redirect("/games/lobby/")
-
-    tournament_name = request.session.get("dq_tournament_name") or ""
-    round_num = None
-
-    participant = find_active_dq_participant(request.user)
-    if participant is not None:
-        tournament_name = participant.tournament.name
-        raw_reason = getattr(participant, "disqualified_reason", "") or ""
-        m = re.search(r"round\s+(\d+)", raw_reason, re.IGNORECASE)
-        if m:
-            round_num = int(m.group(1))
-
-    return render(request, "tournaments/disqualified.html", {
-        "tournament_name": tournament_name,
-        "round_num": round_num,
-        "redirect_url": "/games/lobby/",
-    })
-
-
-def preview_disqualified(request):
-    """DEV ONLY — preview disqualified.html with fake context. Returns 404 in production."""
-    if not settings.DEBUG:
-        raise Http404
-    return render(request, "tournaments/disqualified.html", {
-        "tournament_name": "Test Tournament",
-        "round_num": 3,
-        "redirect_url": "/tournaments/",
-    })
 
 
 @login_required

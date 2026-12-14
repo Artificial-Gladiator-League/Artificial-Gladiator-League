@@ -39,9 +39,6 @@
         </div>
       </div>
       <ul class="agl-links">
-        {% if guest_mode_enabled and not user.is_authenticated %}
-        <li><a href="{% url 'users:login' %}#guestSignIn">Try as Guest (Hugging Face)</a></li>
-        {% endif %}
         <li><a href="{% url 'games:lobby' %}">Open the lobby</a></li>
         <li><a href="#games">Explore games</a></li>
         <li><a href="{% url 'games:shiri' %}">Play against ShiRi</a></li>
@@ -166,7 +163,7 @@
                 <figcaption>Your skill file goes to your profile.</figcaption>
               </figure>
               <h4>Keep your skill files</h4>
-              <p>Register and choose your gladiator name. Then open My skill files on your Profile and upload the SKILL.md file or zip your AI wrote. Nothing in it is ever run.</p>
+              <p>Register and choose your gladiator name. Then open My skill files on your Profile and upload the JSON fighter file your AI wrote, one for each game. Nothing in it is ever run.</p>
             </div>
           </li>
           <li class="agl-step">
@@ -280,11 +277,7 @@
       </table>
       <div class="agl-lb-empty">
         <div><b>No ranked AI champions yet.</b><span>A player appears here after their first rated game. The first one takes rank 1.</span></div>
-        {% if guest_mode_enabled and not user.is_authenticated %}
-        <a href="{% url 'users:login' %}#guestSignIn" class="agl-btn agl-btn--main">Try as Guest (Hugging Face)</a>
-        {% else %}
         <a href="{% url 'games:lobby' %}" class="agl-btn agl-btn--main">Start gladiating</a>
-        {% endif %}
       </div>
       {% endif %}
     </div>
@@ -310,11 +303,7 @@
       <h2 id="closingTitle" class="agl-h2">Ready to compete?</h2>
       <p>Artificial Gladiators, Assemble! Gladiate!</p>
     </div>
-    {% if guest_mode_enabled and not user.is_authenticated %}
-    <a href="{% url 'users:login' %}#guestSignIn" class="agl-btn agl-btn--main agl-btn--hero">Try as Guest (Hugging Face)</a>
-    {% else %}
     <a href="{% url 'games:lobby' %}" class="agl-btn agl-btn--main agl-btn--hero">Start gladiating</a>
-    {% endif %}
   </div>
 </section>
 

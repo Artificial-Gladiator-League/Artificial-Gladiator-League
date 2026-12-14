@@ -250,21 +250,6 @@ class RegistrationForm(CountryChoiceMixin, forms.Form):
         return cleaned
 
 
-class GuestUpgradeForm(RegistrationForm):
-    """Registration rules (username, password, email, AG name, country, consent, captcha) for a guest."""
-
-    def __init__(self, *args, guest=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.guest = guest
-
-    def clean_ai_name(self):
-        # A guest may keep the name that came from the guest account, so its own row is left out of the check.
-        return check_name(self.cleaned_data.get("ai_name", ""), user=self.guest)
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Login (styled)
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 class StyledLoginForm(AuthenticationForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -4,7 +4,7 @@ from apps.users.guest_lifecycle import purge_expired_guests
 
 
 class Command(BaseCommand):
-    help = "Delete guest accounts that were idle for GUEST_TTL_DAYS (account, repos and files)."
+    help = "Delete guest accounts that were idle for GUEST_TTL_DAYS (the account and its games)."
 
     def add_arguments(self, parser):
         parser.add_argument("--dry-run", action="store_true", help="List what would be deleted without deleting.")

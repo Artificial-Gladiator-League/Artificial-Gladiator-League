@@ -22,10 +22,9 @@ class SkillsTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):
         # Creating a user is slow (password hashing); do it once per class, not once per test.
-        with mock.patch("apps.users.model_lifecycle.ensure_user_dirs"):
-            users = get_user_model().objects
-            cls.owner = users.create_user("owner", password="pw")
-            cls.other = users.create_user("other", password="pw")
+        users = get_user_model().objects
+        cls.owner = users.create_user("owner", password="pw")
+        cls.other = users.create_user("other", password="pw")
 
     @staticmethod
     def give_name(user, name):

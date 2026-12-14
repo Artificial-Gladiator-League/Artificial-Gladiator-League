@@ -5,7 +5,7 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.layers import get_channel_layer
 
 
-# ── Notification helpers ───────────────────────────────────────────────────────
+# ג”€ג”€ Notification helpers ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€ג”€
 
 def notif_group_name(user_id: int) -> str:
     """Return the channel-layer group name for a user's notification stream."""
@@ -40,9 +40,6 @@ class NotificationConsumer(AsyncWebsocketConsumer):
 
     async def send_notification(self, event):
         """Handle group_send messages and forward them to the browser..."""
-        # DQ events are handled by LiveMatchConsumer; suppress here to avoid a racing toast+redirect.
-        if event.get("verb") == "tournament_disqualified":
-            return
         await self.send(text_data=json.dumps({
             "type": "new_notification",
             "verb": event.get("verb", ""),
@@ -54,13 +51,13 @@ class NotificationConsumer(AsyncWebsocketConsumer):
         }))
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”
 #  LeaderboardConsumer
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”
 
 class LeaderboardConsumer(AsyncWebsocketConsumer):
     """
-    Real‑time leaderboard — clients join the 'leaderboard' group
+    Realג€‘time leaderboard ג€” clients join the 'leaderboard' group
     and receive push updates whenever a rated game finishes.
     """
 
@@ -82,11 +79,11 @@ class LeaderboardConsumer(AsyncWebsocketConsumer):
         await self.send(text_data=json.dumps(event["data"]))
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  PresenceConsumer — online player tracking
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-_online_connections: dict[str, int] = {}   # channel_name → user_id
-_online_users: dict[int, float] = {}       # user_id → last_seen (time.monotonic())
+# ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”
+#  PresenceConsumer ג€” online player tracking
+# ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”ג”
+_online_connections: dict[str, int] = {}   # channel_name ג†’ user_id
+_online_users: dict[int, float] = {}       # user_id ג†’ last_seen (time.monotonic())
 _PRESENCE_TTL = 60.0                       # seconds without a ping before a user is dropped
 
 
@@ -101,11 +98,10 @@ def _count() -> int:
 
 
 def _is_countable(user) -> bool:
-    """Registered users and guests count; anonymous visitors and the official bot don't."""
+    """Registered users and guests count; anonymous visitors don't."""
     return bool(
         user
         and not user.is_anonymous
-        and not getattr(user, "is_official_bot", False)
     )
 
 

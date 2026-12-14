@@ -19,10 +19,6 @@ Status = SkillMatch.Status
 
 class ServiceTestCase(TestCase):
     def setUp(self):
-        # Creating a user normally makes model folders on disk; skills tests must not.
-        patcher = mock.patch("apps.users.model_lifecycle.ensure_user_dirs")
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.user = get_user_model().objects.create_user("skiller", password="pw")
         self.other = get_user_model().objects.create_user("other", password="pw")
 

@@ -35,7 +35,7 @@ EXIT;
 
 ```bash
 sudo useradd --system --shell /bin/bash --home /opt/agladiator agladiator
-sudo mkdir -p /opt/agladiator /var/lib/agladiator/user_models /var/lib/agladiator/shared_models
+sudo mkdir -p /opt/agladiator
 sudo chown -R agladiator:agladiator /opt/agladiator /var/lib/agladiator
 ```
 
@@ -265,15 +265,10 @@ sudo systemctl status certbot.timer
 
 ---
 
-## 12. Model storage permissions
+## 12. Moving from uploaded models to fighters
 
-```bash
-sudo mkdir -p /var/lib/agladiator/user_models/hf_home \
-              /var/lib/agladiator/user_models/hf_hub_cache \
-              /var/lib/agladiator/user_models/live
-sudo chown -R agladiator:agladiator /var/lib/agladiator
-sudo chmod 750 /var/lib/agladiator
-```
+Uploaded models are gone: no model download, cache, sandbox, SHA audit or webhook. The old model folder is no longer used.
+**Back up the database first** (`mysqldump`), then run the steps in section 13.1. The folder is **moved**, never deleted.
 
 ---
 
@@ -288,18 +283,49 @@ sudo -u agladiator /opt/agladiator/venv/bin/python manage.py collectstatic --no-
 sudo supervisorctl restart agladiator-gunicorn agladiator-daphne agladiator-celery agladiator-celerybeat
 ```
 
-### 13.1 Gladiator names and skill files
+### 13.1 First deploy of the fighters release (run in this order)
 
-* `migrate` applies `skills.0005_qualification` (the fix for "Table skills_skillqualification doesn't exist") and
-  `users.0049_gladiator_name_provider_skill_files`. The second one only adds columns and tables and fills the
-  case-insensitive name key of existing accounts; it never rewrites a name.
-* Skill files are stored in `media/skill_files/<user id>/<random>.<ext>` (`SKILL_FILES_ROOT`). Make that folder writable
-  by the app user and **never** serve it from nginx (there is no `location /media/skill_files/`). Only the owner-only
-  download view returns these files. Back the folder up with the database.
-* `DATA_UPLOAD_MAX_MEMORY_SIZE` and `FILE_UPLOAD_MAX_MEMORY_SIZE` are 1 MB. If nginx sets `client_max_body_size`, keep it
-  at least 2 MB so the app can show its own friendly "too large" message.
-* Rename a gladiator name (support only, there is no screen for it):
-  `python manage.py rename_gladiator <user_id> "<new name>" --reason "why"`. It writes an audit row.
+```bash
+# 0. Back up the database
+mysqldump --single-transaction -u gladiator -p agladiator > /var/backups/agl/agl_before_fighters.sql
+
+# 1. Update the code and the packages (the container SDK, the model-hub client, the weights format library and the model scanners are no longer needed)
+cd /opt/agladiator/app && sudo -u agladiator git pull origin main
+sudo -u agladiator /opt/agladiator/venv/bin/pip install -r requirements.txt
+
+# 2. Report what the migrations drop and what would be moved. Changes nothing.
+sudo -u agladiator /opt/agladiator/venv/bin/python manage.py retire_old_models --dry-run \
+    --user-models-dir /var/lib/agladiator/user_models --backup-dir /var/backups/agl
+sudo -u agladiator /opt/agladiator/venv/bin/python manage.py purge_legacy_skill_files --dry-run
+
+# 3. Same commands for real: the model folder is MOVED to the backup folder, old skill-file uploads are removed
+sudo -u agladiator /opt/agladiator/venv/bin/python manage.py retire_old_models \
+    --user-models-dir /var/lib/agladiator/user_models --backup-dir /var/backups/agl
+sudo -u agladiator /opt/agladiator/venv/bin/python manage.py purge_legacy_skill_files
+
+# 4. Migrate, collect static files, restart
+sudo -u agladiator /opt/agladiator/venv/bin/python manage.py migrate
+sudo -u agladiator /opt/agladiator/venv/bin/python manage.py collectstatic --no-input
+sudo supervisorctl restart agladiator-gunicorn agladiator-daphne agladiator-celery agladiator-celerybeat
+```
+
+What `migrate` does:
+
+* `skills.0006` and `skills.0007`: one built fighter and one skill file per user and game (the newest fighter keeps the
+  place, older ones stay as history) and one counter per user and game (the row with the most games is kept).
+* `games.0016`, `tournaments.0042` and `0043`: the fighter version that played each game and each tournament entry.
+* `users.0050`: drops the old SKILL.md / zip upload table. `users.0051`: drops the model-hosting columns and the
+  model and diagnostic tables, and **deactivates the official bot accounts** (their games stay). `users.0052`: drops the
+  guest upgrade requests. `tournaments.0044`: drops the SHA fields and audit table.
+* Removed environment variables (they are ignored now): every variable that configured model hosting (platform token,
+  webhook secret, sign-in app), the sandbox limits, the model storage folders and caches, the start-up pre-warm and
+  preload lists, the platform-fault retry settings, and the guest-mode switch, size limits, rate limits and snapshot idle time.
+  Remove them from `.env`, and remove the webhook in the model host's settings.
+* Gladiator names: `python manage.py rename_gladiator <user_id> "<new name>" --reason "why"` (support only). It writes an audit row.
+* Fighter files are JSON saved in the database. `DATA_UPLOAD_MAX_MEMORY_SIZE` is 1 MB; if nginx sets
+  `client_max_body_size`, keep it at least 2 MB.
+* The Celery beat entries for the weekly gauntlet, the SHA audits and the guest snapshot clean-up are gone.
+  Restart `agladiator-celerybeat`. Stop and remove the old sandbox images and containers on the server yourself.
 
 ---
 
@@ -321,91 +347,27 @@ sudo supervisorctl status
 
 ---
 
-## 15. Guest mode (optional, off by default)
+## 15. Instant guests
 
-Guest mode lets a visitor sign in with Hugging Face (scopes `openid profile` only), connect their own **public** model/data repos and play **unrated** games against other guests. It is additive: with `GUEST_MODE_ENABLED=False` (the default) no guest page, link, route or background task does anything.
-
-### 15.1 Before enabling
-
-1. Review the guest paragraph in `templates/core/terms.html` (section S2, shown only when the flag is on) and update your Termly privacy and cookie policies yourself.
-2. Make sure the Hugging Face OAuth app (`HF_OAUTH_CLIENT_ID`, `HF_OAUTH_CLIENT_SECRET`) is configured. Guest sign-in reuses the existing OAuth callback (`oauth/hf/callback/`), so no new redirect URI is needed.
-3. Run the database migrations (they are additive and reversible):
-
-```bash
-sudo -u agladiator /opt/agladiator/venv/bin/python manage.py migrate users 0042
-sudo -u agladiator /opt/agladiator/venv/bin/python manage.py migrate games 0012
-```
-
-4. The Docker sandbox must work (guest model code never runs outside it). `SANDBOX_ENABLE_LOCAL_FALLBACK` is forced to `False` while guest mode is on, and `manage.py check` fails with `users.E001` if it is not.
-
-### 15.2 Settings (environment variables in `.env`)
+"Play now" creates a temporary guest account (no sign-up, Israelis and Israelis Hold'em only). There is no other kind of guest.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `GUEST_MODE_ENABLED` | `False` | Master switch. |
 | `GUEST_TTL_DAYS` | `3` | A guest account is purged after this many days of inactivity (minimum 1). |
-| `GUEST_SNAPSHOT_IDLE_MINUTES` | `120` | Downloaded repo snapshots are deleted after this idle time (never during an ongoing game) and always at logout. |
-| `GUEST_CELERY_QUEUE` | `celery` | Queue used for guest tasks and the guest beat entries. |
-| `GUEST_MAX_ACTIVE` | `200` | Maximum number of active guest accounts. |
-| `GUEST_MAX_REPO_MB` / `GUEST_MAX_REPO_FILES` | `300` / `200` | Size and file-count limit, checked before anything is downloaded. |
-| `GUEST_RATE_SIGNIN_PER_IP` / `_PER_SUB` | `20/h` / `10/h` | Sign-in rate limits. |
-| `GUEST_RATE_CONNECT_PER_USER` | `12/h` | Repo connect limit per guest. |
-| `GUEST_RATE_UPGRADE_PER_USER` | `5/h` | Upgrade e-mail limit per guest. |
-| `TRUSTED_PROXY_HEADER` | empty | Header holding the real client IP, used for the per-IP limit. Leave empty if the app is reachable directly. |
-| `SANDBOX_GUEST_MEMORY_LIMIT_MB` | `256` | Guest sandbox memory. |
-| `SANDBOX_GUEST_CPU_LIMIT` | `0.5` | Guest sandbox CPUs. |
-| `SANDBOX_GUEST_PIDS_LIMIT` | `64` | Guest sandbox processes/threads. |
-| `SANDBOX_GUEST_MOVE_TIMEOUT` | `15` | Seconds per move. |
-| `SANDBOX_GUEST_VERIFY_TIMEOUT` | `120` | Seconds for a model check. |
-| `SANDBOX_GUEST_START_TIMEOUT` | `60` | Seconds for a cold start. |
-| `SANDBOX_GUEST_MAX_WORKERS` | `2` | Maximum warm guest containers (a busy pool refuses new guests instead of evicting registered users). |
-| `SANDBOX_GUEST_FSIZE_MB` | `8` | Largest file a guest process may write. |
-| `SANDBOX_DOCKER_RUNTIME` | empty | Optional OCI runtime for all sandbox containers, for example `runsc` (gVisor) for stronger isolation. |
+| `GUEST_CELERY_QUEUE` | `celery` | Queue used for the hourly guest purge. |
+| `INSTANT_MAX_ACTIVE` | `500` | Maximum number of instant guest accounts. |
+| `INSTANT_RATE_CREATE_PER_IP` | `30/h` | Guest accounts one address may create. |
+| `INSTANT_SHIRI_MAX_CONCURRENT` | `2` | Games against ShiRi that instant guests may have at once. |
+| `TRUSTED_PROXY_HEADER` | empty | Header holding the real client IP, used for the per-IP limits. Leave empty if the app is reachable directly. |
 
-Registered-account sandbox limits are unchanged.
+The beat schedule has `purge-expired-guests` (hourly). `python manage.py purge_guests --dry-run` lists what the
+purge would delete; without `--dry-run` it runs the same purge on demand. It only touches expired guests.
 
-### 15.3 Client IP behind a proxy
+### Client IP behind a proxy
 
-The per-IP rate limit needs the real client address. Set `TRUSTED_PROXY_HEADER` only to a header that **your proxy always overwrites**:
+Set `TRUSTED_PROXY_HEADER` only to a header that **your proxy always overwrites**:
 
 * nginx as the only proxy (the config in section 10): `TRUSTED_PROXY_HEADER=X-Forwarded-For`
 * Cloudflare in front of nginx: `TRUSTED_PROXY_HEADER=CF-Connecting-IP` and allow only Cloudflare addresses to reach the server.
 
 If the app is reachable without the proxy, leave it empty; otherwise a client could forge the header.
-
-### 15.4 Celery worker and beat
-
-Guest work uses the queue named by `GUEST_CELERY_QUEUE`. The default (`celery`) needs no change. To keep guest model checks away from registered traffic, set `GUEST_CELERY_QUEUE=guest` and run a second worker, and make the main worker listen to both queues:
-
-```ini
-[program:agladiator-celery]
-command=/opt/agladiator/venv/bin/celery -A agladiator worker -l info -c 2 -Q celery,guest
-
-[program:agladiator-celery-guest]
-command=/opt/agladiator/venv/bin/celery -A agladiator worker -l info -c 1 -Q guest -n guest@%%h
-directory=/opt/agladiator/app
-user=agladiator
-autostart=true
-autorestart=true
-```
-
-The beat schedule adds `purge-expired-guests` (hourly) and `cleanup-idle-guest-snapshots` (every 10 minutes). Restart `agladiator-celerybeat` after deploying so the database scheduler picks them up.
-
-### 15.5 Enable, check, roll back
-
-```bash
-# Dry run: lists what the purge would delete, deletes nothing
-sudo -u agladiator /opt/agladiator/venv/bin/python manage.py purge_guests --dry-run
-
-# Enable
-echo 'GUEST_MODE_ENABLED=True' | sudo -u agladiator tee -a /opt/agladiator/app/.env
-sudo -u agladiator /opt/agladiator/venv/bin/python manage.py check
-sudo supervisorctl restart agladiator-gunicorn agladiator-daphne agladiator-celery agladiator-celerybeat
-```
-
-To switch off, set `GUEST_MODE_ENABLED=False` and restart; the guest sign-in blocks and guest pages disappear. The purge and snapshot-cleanup tasks keep running regardless of the flag, so existing guest accounts are still deleted once they have been idle for `GUEST_TTL_DAYS`; `manage.py purge_guests` runs the same purge on demand (it only touches expired guests). To remove the schema as well, wait until no guest accounts remain (check with `purge_guests --dry-run`), then reverse the migrations (this drops the guest columns):
-
-```bash
-sudo -u agladiator /opt/agladiator/venv/bin/python manage.py migrate games 0011
-sudo -u agladiator /opt/agladiator/venv/bin/python manage.py migrate users 0041
-```

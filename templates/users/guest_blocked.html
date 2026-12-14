@@ -11,10 +11,7 @@
       comments and account settings need a permanent account.
     </p>
     <div class="flex flex-wrap justify-center gap-3">
-      {% url 'users:guest_upgrade' as upgrade_url %}
-      {% if upgrade_url and user.is_authenticated and user.is_guest %}
-      <a href="{{ upgrade_url }}" class="btn-brand">Create permanent account</a>
-      {% endif %}
+      <a href="{% url 'users:register' %}" class="btn-brand">Create an account</a>
       <a href="{% url 'games:lobby' %}" class="nav-link">Back to the lobby</a>
     </div>
   </div>
