@@ -112,9 +112,7 @@ PICTO_RE = re.compile("[\u2190-\u21FF\u2300-\u23FF\u25A0-\u27BF\u2900-\u2BFF\U00
 SCANNED_TEMPLATES = (
     "users/profile.html",
     "users/activation_sent.html",
-    "users/_skill_files_tab.html",
-    "core/how_to_upload.html",
-    "core/how_it_works.html",
+    "skills/_files_tab.html",
 )
 
 
@@ -125,7 +123,7 @@ class InfoPagesTests(TestCase):
         self.client.force_login(self.user)
 
     def test_pages_render(self):
-        for name in ("users:profile", "users:activation_sent", "core:how_to_upload", "core:how_it_works"):
+        for name in ("users:profile", "users:activation_sent"):
             resp = self.client.get(reverse(name))
             self.assertEqual(resp.status_code, 200, name)
 
@@ -144,25 +142,3 @@ class InfoPagesTests(TestCase):
         self.assertIn("Delivery can take up to 10 minutes.", html)
         self.assertIn(f'href="{reverse("core:contact")}"', html)
         self.assertIn("Your username is reserved while you wait, so you do not need to register again.", html)
-
-    def test_how_to_upload_explains_the_gladiator_name_and_the_skill_files(self):
-        html = self.client.get(reverse("core:how_to_upload")).content.decode()
-        for anchor in ("step-account", "step-fighter", "step-skill-files", "troubleshooting"):
-            self.assertIn(f'id="{anchor}"', html)
-            self.assertIn(f'href="#{anchor}"', html)
-        self.assertIn("permanent and cannot be changed later", html)
-        for ai in ("Claude", "ChatGPT", "Perplexity"):
-            self.assertIn(ai, html)
-        self.assertIn("up to 5 files, each at most 1 MB", html.replace("\n", " "))
-
-    def test_how_it_works_covers_the_new_flow(self):
-        html = self.client.get(reverse("core:how_it_works")).content.decode()
-        for anchor in ("gladiator-name", "skill-files", "rules", "faq"):
-            self.assertIn(f'id="{anchor}"', html)
-        self.assertIn(reverse("core:how_to_upload"), html)
-
-    def test_the_guide_pages_no_longer_ask_for_hugging_face(self):
-        for name in ("core:how_to_upload", "core:how_it_works"):
-            html = self.client.get(reverse(name)).content.decode()
-            visible = re.sub(r"<(script|style).*?</\1>", " ", html, flags=re.S)
-            self.assertNotRegex(visible, r"(?i)hugging\s?face|\brepos?\b|AGL_VERIFY", name)

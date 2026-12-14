@@ -9,7 +9,6 @@ from django.shortcuts import redirect, render
 from apps.core import home_recording
 from apps.games.models import Game
 from apps.tournaments.models import Badge, GauntletStanding, Tournament
-from apps.users import skill_files
 from apps.users.models import CustomUser
 
 log = logging.getLogger(__name__)
@@ -238,12 +237,6 @@ def accessibility(request):
 def cookies(request):
     return render(request, "core/cookies.html")
 
-
-def how_to_upload(request):
-    return render(request, "core/how_to_upload.html", skill_files.guide_context())
-
-def how_it_works(request):
-    return render(request, "core/how_it_works.html", skill_files.guide_context())
 
 def _per_game_stats(player_ids, game_type):
     """Return per-game W/L/D/total/streak keyed by player PK for the given game_type."""

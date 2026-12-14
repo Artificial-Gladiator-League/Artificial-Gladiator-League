@@ -1521,11 +1521,6 @@ def fair_play(request):
     return render(request, "tournaments/fair_play.html", {})
 
 
-def how_it_works(request):
-    """Informational page explaining how tournaments work and the anti-cheat system."""
-    return render(request, "tournaments/how_it_works.html", {})
-
-
 @login_required
 def disqualified(request):
     """Trap page shown to users disqualified for an SHA mismatch.

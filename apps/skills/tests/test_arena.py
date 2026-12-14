@@ -484,7 +484,8 @@ class RecordFarmingTests(ArenaTestCase):
         self.assertEqual(self.games(self.mine), 2)
 
     def test_another_pair_of_fighters_has_its_own_limit(self):
-        second, _ = fighters.create_fighter(self.owner, {**CHESS_FIGHTER, "name": "Second Fighter"})
+        second, _ = fighters.save_to_slot(self.owner, {**CHESS_FIGHTER, "name": "Second Fighter"}, game="chess",
+                                          source="file")
         with override_settings(SKILLS_RECORD_PAIR_DAILY_LIMIT=1):
             self.challenge_and_run()
             self.assertFalse(self.challenge_and_run().record_counted)

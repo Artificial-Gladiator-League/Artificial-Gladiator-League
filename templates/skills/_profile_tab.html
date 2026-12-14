@@ -12,7 +12,7 @@
       <h2 class="text-xl font-semibold">{{ group.label }}</h2>
       <div class="sk-row-actions">
         <a class="agl-btn agl-btn--main" href="{% url 'skills:new' %}?game={{ group.game }}">Build a fighter</a>
-        <a class="agl-btn agl-btn--ghost" href="{% url 'skills:new' %}?game={{ group.game }}&amp;tab=upload">Upload a file</a>
+        <a class="agl-btn agl-btn--ghost" href="{% url 'users:profile' %}?tab=skill-files">My skill file</a>
       </div>
     </div>
 
@@ -62,7 +62,7 @@
       {% endif %}
     </article>
     {% empty %}
-    <p class="text-sm text-gray-400">You have no {{ group.label }} fighters yet. Build one from a few skills, it takes about a minute.</p>
+    <p class="text-sm text-gray-400">You have no {{ group.label }} built fighter yet. Build one from a few skills, it takes about a minute.</p>
     {% endfor %}
   </div>
   {% endfor %}

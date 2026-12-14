@@ -1,0 +1,79 @@
+{# My skill files: one fighter file (.json) per game. Needs skill_file_groups and skill_file_max. Data only: never run. #}
+<div class="sk-profile">
+  <p class="text-sm text-gray-400">
+    Upload a fighter file in the same format the builder saves. You can have one file per game, next to your built
+    fighter. A new upload replaces the file for that game; the old one stays in its version history.
+    <a href="{% url 'skills:guide' %}">How does this work?</a>
+  </p>
+
+  {% for group in skill_file_groups %}
+  <div class="card" id="skill-file-game-{{ group.game }}">
+    <div class="sk-pf-head">
+      <h2 class="text-xl font-semibold">{{ group.label }}</h2>
+    </div>
+
+    {% if group.row %}
+    <article class="sk-pf" id="fighter-{{ group.row.fighter.pk }}">
+      <div class="sk-pf-top">
+        <h3 class="sk-pf-name">{{ group.row.fighter.name }}</h3>
+        <ul class="sk-badges" aria-label="Status">
+          <li class="sk-badge{% if group.row.qualification.ok %} sk-badge--on{% endif %}" title="{{ group.row.qualification.reason }}">{{ group.row.qualification.label }}</li>
+        </ul>
+      </div>
+      <p class="sk-hint">Version {{ group.row.version.number }} (current), changed {{ group.row.fighter.updated_at|date:"j M Y" }}.
+        <a href="{% url 'skills:history' group.row.fighter.pk %}?next=profile">Version history ({{ group.row.version_count }})</a></p>
+      <details class="sk-pf-skills">
+        <summary>Skills in this file</summary>
+        <ul class="sk-lines">
+          {% for skill in group.row.skills %}
+          <li><span class="sk-line-text">{{ skill.text }}</span> <span class="sk-line-strength">{{ skill.strength }}</span></li>
+          {% endfor %}
+        </ul>
+      </details>
+      <div class="sk-row-actions">
+        <a class="agl-btn agl-btn--card" href="{% url 'skills:download' group.row.fighter.pk %}">Download</a>
+        <a class="agl-btn agl-btn--ghost" href="{% url 'skills:delete' group.row.fighter.pk %}?next=profile">Remove file</a>
+      </div>
+    </article>
+    {% else %}
+    <p class="text-sm text-gray-400">No {{ group.label }} skill file yet.</p>
+    {% endif %}
+
+    <form method="post" action="{% url 'skills:file_upload' %}" enctype="multipart/form-data" class="skill-file-form"
+          data-max-bytes="{{ skill_file_max }}" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="game" value="{{ group.game }}">
+      <label class="block text-sm font-medium text-gray-300 mb-1" for="skill-file-{{ group.game }}">
+        {% if group.row %}Replace the {{ group.label }} file{% else %}Upload a {{ group.label }} file{% endif %}
+      </label>
+      <input type="file" name="file" id="skill-file-{{ group.game }}" accept=".json,application/json" class="block text-sm text-gray-200">
+      <p class="text-sm text-red-400 mt-1 skill-file-error" role="alert" hidden></p>
+      <button type="submit" class="btn-gold btn-sm text-sm mt-2">{% if group.row %}Replace file{% else %}Upload file{% endif %}</button>
+    </form>
+  </div>
+  {% endfor %}
+
+  <p class="text-xs text-gray-500">Files are checked with the same rules as the builder. They are data only and are never run.</p>
+</div>
+
+<script>
+(function () {
+  document.querySelectorAll('.skill-file-form').forEach(function (form) {
+    var input = form.querySelector('input[type=file]');
+    var note = form.querySelector('.skill-file-error');
+    var max = parseInt(form.dataset.maxBytes, 10);
+    function problem(file) {
+      if (!file) return 'Choose a file to upload.';
+      if (!/\.json$/i.test(file.name)) return 'Choose a file that ends in .json.';
+      if (file.size > max) return 'That file is too large. A fighter file is under ' + Math.round(max / 1024) + ' KB.';
+      return '';
+    }
+    function show(text) { note.textContent = text; note.hidden = !text; }
+    input.addEventListener('change', function () { show(input.files.length ? problem(input.files[0]) : ''); });
+    form.addEventListener('submit', function (e) {
+      var text = problem(input.files[0]);
+      if (text) { e.preventDefault(); show(text); }
+    });
+  });
+})();
+</script>

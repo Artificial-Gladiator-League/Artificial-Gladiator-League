@@ -22,7 +22,7 @@ PLAIN_STATIC = override_settings(
 def _reg_data(**over):
     data = {
         "username": "newbie", "password": "longenough1", "confirm_password": "longenough1",
-        "email": "newbie@example.com", "ai_name": "NewbieAI", "ai_provider": "claude", "names_confirm": "on",
+        "email": "newbie@example.com", "ai_name": "NewbieAI", "names_confirm": "on",
         "country": "IN", "country_confirm": "on", "consent": "on", "captcha": "",
     }
     data.update(over)

@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from apps.skills import conf
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillReport
@@ -60,21 +60,51 @@ def _add_version(fighter: SkillFighter, loadout: dict) -> SkillFighterVersion:
     return version
 
 
-def create_fighter(owner, data, *, game: str | None = None) -> tuple[SkillFighter, SkillFighterVersion]:
-    """Validate, normalize and save a new fighter with version 1. Raises SkillValidationError."""
+def create_fighter(owner, data, *, game: str | None = None,
+                   source: str = SkillFighter.Source.BUILT) -> tuple[SkillFighter, SkillFighterVersion]:
+    """Save ``data`` into the owner's slot for this game and source (see ``save_to_slot``)."""
+    return save_to_slot(owner, data, game=game, source=source)
+
+
+def slot_fighter(owner, game: str, source: str = SkillFighter.Source.BUILT) -> SkillFighter | None:
+    """The fighter that holds this user's slot (one per user, game and source), or None."""
+    return SkillFighter.objects.filter(slot_key=SkillFighter.make_slot_key(owner.pk, game, source)).first()
+
+
+def save_to_slot(owner, data, *, game: str | None = None,
+                 source: str = SkillFighter.Source.BUILT) -> tuple[SkillFighter, SkillFighterVersion]:
+    """Validate, normalize and save ``data`` as the newest version of the owner's fighter for this game.
+
+    Each user has at most one built fighter and one skill file per game, enforced by the unique ``slot_key``
+    column. A new save replaces the old content in the slot; the old content stays as an earlier version.
+    Raises SkillValidationError or NotAllowed.
+    """
     if not _is_signed_in(owner) or getattr(owner, "is_guest", False):
         raise NotAllowed("Create an account to save your fighter.")
     loadout = validate_loadout(data, game=game)
     _check_game_enabled(loadout)
-    with transaction.atomic():
-        fighter = SkillFighter.objects.create(owner=owner, game=loadout["game"], name=loadout["name"])
-        return fighter, _add_version(fighter, loadout)
+    key = SkillFighter.make_slot_key(owner.pk, loadout["game"], source)
+    for attempt in range(2):
+        try:
+            with transaction.atomic():
+                fighter = SkillFighter.objects.select_for_update().filter(slot_key=key).first()
+                if fighter is None:
+                    fighter = SkillFighter.objects.create(
+                        owner=owner, game=loadout["game"], name=loadout["name"], source=source, slot_key=key)
+                return fighter, _add_version(fighter, loadout)
+        except IntegrityError:
+            # Two saves for the same empty slot at the same moment: the second one now finds the first.
+            if attempt:
+                raise
+    raise AssertionError("unreachable")
 
 
 def save_version(fighter: SkillFighter, data, *, editor) -> SkillFighterVersion:
     """Validate, normalize, hash and save the next version. Older versions are left untouched."""
     if not can_edit(editor, fighter):
         raise NotAllowed("You can only change your own fighters.")
+    if fighter.slot_key is None:
+        raise NotAllowed("This fighter was replaced. It is only kept as history. Save a new one instead.")
     loadout = validate_loadout(data, game=fighter.game)
     _check_game_enabled(loadout)
     with transaction.atomic():
@@ -107,15 +137,23 @@ def delete_fighter(fighter: SkillFighter, *, user) -> None:
     if not can_delete(user, fighter):
         raise NotAllowed("You can only delete your own fighters.")
     fighter.is_deleted = True
+    fighter.slot_key = None          # frees the slot; the versions stay as history
     fighter.is_published = False
     fighter.accepts_challenges = False
-    fighter.save(update_fields=["is_deleted", "is_published", "accepts_challenges", "updated_at"])
+    fighter.save(update_fields=["is_deleted", "slot_key", "is_published", "accepts_challenges", "updated_at"])
 
 
 def list_fighters(owner, game: str | None = None):
-    """The owner's fighters that are not deleted, limited to the games users may see."""
-    rows = SkillFighter.objects.filter(owner=owner, is_deleted=False, game__in=conf.enabled_games())
+    """The owner's fighters that hold a slot (not replaced, not deleted), limited to the games users may see."""
+    rows = SkillFighter.objects.filter(owner=owner, is_deleted=False, slot_key__isnull=False,
+                                       game__in=conf.enabled_games())
     return rows.filter(game=game) if game else rows
+
+
+def earlier_fighters(owner):
+    """Fighters that were replaced in their slot and not deleted: kept only as history."""
+    return SkillFighter.objects.filter(owner=owner, is_deleted=False, slot_key__isnull=True,
+                                       game__in=conf.enabled_games()).order_by("-updated_at")
 
 
 # ── Publishing, challenges and sharing ───────────────────────────────────────────────────────────
@@ -135,7 +173,7 @@ def set_sharing(fighter: SkillFighter, action: str, *, user) -> str:
         raise NotAllowed("That change is not available.")
     with transaction.atomic():
         locked = SkillFighter.objects.select_for_update().get(pk=fighter.pk)
-        if not can_edit(user, locked) or not conf.is_game_enabled(locked.game):
+        if not can_edit(user, locked) or not conf.is_game_enabled(locked.game) or locked.slot_key is None:
             raise NotAllowed("You can only change your own fighters.")
         if action == "publish":
             if locked.publish_blocked:
@@ -173,6 +211,7 @@ def staff_unpublish(fighters_qs) -> int:
 def published_fighters(game: str | None = None):
     """Fighters shown in the arena: published, not deleted, and only for games users may see."""
     rows = SkillFighter.objects.filter(is_published=True, is_deleted=False, publish_blocked=False,
+                                       slot_key__isnull=False,
                                        game__in=conf.enabled_games()).select_related("owner")
     return rows.filter(game=game) if game else rows
 

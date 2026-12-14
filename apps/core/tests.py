@@ -73,52 +73,6 @@ class PlatformLimitsTests(TestCase):
         self.assertEqual(ctx["platform_fault_retry_seconds"], 90)
 
 
-@PLAIN_STATIC
-class DocPagesUseLimitsTests(TestCase):
-    """The two guide pages read their limits from apps/users/skill_files.py, so they never go out of date."""
-
-    def _page(self, name):
-        from django.urls import reverse
-        return self.client.get(reverse(name)).content.decode()
-
-    def test_pages_show_the_defaults(self):
-        works = self._page("core:how_it_works")
-        self.assertIn("up to 5 files, each at most 1 MB", " ".join(works.split()))
-        self.assertIn('<td class="doc-num">50</td>', works)
-        self.assertIn('<td class="doc-num">5 MB</td>', works)
-        guide = self._page("core:how_to_upload")
-        self.assertIn("up to 5 files, each at most 1 MB", " ".join(guide.split()))
-
-    def test_pages_show_configured_values(self):
-        from unittest import mock
-        from apps.users import skill_files
-        with mock.patch.object(skill_files, "MAX_FILES_PER_USER", 7), \
-                mock.patch.object(skill_files, "MAX_FILE_BYTES", 2 * 1024 * 1024), \
-                mock.patch.object(skill_files, "ZIP_MAX_ENTRIES", 20):
-            works = self._page("core:how_it_works")
-            guide = self._page("core:how_to_upload")
-        self.assertIn("up to 7 files, each at most 2 MB", " ".join(works.split()))
-        self.assertIn('<td class="doc-num">20</td>', works)
-        self.assertIn("at most 20 files", " ".join(guide.split()))
-
-
-@PLAIN_STATIC
-class TournamentHowItWorksLimitTests(TestCase):
-    def _page(self):
-        from django.urls import reverse
-        return self.client.get(reverse("tournaments:how_it_works")).content.decode()
-
-    def test_default(self):
-        self.assertIn("30 Rated Games Required", self._page())
-
-    @override_settings(TOURNAMENT_MIN_RATED_GAMES=25)
-    def test_follows_the_setting(self):
-        page = self._page()
-        self.assertIn("25 Rated Games Required", page)
-        self.assertIn("25 rated games</strong>", page)
-        self.assertNotIn("30 Rated Games Required", page)
-
-
 class TournamentGameCountSettingTests(TestCase):
     def test_integrity_and_engine_use_the_one_setting(self):
         from apps.tournaments import engine

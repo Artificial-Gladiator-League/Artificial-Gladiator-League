@@ -24,6 +24,16 @@ class SkillFighter(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     is_deleted = models.BooleanField(default=False)
 
+    class Source(models.TextChoices):
+        BUILT = "built", "Built fighter"
+        FILE = "file", "Skill file"
+
+    source = models.CharField(max_length=5, choices=Source.choices, default=Source.BUILT)
+    # One active fighter per user, game and source. The key is set only while the fighter holds the slot;
+    # a replaced, retired or deleted fighter has NULL, so it stays in history without blocking the slot.
+    # (A plain unique column works on MySQL, which ignores conditional unique indexes.)
+    slot_key = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
+
     class Meta:
         ordering = ["-updated_at"]
         indexes = [models.Index(fields=["owner", "game", "is_deleted"], name="skills_fighter_owner_game")]
@@ -31,6 +41,13 @@ class SkillFighter(models.Model):
     def __str__(self):
         return f"{self.name} ({self.game})"
 
+    @staticmethod
+    def make_slot_key(owner_id: int, game: str, source: str) -> str:
+        return f"{owner_id}:{game}:{source}"
+
+    @property
+    def in_slot(self) -> bool:
+        return self.slot_key is not None
     @property
     def games_counted(self) -> int:
         return self.wins + self.losses + self.draws

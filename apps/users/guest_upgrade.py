@@ -26,7 +26,7 @@ def create_upgrade_request(user, cleaned: dict, password_hash: str) -> GuestUpgr
     GuestUpgradeRequest.objects.filter(user=user, used_at__isnull=True).update(expires_at=now)
     return GuestUpgradeRequest.objects.create(
         user=user, nonce=secrets.token_urlsafe(32),
-        username=cleaned["username"], ai_name=cleaned["ai_name"], ai_provider=cleaned.get("ai_provider", ""),
+        username=cleaned["username"], ai_name=cleaned["ai_name"],
         email=cleaned["email"],
         country=cleaned["country"], password_hash=password_hash, consented_at=now,
         expires_at=now + timedelta(hours=UPGRADE_LINK_HOURS),
@@ -61,7 +61,7 @@ def complete_upgrade(request_id: int) -> tuple[bool, str]:
 
             User.objects.filter(pk=user.pk).update(
                 username=req.username, email=req.email, ai_name=req.ai_name, gladiator_name_key=key,
-                ai_provider=req.ai_provider, password=req.password_hash,
+                password=req.password_hash,
                 is_guest=False, is_active=True,
                 guest_created_at=None, guest_last_seen=None, guest_expires_at=None,
             )

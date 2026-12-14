@@ -107,15 +107,10 @@ class SaveAndEditTests(ViewTestCase):
         response = self.client.post(NEW, form(skills={"capture_value": 7, "trade_when_ahead": -3},
                                               o__trade_when_ahead__margin="4", o__capture_value__until_turn="30"))
         fighter = SkillFighter.objects.get()
-        # A new fighter goes straight into its first fight, against the sparring bot.
-        match = SkillMatch.objects.get()
-        self.assertRedirects(response, f"/skills/match/{match.pk}/", fetch_redirect_response=False)
-        self.assertEqual((match.owner, [s["kind"] for s in match.fighters], match.fighters[0]["fighter_id"]),
-                         (self.owner, ["fighter", "sparring"], fighter.pk))
-        page = self.client.get(f"/skills/match/{match.pk}/")
-        self.assertContains(page, "Change a skill")
-        self.assertContains(page, "Fight someone else")
-        self.assertContains(page, f"/skills/#fighter-{fighter.pk}")
+        # Saving goes to the profile and starts no fight.
+        self.assertRedirects(response, "/users/profile/?tab=fighters", fetch_redirect_response=False)
+        self.assertFalse(SkillMatch.objects.exists())
+        self.assertEqual((fighter.source, fighter.slot_key), ("built", f"{self.owner.pk}:chess:built"))
         skills = {s["rule"]: s for s in fighter.versions.get().loadout["skills"]}
         self.assertEqual(skills["capture_value"]["weight"], 7)
         self.assertIs(skills["capture_value"]["safe_only"], False)   # box left unticked
@@ -236,7 +231,7 @@ class RateLimitTests(ViewTestCase):
             self.assertEqual(self.client.post(NEW, form()).status_code, 302)
         blocked = self.client.post(NEW, form())
         self.assertContains(blocked, "You are saving too quickly", status_code=429)
-        self.assertEqual(SkillFighter.objects.count(), 2)
+        self.assertEqual(SkillFighter.objects.get().versions.count(), 2)      # the second save replaced the first in its slot
         self.client.force_login(self.other)
         self.assertEqual(self.client.post(NEW, form(name="Gladiator Fox")).status_code, 302)
 

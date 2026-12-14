@@ -41,7 +41,7 @@ class GuestHttpAccessTests(TestCase):
         self.client.force_login(self.guest)
 
     def test_allowed_pages_open_and_noindex(self):
-        for url in (reverse("core:how_it_works"), reverse("games:lobby"), reverse("core:leaderboard")):
+        for url in (reverse("core:about"), reverse("games:lobby"), reverse("core:leaderboard")):
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200, url)
             self.assertEqual(resp["X-Robots-Tag"], "noindex, nofollow", url)
@@ -86,11 +86,11 @@ class GuestHttpAccessTests(TestCase):
         c = Client()
         c.force_login(other)
         self.assertEqual(c.get(reverse("users:gdpr")).status_code, 200)
-        self.assertNotIn("X-Robots-Tag", c.get(reverse("core:how_it_works")))
+        self.assertNotIn("X-Robots-Tag", c.get(reverse("core:about")))
 
     def test_activity_slides_guest_expiry(self):
         User.objects.filter(pk=self.guest.pk).update(guest_expires_at=timezone.now() + timezone.timedelta(hours=1))
-        self.client.get(reverse("core:how_it_works"))
+        self.client.get(reverse("core:about"))
         fresh = User.objects.get(pk=self.guest.pk)
         self.assertGreater(fresh.guest_expires_at, timezone.now() + timezone.timedelta(days=2))
         self.assertIsNotNone(fresh.guest_last_seen)
@@ -119,7 +119,7 @@ class GuestModeOffTests(TestCase):
         guest = make_guest("guest_offoff1")
         c = Client()
         c.force_login(guest)
-        resp = c.get(reverse("core:how_it_works"))
+        resp = c.get(reverse("core:about"))
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp["Location"], "/")
         self.assertNotIn("_auth_user_id", c.session)

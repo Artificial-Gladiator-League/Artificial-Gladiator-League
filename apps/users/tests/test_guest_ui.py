@@ -76,7 +76,7 @@ class GuestBannerTests(TestCase):
 
     def test_guest_sees_banner_with_upgrade_and_delete(self):
         self.client.force_login(self.guest)
-        html = self.client.get(reverse("core:how_it_works")).content.decode()
+        html = self.client.get(reverse("core:about")).content.decode()
         self.assertIn('id="guestBanner"', html)
         self.assertIn(reverse("users:guest_upgrade"), html)
         self.assertIn(f'action="{reverse("users:guest_delete_data")}"', html)
@@ -85,13 +85,13 @@ class GuestBannerTests(TestCase):
 
     def test_registered_user_sees_no_banner_or_noindex(self):
         self.client.force_login(User.objects.create_user("regular", password="pw"))
-        html = self.client.get(reverse("core:how_it_works")).content.decode()
+        html = self.client.get(reverse("core:about")).content.decode()
         self.assertNotIn("guestBanner", html)
         self.assertNotIn('name="robots"', html)
 
     def test_guest_gets_no_sign_up_prompts(self):
         self.client.force_login(self.guest)
-        html = self.client.get(reverse("core:how_it_works")).content.decode()
+        html = self.client.get(reverse("core:about")).content.decode()
         self.assertNotIn("Sign up free", html)
 
 
@@ -163,7 +163,7 @@ class GuestInfoPageTests(TestCase):
 
     @override_settings(GUEST_MODE_ENABLED=False)
     def test_flag_off_pages_have_no_guest_text(self):
-        for name in ("core:how_it_works", "core:how_to_upload", "core:terms"):
+        for name in ("core:terms",):
             html = self.client.get(reverse(name)).content.decode()
             self.assertNotIn("Play as a Guest", html, name)
             self.assertNotIn("Try first as a guest", html, name)
@@ -171,8 +171,6 @@ class GuestInfoPageTests(TestCase):
 
     @override_settings(GUEST_MODE_ENABLED=True)
     def test_flag_on_terms_describe_the_guest_flow_and_the_guides_do_not_ask_for_hugging_face(self):
-        for name in ("core:how_it_works", "core:how_to_upload"):
-            self.assertNotIn("Hugging Face", self.client.get(reverse(name)).content.decode(), name)
         terms = self.client.get(reverse("core:terms")).content.decode()
         self.assertIn('id="guest-accounts"', terms)
         self.assertIn("3 days of inactivity", terms)

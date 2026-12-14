@@ -28,7 +28,7 @@ class RobotsTxtTests(TestCase):
         self.assertIn(f"Sitemap: {BASE}/sitemap.xml", lines)
 
     def test_public_sections_are_not_blocked(self):
-        for path in ("/how-to-upload/", "/how-it-works/", "/blog/", "/forum/",
+        for path in ("/blog/", "/forum/",
                      "/tournaments/", "/leaderboard/", "/about/"):
             self.assertNotIn(f"Disallow: {path}", self.body.splitlines())
 
@@ -64,7 +64,7 @@ class SitemapTests(TestCase):
 
     def test_static_pages_present(self):
         locs = self._locs()
-        for name in ("core:home", "core:how_it_works", "core:how_to_upload", "core:about",
+        for name in ("core:home", "core:about",
                      "core:contact", "core:leaderboard", "core:privacy", "core:terms",
                      "core:cookies", "core:accessibility", "tournaments:list",
                      "news:list", "forum:category_list"):
@@ -77,8 +77,6 @@ class SitemapTests(TestCase):
             for u in root.findall("sm:url", NS)
         }
         self.assertEqual(priorities[BASE + "/"], "1.0")
-        self.assertEqual(priorities[BASE + reverse("core:how_it_works")], "0.9")
-        self.assertEqual(priorities[BASE + reverse("core:how_to_upload")], "0.9")
 
     def test_only_public_dynamic_content(self):
         locs = self._locs()

@@ -16,8 +16,6 @@ class StaticViewSitemap(_HttpsSitemap):
     # url name -> (priority, changefreq)
     PAGES = {
         "core:home": (1.0, "daily"),
-        "core:how_it_works": (0.9, "monthly"),
-        "core:how_to_upload": (0.9, "monthly"),
         "tournaments:list": (0.8, "daily"),
         "news:list": (0.8, "daily"),
         "forum:category_list": (0.8, "daily"),

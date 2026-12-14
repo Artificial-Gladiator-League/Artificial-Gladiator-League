@@ -42,10 +42,10 @@ class HomeButtonsTests(TestCase):
     def test_two_paths_with_a_clear_label_and_the_right_link(self):
         hero = self.hero()
         self.assertRegex(hero, r'id="pathNoCode">No code: create skills<')
-        self.assertRegex(hero, r'id="pathCoders">Already have a skill file from your AI\?<')
+        self.assertRegex(hero, r'id="pathCoders">Already have a fighter file\?<')
         self.assertRegex(hero, r'href="/skills/new/"[^>]*>Build your fighter</a>')
-        self.assertRegex(hero, rf'href="{reverse("core:how_to_upload")}"[^>]*>Add your skill files</a>')
-        self.assertLess(hero.index("Build your fighter"), hero.index("Add your skill files"))
+        self.assertRegex(hero, rf'href="{reverse("users:profile")}\?tab=skill-files"[^>]*>Upload a fighter file</a>')
+        self.assertLess(hero.index("Build your fighter"), hero.index("Upload a fighter file"))
         self.assertIn("agl-btn--main", re.search(r'<a[^>]*>Build your fighter', hero).group(0))
 
     @override_settings(GUEST_MODE_ENABLED=True)
@@ -240,7 +240,7 @@ class HowItWorksSectionTests(TestCase):
         section = self.section()
         self.assertRegex(self.path(section, "howNoCode"), r'href="/skills/new/"[^>]*>Build your fighter</a>\s*</p>\s*$')
         self.assertRegex(self.path(section, "howCoders"),
-                         rf'href="{reverse("core:how_to_upload")}"[^>]*>Add your skill files</a>\s*</p>\s*$')
+                         rf'href="{reverse("users:profile")}\?tab=skill-files"[^>]*>Upload a fighter file</a>\s*</p>\s*$')
 
     def test_the_games_sentence_follows_the_setting(self):
         sentence = lambda **kw: re.search(r"Skills work in [^.]*\.", self.text(self.section(**kw))).group(0)

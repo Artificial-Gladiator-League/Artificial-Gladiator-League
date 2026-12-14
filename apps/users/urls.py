@@ -1,5 +1,5 @@
 from django.urls import path
-from . import gladiator_views, skill_file_views, views
+from . import gladiator_views, views
 from .webhooks import hf_webhook
 from .hf_oauth import hf_oauth_callback
 from .guest_oauth import guest_hf_start
@@ -25,11 +25,6 @@ urlpatterns = [
     path("logout/", views.UserLogoutView.as_view(), name="logout"),
     path("profile/", views.ProfileView.as_view(), name="profile"),
     path("profile/gladiator-name/", gladiator_views.choose_gladiator_name, name="choose_gladiator_name"),
-    path("profile/skill-files/upload/", skill_file_views.skill_file_upload, name="skill_file_upload"),
-    path("profile/skill-files/<int:pk>/download/", skill_file_views.skill_file_download, name="skill_file_download"),
-    path("profile/skill-files/<int:pk>/preview/", skill_file_views.skill_file_preview, name="skill_file_preview"),
-    path("profile/skill-files/<int:pk>/delete/", skill_file_views.skill_file_delete, name="skill_file_delete"),
-    path("profile/ai-provider/", skill_file_views.save_ai_provider, name="save_ai_provider"),
     path("profile/@<str:username>/", views.public_profile, name="public_profile"),
     path("profile/gladiator/save/", views.save_gladiator_field, name="save_gladiator_field"),
     path("match/<int:match_id>/moves/", views.match_moves, name="match_moves"),

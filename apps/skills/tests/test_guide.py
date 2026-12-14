@@ -67,11 +67,11 @@ class GuideLoadsTests(GuideTestCase):
             self.assertEqual(allowed["skills:guide"], guest_middleware.GET)
 
     def test_every_link_on_the_page_works(self):
+        self.give_name(self.owner, "Gladiator Owl")     # a real account without a name is sent to choose one first
         client = Client()
         client.force_login(self.owner)
         links = set(re.findall(r'href="(/[^"#]*)', main_html(client.get(GUIDE))))
         self.assertIn(reverse("skills:new"), links)
-        self.assertIn(reverse("core:how_to_upload"), links)
         for link in links:
             if link.startswith(settings.STATIC_URL):
                 self.assertTrue(finders.find(link[len(settings.STATIC_URL):]), link)
@@ -91,19 +91,12 @@ class LinksToTheGuideTests(GuideTestCase):
         signed_in = Client()
         signed_in.force_login(self.owner)
         pages = {
-            "how it works": reverse("core:how_it_works"),
-            "how to upload": reverse("core:how_to_upload"),
             "builder": reverse("skills:new"),
             "my fighters": reverse("skills:list"),
             "profile tab": reverse("users:profile") + "?tab=fighters",
         }
         for name, path in pages.items():
             self.assertIn(f'href="{url}"', signed_in.get(path).content.decode(), name)
-
-    def test_the_two_core_pages_have_the_pointer_box(self):
-        for name in ("core:how_it_works", "core:how_to_upload"):
-            page = self.client.get(reverse(name)).content.decode()
-            self.assertRegex(page, r"Don't want to code\?</span>\s*<p><a href=\"/skills/guide/\">Build a fighter with skills</a>")
 
     def test_the_home_no_code_path_and_both_menus_link_to_it(self):
         page = self.client.get(reverse("core:home")).content.decode()

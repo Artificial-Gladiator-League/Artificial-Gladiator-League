@@ -124,18 +124,6 @@
               </div>
             </div>
 
-            <!-- Which AI -->
-            <div class="mb-4">
-              <label for="id_ai_provider" class="form-label fw-semibold">Which AI do you use?</label>
-              {{ form.ai_provider }}
-              {% if form.ai_provider.errors %}
-                <div class="text-danger small mt-1">
-                  {% for e in form.ai_provider.errors %}{{ e }}{% endfor %}
-                </div>
-              {% endif %}
-              <div class="form-text text-muted-light small">{{ form.ai_provider.help_text }}</div>
-            </div>
-
             <!-- Country of residence (locked after registration) -->
             <div class="mb-3">
               <label for="id_country" class="form-label fw-semibold">Country of residence</label>

@@ -60,9 +60,9 @@ class ProfileFightersTests(ArenaTestCase):
     def test_a_game_with_no_fighters_still_offers_build_and_upload(self):
         with override_settings(SKILLS_ENABLED_GAMES=["chess", "breakthrough"]):
             page = self.owner_client.get(PROFILE)
-            self.assertContains(page, "You have no Breakthrough fighters yet")
+            self.assertContains(page, "You have no Breakthrough built fighter yet")
             self.assertContains(page, "/skills/new/?game=breakthrough")
-            self.assertContains(page, "/skills/new/?game=breakthrough&amp;tab=upload")
+            self.assertContains(page, "?tab=skill-files")
 
     def test_no_section_without_an_open_game(self):
         with override_settings(SKILLS_ENABLED_GAMES=[]):

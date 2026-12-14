@@ -8,9 +8,7 @@ from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
-from django.db import models, transaction
-from django.db.models.signals import post_delete
-from django.dispatch import receiver
+from django.db import models
 
 from apps.users.gladiator import NAME_LOCKED_MESSAGE
 
@@ -940,69 +938,13 @@ class GladiatorNameChange(models.Model):
         return f"{self.user_id}: {self.old_name or '-'} -> {self.new_name} ({self.changed_at:%Y-%m-%d})"
 
 
-class SkillFileStorage(FileSystemStorage):
-    """Where skill files live: ``settings.SKILL_FILES_ROOT`` (media/skill_files).
-
-    The folder has no public URL: the only way to get a file back is the owner-only download view.
-    """
-
-    @property
-    def base_location(self):
-        return str(getattr(settings, "SKILL_FILES_ROOT", None) or Path(settings.MEDIA_ROOT) / "skill_files")
-
-    @property
-    def location(self):
-        return os.path.abspath(self.base_location)
-
-    @property
-    def base_url(self):
-        return None
-
-    def url(self, name):
-        raise ValueError("Skill files have no public URL.")
-
-
+# ── Legacy stubs kept so migration 0049 (which created the removed UserSkillFile table) can still be imported ──
 def skill_file_storage():
-    return SkillFileStorage()
+    return FileSystemStorage()
 
 
 def skill_file_upload_path(instance, filename):
-    """<user id>/<random>.<extension>: the name the user gave the file is never used on disk."""
     return f"{instance.user_id}/{uuid.uuid4().hex}{posixpath.splitext(filename)[1].lower()}"
-
-
-class UserSkillFile(models.Model):
-    """An Agent Skills file (SKILL.md or a zip of a skill folder) kept for its owner. Stored and shown only."""
-
-    KIND_CHOICES = [("skill_md", "SKILL.md"), ("zip", "Skill folder (zip)"), ("text", "Text")]
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="skill_files")
-    original_name = models.CharField(max_length=255)
-    file = models.FileField(upload_to=skill_file_upload_path, storage=skill_file_storage, max_length=255)
-    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
-    size = models.PositiveIntegerField()
-    sha256 = models.CharField(max_length=64)
-    skill_name = models.CharField(max_length=64, blank=True)
-    description = models.TextField(blank=True)
-    warnings = models.JSONField(default=list, blank=True)
-    ai_provider = models.CharField(
-        max_length=20, choices=CustomUser.AiProvider.choices, blank=True, default="",
-        help_text="The AI the owner had chosen when the file was uploaded.",
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-created_at", "-pk"]
-
-    def __str__(self):
-        return f"{self.original_name} (user {self.user_id})"
-
-
-@receiver(post_delete, sender=UserSkillFile)
-def _remove_skill_file_from_disk(sender, instance, **kwargs):
-    name = instance.file.name if instance.file else ""
-    if name:
-        transaction.on_commit(lambda: instance.file.storage.delete(name))
 
 
 class GDPRRequest(models.Model):

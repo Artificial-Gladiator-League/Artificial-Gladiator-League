@@ -24,14 +24,13 @@ ANY = None  # every method; the view itself decides what a guest may do
 GUEST_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     # public information
     "core:home": GET, "core:privacy": GET, "core:about": GET, "core:terms": GET,
-    "core:accessibility": GET, "core:cookies": GET, "core:how_to_upload": GET,
-    "core:how_it_works": GET, "core:contact": GET, "core:presence": GET,
+    "core:accessibility": GET, "core:cookies": GET, "core:contact": GET, "core:presence": GET,
     # read-only leaderboard / news / forum / tournaments
     "core:leaderboard": GET, "core:leaderboard_json": GET,
     "news:list": GET, "news:detail": GET,
     "forum:category_list": GET, "forum:topic_list": GET, "forum:topic_detail": GET,
     "tournaments:list": GET, "tournaments:detail": GET, "tournaments:fair_play": GET,
-    "tournaments:how_it_works": GET, "tournaments:gauntlet": GET,
+    "tournaments:gauntlet": GET,
     "tournaments:gauntlet_by_pk": GET, "tournaments:gauntlet_standings_partial": GET,
     # own account: Gladiator tab, diagnostics, upgrade, deletion
     "users:logout": ANY, "users:profile": ANY, "users:save_gladiator_field": ANY,
@@ -56,14 +55,13 @@ GUEST_ALLOWED_VIEWS: dict[str, frozenset | None] = {
 INSTANT_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     # public information
     "core:home": GET, "core:privacy": GET, "core:about": GET, "core:terms": GET,
-    "core:accessibility": GET, "core:cookies": GET, "core:how_to_upload": GET,
-    "core:how_it_works": GET, "core:contact": GET, "core:presence": GET,
+    "core:accessibility": GET, "core:cookies": GET, "core:contact": GET, "core:presence": GET,
     # play and watch
     "games:lobby": GET, "games:game_detail": GET, "games:spectate": GET, "games:shiri": GET,
     "games:experimental": GET, "games:israelis_replay": GET, "games:game_comments": GET,
     # read-only pages that stay in the navbar: Blog, Leaderboards, Forum, Arena Tournaments
     "tournaments:list": GET, "tournaments:detail": GET, "tournaments:fair_play": GET,
-    "tournaments:how_it_works": GET, "tournaments:gauntlet": GET,
+    "tournaments:gauntlet": GET,
     "tournaments:gauntlet_by_pk": GET, "tournaments:gauntlet_standings_partial": GET,
     "core:leaderboard": GET, "core:leaderboard_json": GET,
     "news:list": GET, "news:detail": GET,

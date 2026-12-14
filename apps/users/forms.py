@@ -147,14 +147,6 @@ class RegistrationForm(CountryChoiceMixin, forms.Form):
         }),
         help_text=NAME_WARNING,
     )
-    ai_provider = forms.ChoiceField(
-        required=True,
-        label="Which AI do you use?",
-        choices=[("", "Choose your AI…")] + list(CustomUser.AiProvider.choices),
-        error_messages={"required": "Choose the AI you use."},
-        widget=forms.Select(attrs={"class": "form-select"}),
-        help_text="Only used to show you the right help for getting your skill file.",
-    )
     names_confirm = forms.BooleanField(
         required=True,
         label=NAMES_CONFIRM_LABEL,

@@ -30,7 +30,7 @@ PLAIN_STATIC = override_settings(
 def reg_data(**over):
     data = {
         "username": "newbie", "password": "longenough1", "confirm_password": "longenough1",
-        "email": "newbie@example.com", "ai_name": "Night Owl", "ai_provider": "claude", "names_confirm": "on",
+        "email": "newbie@example.com", "ai_name": "Night Owl", "names_confirm": "on",
         "country": "IN", "country_confirm": "on", "consent": "on", "captcha": "",
     }
     data.update(over)
@@ -55,16 +55,16 @@ class RegistrationNameTests(TestCase):
         resp = self.client.post(reverse("users:register"), reg_data())
         self.assertRedirects(resp, reverse("users:activation_sent"), fetch_redirect_response=False)
         user = User.objects.get(username="newbie")
-        self.assertEqual((user.ai_name, user.gladiator_name_key, user.ai_provider), ("Night Owl", "night owl", "claude"))
+        self.assertEqual((user.ai_name, user.gladiator_name_key), ("Night Owl", "night owl"))
         self.assertEqual((user.hf_username, user.hf_model_repo_id, user.hf_oauth_token_encrypted), ("", "", ""))
         self.assertFalse(user.game_models.exists())
 
-    def test_the_page_has_the_warning_the_checkbox_and_the_ai_choice(self):
+    def test_the_page_has_the_warning_and_the_checkbox_but_no_ai_choice(self):
         html = self.client.get(reverse("users:register")).content.decode()
         self.assertIn("This name is permanent and cannot be changed later", html)
         self.assertIn('name="names_confirm"', html)
-        for choice in ("Claude", "ChatGPT", "Perplexity"):
-            self.assertIn(choice, html)
+        self.assertNotIn("Which AI do you use?", html)
+        self.assertNotIn("ai_provider", html)
         self.assertNotRegex(html.split('id="registerForm"')[1].split("</form>")[0], r"(?i)hugging|repo")
 
     def test_the_name_follows_the_fighter_name_rules(self):
@@ -94,14 +94,12 @@ class RegistrationNameTests(TestCase):
             for name in [f.get("name") for f in presets.ready_fighters(game)] + [presets.sparring_bot(game)["name"]]:
                 self.assertTrue(gladiator.is_reserved(name), name)
 
-    def test_the_confirmation_and_the_ai_choice_are_required(self):
-        for missing in ("names_confirm", "ai_provider"):
-            data = reg_data()
-            del data[missing]
-            form = RegistrationForm(data)
-            self.assertFalse(form.is_valid(), missing)
-            self.assertIn(missing, form.errors)
-        self.assertFalse(RegistrationForm(reg_data(ai_provider="gemini")).is_valid())
+    def test_the_confirmation_is_required(self):
+        data = reg_data()
+        del data["names_confirm"]
+        form = RegistrationForm(data)
+        self.assertFalse(form.is_valid())
+        self.assertIn("names_confirm", form.errors)
 
     @mock.patch("apps.users.views.EmailMultiAlternatives")
     def test_a_second_registration_with_the_same_name_creates_nothing(self, mail):
@@ -177,7 +175,6 @@ class ImmutableNameTests(TestCase):
             (reverse("users:save_gladiator_field"), {"field": "ai_name", "value": "Hacked"}),
             (reverse("users:save_gladiator_field"), {"field": "gladiator_name_key", "value": "hacked"}),
             (reverse("users:choose_gladiator_name"), {"ai_name": "Hacked", "names_confirm": "on"}),
-            (reverse("users:save_ai_provider"), {"ai_provider": "claude", "ai_name": "Hacked"}),
         ):
             self.client.post(url, data)
             self.assert_unchanged()

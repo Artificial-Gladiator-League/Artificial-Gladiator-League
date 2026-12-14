@@ -30,7 +30,7 @@ SHA = "c" * 40
 def form_data(**over):
     data = {
         "username": "alice_real", "password": "a-long-password", "confirm_password": "a-long-password",
-        "email": "alice@example.com", "ai_name": "AliceBot", "ai_provider": "claude", "country": "DE",
+        "email": "alice@example.com", "ai_name": "AliceBot", "country": "DE",
         "country_confirm": "on",
         "names_confirm": "on", "consent": "on", "captcha": "",
     }

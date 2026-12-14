@@ -232,7 +232,6 @@ def register(request):
             ai_name = form.cleaned_data["ai_name"]
             user = CustomUser(
                 username=username, email=email, ai_name=ai_name, is_active=False,
-                ai_provider=form.cleaned_data["ai_provider"],
                 country=form.cleaned_data["country"], country_locked=True,
                 country_set_at=timezone.now(),
             )
@@ -1198,22 +1197,11 @@ def change_password(request):
 #  Profile (UpdateView)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 def _skill_files_context(user) -> dict:
-    """Everything the "My skill files" tab shows: the user's files, the limits and the help for each AI."""
-    from . import skill_files as cfg
+    """What the "My skill files" tab shows: one JSON fighter file slot per open game."""
+    from apps.skills import conf as skills_conf
 
-    files = list(user.skill_files.all())
-    return {
-        "skill_files": [{"file": f, "ai_label": cfg.help_for(f.ai_provider)["label"],
-                         "kind_label": cfg.KIND_LABELS.get(f.kind, f.kind)} for f in files],
-        "skill_file_limits": {
-            "max_files": cfg.MAX_FILES_PER_USER, "max_bytes": cfg.MAX_FILE_BYTES, "max_label": cfg.max_size_label(),
-            "extensions": ", ".join(cfg.ALLOWED_EXTENSIONS),
-        },
-        "skill_files_full": len(files) >= cfg.MAX_FILES_PER_USER,
-        "ai_providers": [{"value": value, "label": label, **cfg.help_for(value)}
-                         for value, label in CustomUser.AiProvider.choices],
-        "user_ai_provider": user.ai_provider,
-    }
+    return {"skill_file_groups": skill_mine.file_groups(user), "skill_file_max": skills_conf.max_file_bytes(),
+            "earlier_fighters": skill_mine.earlier_rows(user)}
 
 
 class ProfileView(LoginRequiredMixin, UpdateView):
@@ -1685,11 +1673,11 @@ def gdpr_export(request):
         "date_joined": user.date_joined.isoformat(),
         "last_login": user.last_login.isoformat() if user.last_login else None,
         "ag_name": user.ai_name,
-        "ai_provider": user.ai_provider,
-        "skill_files": [
-            {"name": f.original_name, "kind": f.kind, "size_bytes": f.size, "sha256": f.sha256,
-             "skill_name": f.skill_name, "uploaded": f.created_at.isoformat()}
-            for f in user.skill_files.all()
+        "skill_fighters": [
+            {"game": f.game, "source": f.source, "name": f.name,
+             "versions": [{"number": v.number, "created": v.created_at.isoformat(), "sha256": v.sha256,
+                           "loadout": v.loadout} for v in f.versions.all()]}
+            for f in user.skill_fighters.all()
         ],
         "elo_chess": user.elo_chess,
         "elo_breakthrough": user.elo_breakthrough,

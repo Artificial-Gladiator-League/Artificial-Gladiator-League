@@ -34,8 +34,8 @@
           <a href="{% url 'skills:new' %}" class="agl-btn agl-btn--main agl-btn--hero" aria-describedby="pathNoCode">Build your fighter</a>
         </div>
         <div class="agl-path">
-          <p class="agl-path-label" id="pathCoders">Already have a skill file from your AI?</p>
-          <a href="{% url 'core:how_to_upload' %}" class="agl-btn agl-btn--ghost" aria-describedby="pathCoders">Add your skill files</a>
+          <p class="agl-path-label" id="pathCoders">Already have a fighter file?</p>
+          <a href="{% url 'users:profile' %}?tab=skill-files" class="agl-btn agl-btn--ghost" aria-describedby="pathCoders">Upload a fighter file</a>
         </div>
       </div>
       <ul class="agl-links">
@@ -203,12 +203,11 @@
             </div>
           </li>
         </ol>
-        <p class="agl-how-cta"><a href="{% url 'core:how_to_upload' %}" class="agl-btn agl-btn--ghost">Add your skill files</a></p>
+        <p class="agl-how-cta"><a href="{% url 'users:profile' %}?tab=skill-files" class="agl-btn agl-btn--ghost">Upload a fighter file</a></p>
       </section>
     </div>
     <p class="agl-step-links">
-      Want the details? Read <a href="{% url 'core:how_to_upload' %}">how to register and add your skill files</a>
-      or see <a href="{% url 'core:how_it_works' %}">the full rules and FAQ</a>.
+      Want the details? Read the <a href="{% url 'skills:guide' %}">No-code guide</a>.
     </p>
   </div>
 </div>

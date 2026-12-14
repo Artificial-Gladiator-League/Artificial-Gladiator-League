@@ -846,7 +846,19 @@
 
       {% if is_own_profile and not user_profile.is_guest %}
       <div id="tab-skill-files" class="tab-panel hidden space-y-3">
-        {% include "users/_skill_files_tab.html" %}
+        {% include "skills/_files_tab.html" %}
+        {% if earlier_fighters %}
+        <div class="card">
+          <h2 class="text-sm font-semibold mb-2">Earlier fighters</h2>
+          <p class="text-xs text-gray-400 mb-2">These were replaced when you saved a newer fighter for the same game. They are kept as history.</p>
+          <ul class="text-sm">
+            {% for row in earlier_fighters %}
+            <li>{{ row.fighter.name }} ({{ row.game_label }}, {{ row.versions }} version{{ row.versions|pluralize }}):
+              <a href="{% url 'skills:history' row.fighter.pk %}?next=profile">Version history</a></li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
       </div>{# /tab-skill-files #}
       {% endif %}
 
@@ -1749,10 +1761,11 @@
 {% endif %}
 {% if is_own_profile and skill_groups %}
 <script>
-/* The skills pages send people back here with ?tab=fighters. */
+/* The skills pages send people back here with ?tab=fighters or ?tab=skill-files. */
 (function () {
-  if (new URLSearchParams(window.location.search).get('tab') !== 'fighters') return;
-  var btn = document.querySelector('.profile-tab[data-tab="fighters"]');
+  var tab = new URLSearchParams(window.location.search).get('tab');
+  if (tab !== 'fighters' && tab !== 'skill-files') return;
+  var btn = document.querySelector('.profile-tab[data-tab="' + tab + '"]');
   if (btn) btn.click();
 })();
 </script>

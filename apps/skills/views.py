@@ -22,7 +22,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from apps.skills import (aiparse, builder, challenges, conf, fighters, guide as guide_page, mine, presets, ratelimit,
                          registry, replay, service)
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillMatch
-from apps.skills.validation import SkillValidationError, parse_loadout_text, validate_loadout
+from apps.skills.validation import SkillValidationError, canonical_json, parse_loadout_text, validate_loadout
 from apps.users.guests import guest_blocked_response, is_guest
 
 NOT_OPEN = "This game is not open yet. Choose a game from the list."
@@ -51,9 +51,11 @@ def _nxt(request) -> str:
     return "?next=profile" if _from_profile(request) else ""
 
 
-def _fighters_home(request, fighter=None) -> str:
-    """Where My fighters lives for this person: the profile tab they came from, or /skills/."""
-    if _from_profile(request):
+def _fighters_home(request, fighter=None, profile: bool = False) -> str:
+    """Where My fighters lives for this person: the profile tab they came from, or /skills/.
+
+    ``profile=True`` (a save from the builder) always goes to the profile."""
+    if profile or _from_profile(request):
         return f"{reverse('users:profile')}?tab=fighters"
     return f"{reverse('skills:list')}#fighter-{fighter.pk}" if fighter else reverse("skills:list")
 
@@ -195,18 +197,13 @@ def new_fighter(request):
     if problems:
         return _render_builder(request, game=game, draft=draft, name=name, errors=problems, status=400)
     try:
-        fighter, version = fighters.create_fighter(request.user, data, game=game)
+        fighter, version = fighters.save_to_slot(request.user, data, game=game)
     except SkillValidationError as exc:
         return _render_builder(request, game=game, draft=draft, name=name, errors=exc.messages, status=400)
-    messages.success(request, format_html("Saved {}. Here is its first fight.", fighter.name))
-    # Straight into a fight with the sparring bot, so a new fighter is seen in action at once.
-    foe, foe_kind = presets.opponent(game, presets.SPARRING_KEY)
-    match, problems, _status = _begin_fight(request, game, [version.loadout, foe], ("fighter", foe_kind),
-                                            (fighter.pk, None))
-    if problems:
-        messages.warning(request, problems[0])
-        return redirect("skills:list")
-    return redirect("skills:match", pk=match.pk)
+    messages.success(request, format_html(
+        "Saved {} as your {} fighter (version {}). Earlier versions stay in its history.",
+        fighter.name, registry.GAME_LABELS[game], version.number))
+    return redirect(_fighters_home(request, profile=True))
 
 
 @login_required
@@ -349,6 +346,65 @@ def read_upload(request):
     except SkillValidationError as exc:
         return _render_builder(request, game=game, errors=exc.messages, tab="upload", status=400)
     return _review_in_builder(request, loadout, "Your file is open. Check it, change anything you like, then save.")
+
+
+def _read_fighter_file(request, upload, game: str) -> dict:
+    """The checked loadout of an uploaded fighter file for ``game``. Raises SkillValidationError."""
+    if upload is None:
+        raise SkillValidationError("Choose a fighter file to upload. It is a small text file that ends in .json.")
+    if not upload.name.lower().endswith(".json"):
+        raise SkillValidationError("Choose a file that ends in .json. That is the small text file a fighter is saved in.")
+    if upload.size > conf.max_file_bytes():
+        raise SkillValidationError(
+            f"That file is too large. A fighter file is under {_size_label()}. Make sure you picked the fighter file.")
+    loadout = parse_loadout_text(upload.read(conf.max_file_bytes() + 1), validate=False)
+    loadout = validate_loadout(service.enforce_gladiator_name(loadout, request.user))
+    if loadout["game"] != game:
+        raise SkillValidationError(
+            f"This file is for {registry.GAME_LABELS.get(loadout['game'], loadout['game'])}, "
+            f"not {registry.GAME_LABELS[game]}. Upload it in the {registry.GAME_LABELS.get(loadout['game'], 'right')} "
+            "box, or change the game in the file.")
+    return loadout
+
+
+@login_required
+@require_POST
+def upload_skill_file(request):
+    """My skill files: one JSON fighter file per game. A new upload replaces the old one (kept as a version)."""
+    if is_guest(request.user):
+        return guest_blocked_response(request)
+    back = f"{reverse('users:profile')}?tab=skill-files"
+    game = request.POST.get("game", "")
+    if not conf.is_game_enabled(game):
+        messages.error(request, NOT_OPEN)
+        return redirect(back)
+    if not ratelimit.allowed(request, "upload"):
+        messages.error(request, ratelimit.TOO_FAST["upload"])
+        return redirect(back)
+    try:
+        loadout = _read_fighter_file(request, request.FILES.get("file"), game)
+        fighter, version = fighters.save_to_slot(request.user, loadout, game=game, source=SkillFighter.Source.FILE)
+    except (SkillValidationError, fighters.NotAllowed) as exc:
+        for line in getattr(exc, "messages", [str(exc)]):
+            messages.error(request, line)
+        return redirect(back)
+    messages.success(request, format_html(
+        "Uploaded {} as your {} skill file (version {}). Earlier versions stay in its history.",
+        fighter.name, registry.GAME_LABELS[game], version.number))
+    return redirect(back)
+
+
+@login_required
+@require_GET
+def download_skill_file(request, pk):
+    """The owner's current fighter as a .json file, in the same format the builder saves."""
+    fighter = _owned_fighter(request, pk, fighters.can_edit)
+    text = canonical_json(_latest(fighter).loadout)
+    response = HttpResponse(text, content_type="application/json; charset=utf-8")
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in fighter.name).strip("-") or "fighter"
+    response["Content-Disposition"] = f'attachment; filename="{safe}-{fighter.game}.json"'
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @require_GET

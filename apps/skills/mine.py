@@ -24,10 +24,23 @@ def fighter_rows(user) -> list[dict]:
 
 
 def groups_by_game(user) -> list[dict]:
-    """The user's fighters grouped by game. Every open game is listed, even with no fighters yet."""
-    rows = fighter_rows(user)
+    """The user's built fighters grouped by game. Every open game is listed, even with no fighters yet."""
+    rows = [r for r in fighter_rows(user) if r["fighter"].source == SkillFighter.Source.BUILT]
     return [{"game": code, "label": label, "rows": [r for r in rows if r["fighter"].game == code]}
             for code, label in registry.enabled_game_choices()]
+
+
+def file_groups(user) -> list[dict]:
+    """My skill files: one slot per open game, with the uploaded file's current content when there is one."""
+    rows = [r for r in fighter_rows(user) if r["fighter"].source == SkillFighter.Source.FILE]
+    return [{"game": code, "label": label, "row": next((r for r in rows if r["fighter"].game == code), None)}
+            for code, label in registry.enabled_game_choices()]
+
+
+def earlier_rows(user) -> list[dict]:
+    """Fighters that were replaced in their slot: still readable as history."""
+    return [{"fighter": f, "game_label": registry.GAME_LABELS[f.game], "versions": f.versions.count()}
+            for f in fighters.earlier_fighters(user)]
 
 
 def version_summary(loadout: dict) -> dict:

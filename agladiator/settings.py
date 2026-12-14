@@ -309,9 +309,6 @@ WHITENOISE_AUTOREFRESH = True
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
-# Skill files (users' SKILL.md / zip uploads) are stored here, with no public URL: only the owner-only download
-# view returns them. Limits live in apps/users/skill_files.py; the two sizes below must match its MAX_FILE_BYTES.
-SKILL_FILES_ROOT = MEDIA_ROOT / "skill_files"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1_048_576
 

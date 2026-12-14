@@ -4,7 +4,7 @@ from django import forms
 from django.template.response import TemplateResponse
 
 from .countries import country_choices, is_valid_country
-from .models import CountryChangeLog, CustomUser, GDPRRequest, GladiatorNameChange, UserGameModel, UserSkillFile
+from .models import CountryChangeLog, CustomUser, GDPRRequest, GladiatorNameChange, UserGameModel
 
 
 class ChangeCountryForm(forms.Form):
@@ -86,7 +86,7 @@ class CustomUserAdmin(UserAdmin):
     # Extend the default UserAdmin fieldsets
     fieldsets = UserAdmin.fieldsets + (
         ("AI Bot", {
-            "fields": ("ai_name", "gladiator_name_key", "ai_provider", "hf_model_repo_id"),
+            "fields": ("ai_name", "gladiator_name_key", "hf_model_repo_id"),
             "description": "The gladiator name is permanent and read-only. Use the rename_gladiator command to change it.",
         }),
         ("Stats", {
@@ -162,19 +162,6 @@ class GladiatorNameChangeAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return False
-
-
-@admin.register(UserSkillFile)
-class UserSkillFileAdmin(admin.ModelAdmin):
-    """Metadata only. Staff see that a file exists, not its contents."""
-    list_display = ("original_name", "user", "kind", "size", "ai_provider", "created_at")
-    search_fields = ("user__username", "original_name", "skill_name")
-    exclude = ("file",)
-    readonly_fields = ("user", "original_name", "kind", "size", "sha256", "skill_name", "description", "warnings",
-                       "ai_provider", "created_at")
-
-    def has_add_permission(self, request):
         return False
 
 
