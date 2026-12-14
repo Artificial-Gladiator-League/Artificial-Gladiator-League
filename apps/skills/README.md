@@ -44,18 +44,19 @@ A fighter is private until its owner presses Publish. Published fighters appear 
 * **Limits:** `challenge` (per user), `challenge_target` (per challenged fighter), `SKILLS_MAX_QUEUED_CHALLENGES` (waiting on the whole site), plus the per-user `SKILLS_MAX_QUEUED_PER_USER`. A challenge is not rematched from the fight page; it is sent again from the arena so every rule and limit applies.
 * **Staff:** Django admin, Skill fighters and Skill reports: "Unpublish selected fighters" also sets `publish_blocked`, so the owner cannot publish again until staff allow it.
 
-## Qualification
-The counter that decides tournament eligibility. `qualify.is_qualified(version)` returns `(ok, fights done, fights needed, reason)`. **No competition calls it yet.** Locking a version stays in `locks.py`; `qualify.is_qualified_for_entry(lock)` checks the lock first, then the count.
+## The counter (the 30-game rule)
+One live counter per user and game (`SkillQualification`, `counter_key = "owner:game"`). It decides tournament eligibility and shows on the profile as "12/30 rated games". `rating_lock.can_join_tournament` and `apps/skills/gate.py` ask it; a user with no fighter, a guest, or fewer than 30 counted games cannot join. QA tournaments skip it.
 
-* **Per set of skills:** counts belong to a fighter and `qualify.skills_key` (the game and the normalized skills, without the name). A name-only edit or a restore with the same skills keeps its count; new skills start at 0; an older set keeps its own count. The key normalizes numbers (5 = 5.0), options (left out = default) and skill order (the bot adds up every skill, so order does not change the moves it plays).
-* **What counts:** a finished challenge between two different owners that also changed the records (so the pair limit applies). Not guest fights, sparring-bot fights, failed fights or fights between one owner's fighters. Each side is counted on its own, once: `SkillQualifiedFight` is unique per side and match, and `service.apply_record` calls `qualify.count_match` only after it flips `record_applied`.
-* **Farming:** at most `SKILLS_QUALIFY_DAILY_CAP` (5) counted fights per fighter and skills in a rolling 24 hours (per side), and the counted fights must be against `SKILLS_QUALIFY_MIN_OPPONENTS` (3) different owners. Owner ids are stored with each fight, so deleting the opponent's fighter changes nothing. `SKILLS_QUALIFY_FIGHTS` defaults to `TOURNAMENT_MIN_RATED_GAMES` (30).
-* **Staff:** Django admin, Skill qualifications: counts, the fight log and past resets. "Reset this count to zero" needs a reason; the staff user and time are stored (`SkillQualificationReset`) and logged. Voided fights still use up the daily cap.
-* **Owner:** the builder and edit pages say what saving does, My fighters shows "Qualified" or "7 of 30 fights", version history shows counts.
+* **What adds one:** a rated lobby game (`qualify.count_rated_game`, from the game signal) and a counted skill fight (`qualify.count_match`, a finished challenge between two different owners that changed the records). Tournament games and guest games never count. Each game or match counts once per side.
+* **What resets it:** a different skills key (`qualify.skills_key`: the game and the normalized skills, without the name and without the order of the skills). A rename, saving the same skills again or restoring a version with the same skills keeps it. The reset happens when the fighter that the counter follows is saved (`qualify.on_save`) or when a version with another key plays (`qualify.note_play`). Switching between the built fighter and the skill file cannot avoid it: the counter follows the version that actually plays.
+* **Farming:** at most `SKILLS_QUALIFY_DAILY_CAP` (5) skill fights count in a rolling 24 hours (voided fights still use up the cap). `SKILLS_QUALIFY_FIGHTS` defaults to `TOURNAMENT_MIN_RATED_GAMES` (30).
+* **Older rows:** counters from before the merge stay as history (`counter_key` empty). `SkillQualifiedFight.kind` is `skill` or `rated`.
+* **Staff:** Django admin, Skill qualifications: owner, game, source, live or history, the fight log and resets. "Reset this count to zero" needs a reason and is logged (`SkillQualificationReset`).
+* **Live play:** `choice.pick(user, game, requested)` picks the fighter (error codes missing, choose, invalid), `live.py` plays its moves, and the game stores the version that played (`Game.white_fighter` / `black_fighter`; tournament entries pin `fighter_version`).
 
 ## User-facing entry points
 Views never call `queue_match`, `registry.ai_prompt` or `registry.rule_summary` directly. They use
-`service.start_fight`, `service.ai_prompt_for_users` and `service.rule_summary_for_users`, which refuse any
+`service.ai_prompt_for_users` and `service.rule_summary_for_users`, which refuse any
 game that is not in `SKILLS_ENABLED_GAMES`. The unguarded versions stay for the engine and tests.
 
 ## The gladiator name
@@ -64,8 +65,7 @@ The service layer, not `validation.py` or the engine, makes every saved fighter 
 
 * `service.enforce_gladiator_name(loadout, user, adopt=False)` fills in a missing name, keeps the same name and
   refuses a different one with a friendly message. It runs before `validate_loadout` on every save path: the
-  builder post, edit, pasting an AI answer, uploading a file, restoring a version (`adopt=True`) and keeping a
-  guest's fighter (`adopt=True`).
+  builder post, edit, pasting an AI answer, uploading a file, restoring a version (`adopt=True`).
 * An account that has not chosen a name yet cannot save a fighter (`service.GladiatorNameMissing`); it is sent to
   the one-time "Choose your gladiator name" page.
 * `registry.ai_prompt(game, fighter_name=None)` shows the exact name and says "Use exactly this name" when a name is
@@ -84,8 +84,8 @@ Write `games/<game>.py` with its `RuleCard`s and an adapter (`start`, `advance`,
 to `views.REPLAY_GAMES` before putting it in `SKILLS_ENABLED_GAMES`.
 
 ## Settings (all optional, defaults in `conf.py`)
-`SKILLS_MOVE_LIMITS`, `SKILLS_MATCH_TIMEOUT_SECONDS`, `SKILLS_FIGHT_GRACE_SECONDS` (how long past the match timeout a fight page keeps waiting for a worker, default 40), `SKILLS_MAX_QUEUED_PER_USER`, `SKILLS_QUEUE_EXPIRY_SECONDS`, `SKILLS_MAX_FILE_BYTES`, `SKILLS_ENABLED_GAMES`, `SKILLS_RATE_LIMITS`, `SKILLS_QUALIFY_FIGHTS`, `SKILLS_QUALIFY_DAILY_CAP`, `SKILLS_QUALIFY_MIN_OPPONENTS`
-(for example `{"save": "30/h", "upload": "20/h", "paste": "30/h", "fight": "30/h", "fight_guest": "10/h"}`).
+`SKILLS_MOVE_LIMITS`, `SKILLS_MATCH_TIMEOUT_SECONDS`, `SKILLS_FIGHT_GRACE_SECONDS` (how long past the match timeout a fight page keeps waiting for a worker, default 40), `SKILLS_MAX_QUEUED_PER_USER`, `SKILLS_QUEUE_EXPIRY_SECONDS`, `SKILLS_MAX_FILE_BYTES`, `SKILLS_ENABLED_GAMES`, `SKILLS_RATE_LIMITS`, `SKILLS_QUALIFY_FIGHTS`, `SKILLS_QUALIFY_DAILY_CAP`
+(for example `{"save": "30/h", "upload": "20/h", "paste": "30/h"}`).
 
 ## Without Redis
 Production needs Redis and a Celery worker. In local DEBUG without Redis, the project settings switch
