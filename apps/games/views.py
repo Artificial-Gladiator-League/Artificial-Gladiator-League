@@ -84,11 +84,8 @@ def _isr_uses_models(game) -> bool:
 
 
 def _player_name(user, game) -> str:
-    """Name shown for a player: the AI's name, or the username at Israelis human tables."""
-    from . import israelis_family as fam
-    if not fam.uses_models(game):
-        return user.username
-    return user.ai_name or user.username
+    """Name shown for a player: the username."""
+    return user.username
 
 
 def _build_waiting_game_data(game, user=None) -> dict | None:
@@ -238,8 +235,8 @@ def _serialize_live_ai_games(games):
     for game in games:
         items.append({
             "game": game,
-            "white_ai_name": game.white.ai_name or game.white.username,
-            "black_ai_name": game.black.ai_name or game.black.username,
+            "white_ai_name": game.white.username,
+            "black_ai_name": game.black.username,
             "category": _classify_time_control(game.time_control).capitalize(),
         })
     return items
@@ -297,8 +294,8 @@ _DEMO_SEQUENCES = [
 
 def _serialize_display_game(game, *, is_live, slot=0):
     holdem = game.game_type == Game.GameType.ISRAELIS_HOLDEM  # hands live in current_fen / move_list
-    white_name = game.white.ai_name or game.white.username
-    black_name = game.black.ai_name or game.black.username
+    white_name = game.white.username
+    black_name = game.black.username
     white_fide = game.white.get_fide_title()
     black_fide = game.black.get_fide_title()
     preview_moves = [] if holdem else _preview_moves(game)
@@ -973,9 +970,7 @@ def game_detail(request, game_id):
             return ""
         if game.is_instant_game:
             return instant_lobby.display_name(user)  # Guest #<serial>: never the raw username
-        if not fam.uses_models(game):
-            return user.username  # Israelis human table: people play, not AI models
-        return user.ai_name or user.username
+        return user.username
 
     israelis_view = None
     israelis_events = []

@@ -1024,8 +1024,8 @@ def gdpr_export(request):
         for g in qs.select_related("white", "black"):
             rows.append({
                 "id": g.pk,
-                "white": (g.white.ai_name or g.white.username) if g.white else None,
-                "black": (g.black.ai_name or g.black.username) if g.black else None,
+                "white": g.white.username if g.white else None,
+                "black": g.black.username if g.black else None,
                 "result": g.result,
                 "time_control": g.time_control,
                 "timestamp": g.timestamp.isoformat() if g.timestamp else None,

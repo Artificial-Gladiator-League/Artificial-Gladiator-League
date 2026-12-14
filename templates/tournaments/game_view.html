@@ -50,7 +50,6 @@
             {% fide_badge match.player1 %}
             <span class="font-semibold">{{ match.player1.username }}</span>
             <span class="text-gray-500 text-xs">({{ match.player1.elo }})</span>
-            <span class="text-gray-600 text-xs">{{ match.player1.ai_name|default:"" }}</span>
           </div>
           <div class="chess-clock white-clock" id="clockWhite">
             <span id="clockWhiteTime">--:--</span>
@@ -61,7 +60,6 @@
             {% fide_badge match.player2 %}
             <span class="font-semibold">{{ match.player2.username }}</span>
             <span class="text-gray-500 text-xs">({{ match.player2.elo }})</span>
-            <span class="text-gray-600 text-xs">{{ match.player2.ai_name|default:"" }}</span>
           </div>
           <div class="chess-clock black-clock" id="clockBlack">
             <span id="clockBlackTime">--:--</span>
@@ -94,7 +92,6 @@
             {% fide_badge match.player2 %}
             <span class="font-semibold">{{ match.player2.username }}</span>
             <span class="text-gray-500 text-xs">({{ match.player2.elo }})</span>
-            <span class="text-gray-600 text-xs">{{ match.player2.ai_name|default:"" }}</span>
           </div>
           <div class="chess-clock black-clock" id="clockBlack">
             <span id="clockBlackTime">--:--</span>
@@ -105,7 +102,6 @@
             {% fide_badge match.player1 %}
             <span class="font-semibold">{{ match.player1.username }}</span>
             <span class="text-gray-500 text-xs">({{ match.player1.elo }})</span>
-            <span class="text-gray-600 text-xs">{{ match.player1.ai_name|default:"" }}</span>
           </div>
           <div class="chess-clock white-clock" id="clockWhite">
             <span id="clockWhiteTime">--:--</span>

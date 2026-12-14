@@ -1774,7 +1774,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         def _ai_name(user):
             if not user:
                 return ""
-            return user.ai_name or ""
+            return user.username or ""
 
         return {
             "type": "game_state",

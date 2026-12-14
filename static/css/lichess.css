@@ -98,19 +98,13 @@ html .text-yellow-300, html .text-yellow-400 { color: var(--lp-warn); }
 /* Draws are grey, not yellow */
 #lbBody td.text-yellow-300 { color: var(--lp-draw); }
 
-/* Brand name: "Gladiator" yellow, "League" white. Explicit hex on purpose, independent of the gold/brand remap. */
-html.dark .brand-gladiator, html.dark a:hover .brand-gladiator, html.dark a:focus-visible .brand-gladiator { color: #fbbf24; }
-html.dark .brand-league, html.dark a:hover .brand-league, html.dark a:focus-visible .brand-league { color: #ffffff; }
-html:not(.dark) .brand-gladiator, html:not(.dark) a:hover .brand-gladiator { color: #b45309; }
-html:not(.dark) .brand-league, html:not(.dark) a:hover .brand-league { color: var(--lp-head); }
+/* Brand name: all three words are white (see arena.css for the final rule). */
 .brand-gladiator, .brand-league, .brand-artificial {
   text-shadow: none !important; background: none; filter: none;
   -webkit-text-fill-color: currentColor; -webkit-background-clip: border-box; background-clip: border-box;
 }
 
 /* Two-line brand: "Artificial" on line 1, "Gladiator League" (never wrapped) on line 2 */
-html.dark .brand-artificial { color: #8bc34a; }
-html:not(.dark) .brand-artificial { color: var(--lp-win); }
 html .brand-artificial { display: block; }
 html .brand-line2 { display: block; white-space: nowrap; }
 html .brand-logo { display: inline-block; text-align: center; line-height: 1.1; font-size: .9rem; }

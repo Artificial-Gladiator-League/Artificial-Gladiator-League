@@ -123,8 +123,8 @@ def home(request):
     )
     latest_game_id = latest_game.pk if latest_game else None
     latest_game_tc = latest_game.time_control if latest_game else "3+1"
-    latest_game_white = latest_game.white.ai_name if latest_game and latest_game.white else "—"
-    latest_game_black = latest_game.black.ai_name if latest_game and latest_game.black else "—"
+    latest_game_white = latest_game.white.username if latest_game and latest_game.white else "—"
+    latest_game_black = latest_game.black.username if latest_game and latest_game.black else "—"
     latest_game_white_elo = latest_game.white.elo if latest_game and latest_game.white else 1200
     latest_game_black_elo = latest_game.black.elo if latest_game and latest_game.black else 1200
 
@@ -180,13 +180,13 @@ def home(request):
     for g in recent_games[:5]:
         result_text = "drew" if g.result == Game.Result.DRAW else "won against"
         if g.result == Game.Result.DRAW:
-            w_name = g.white.ai_name if g.white else "?"
-            b_name = g.black.ai_name if g.black else "?"
+            w_name = g.white.username if g.white else "?"
+            b_name = g.black.username if g.black else "?"
             text = f"{w_name} drew {b_name}"
         else:
-            winner_name = g.winner.ai_name if g.winner else "?"
+            winner_name = g.winner.username if g.winner else "?"
             loser = g.black if g.winner == g.white else g.white
-            loser_name = loser.ai_name if loser else "?"
+            loser_name = loser.username if loser else "?"
             text = f"{winner_name} defeated {loser_name}"
         community_feed.append({
             "icon": "⚔️",
@@ -390,7 +390,7 @@ def leaderboard_json(request):
             "rank": rank,
             "username": p.username,
             "flag": p.country_flag,
-            "ai_name": p.ai_name or "—",
+            "name": p.username,
             "elo": getattr(p, elo_field),
             "elo_chess": p.elo_chess,
             "elo_breakthrough": p.elo_breakthrough,

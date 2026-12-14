@@ -257,7 +257,7 @@
           {% for p in top_players|slice:":5" %}
           <tr{% if forloop.first %} class="is-first"{% endif %}>
             <td><span class="agl-rank">{{ forloop.counter }}</span></td>
-            <td class="agl-who">{{ p.ai_name|default:"Unnamed AI" }}</td>
+            <td class="agl-who">{{ p.username }}</td>
             <td class="agl-rating">{{ p.elo }}</td>
             <td class="agl-wl"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l5 9H1z" fill="currentColor"/></svg>{{ p.wins }}</td>
             <td class="agl-wl agl-wl--soft"><span aria-hidden="true">=</span> {{ p.draws }}</td>

@@ -46,9 +46,9 @@ html .lp-nav .btn-gold { min-height: 44px; }
 
 /* Brand: "Artificial Gladiator League" on one line from 560px, two lines on phones */
 html .brand-logo { font-family: var(--font-display); font-size: .95rem; font-weight: 800; line-height: 1.05; letter-spacing: 0; font-variation-settings: "wdth" 110; white-space: nowrap; text-align: left; }
-html.dark .brand-artificial { color: var(--agl-text); }
-html.dark .brand-gladiator, html.dark a:hover .brand-gladiator, html.dark a:focus-visible .brand-gladiator { color: var(--agl-yellow); }
-html.dark .brand-league, html.dark a:hover .brand-league, html.dark a:focus-visible .brand-league { color: var(--agl-text); }
+/* All three words next to the logo are white, on desktop and on phones, in every theme and on hover or focus. */
+html .brand-logo .brand-artificial, html .brand-logo .brand-gladiator, html .brand-logo .brand-league,
+html a:hover .brand-logo span, html a:focus-visible .brand-logo span { color: #fff !important; }
 html .brand-link { gap: .6rem; }
 html .brand-mark { width: 36px; height: 36px; flex: none; }
 html .agl-brand__logo { display: block; flex: none; width: 32px; height: 32px; }

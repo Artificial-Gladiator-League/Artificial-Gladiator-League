@@ -159,7 +159,7 @@ def _preflight(user, game_type: str, requested=None) -> dict:
         info = choice.describe(user, game_type)
         return {"ok": False, "code": _FIGHTER_REFUSAL_CODES[exc.code], "message": exc.message,
                 "builder_url": info["builder_url"], "upload_url": info["upload_url"]}
-    name = (getattr(user, "ai_name", "") or "").strip() or user.username
+    name = user.username
     return {"ok": True, "ctx": _ModelCtx(user.pk, version, name, is_guest(user))}
 
 

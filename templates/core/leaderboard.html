@@ -23,11 +23,7 @@
     </div>
     {% if user.is_authenticated %}
     <div class="flex items-center gap-3 text-sm bg-surfaceLight dark:bg-surfaceLight border border-borderDark rounded-lg px-4 py-2">
-      {% if user.ai_name %}
-      <span class="font-semibold text-gray-200">{{ user.ai_name }}</span>
-      {% else %}
       <span class="font-semibold text-gray-200">{% fide_badge user %} {{ user.username }}</span>
-      {% endif %}
       <span id="headerElo" class="font-bold {% if active_game_type == 'breakthrough' or active_game_type == 'israelis' or active_game_type == 'israelis_holdem' %}text-purple-400{% else %}text-gold{% endif %}">
         {% if active_game_type == "breakthrough" %}{{ user.elo_breakthrough }} BT Elo{% elif active_game_type == "israelis" %}{{ user.elo_israelis }} Israelis Elo{% elif active_game_type == "israelis_holdem" %}{{ user.elo_israelis_holdem }} Hold'em Elo{% else %}{{ user.elo_chess }} Chess Elo{% endif %}
       </span>
@@ -99,7 +95,7 @@
         <table class="stats-table lb-table text-sm w-full" id="lbTable">
       <thead>
         <tr>
-          <th class="text-left !normal-case">AG Champion</th>
+          <th class="text-left !normal-case">Player</th>
           <th class="!text-right whitespace-nowrap sortable sorted" data-col="elo" data-dir="desc">
             <span id="eloColHeader">{% if active_game_type == "breakthrough" %}BT Elo{% elif active_game_type == "israelis" %}Israelis Elo{% elif active_game_type == "israelis_holdem" %}Hold'em Elo{% else %}Chess Elo{% endif %}</span><span class="sort-arrow">▼</span>
           </th>
@@ -114,7 +110,7 @@
       <tbody id="lbBody">
         {% for p in players %}
         <tr data-username="{{ p.username }}">
-          <td class="text-left text-gray-400 text-xs">{{ p.ai_name|default:"—" }}</td>
+          <td class="text-left text-gray-400 text-xs">{{ p.username }}</td>
           <td class="text-right font-bold tabular-nums {% if active_game_type == 'breakthrough' or active_game_type == 'israelis' or active_game_type == 'israelis_holdem' %}text-purple-400{% else %}text-gold{% endif %}">
             {% if active_game_type == "breakthrough" %}{{ p.elo_breakthrough }}{% elif active_game_type == "israelis" %}{{ p.elo_israelis }}{% elif active_game_type == "israelis_holdem" %}{{ p.elo_israelis_holdem }}{% else %}{{ p.elo_chess }}{% endif %}
           </td>
@@ -258,7 +254,7 @@
 
       const eloColor = activeGameType === 'chess' ? 'text-gold' : 'text-purple-400';
       return `<tr data-username="${esc(p.username)}">
-        <td class="text-left text-gray-400 text-xs">${esc(p.ai_name)}</td>
+        <td class="text-left text-gray-400 text-xs">${esc(p.name)}</td>
         <td class="text-right font-bold tabular-nums ${eloColor}">${p.elo}</td>
         <td class="text-center"><span class="${p.tier_css}" title="${esc(p.tier_label)}">${p.tier_icon} <span class="text-xs ml-0.5 hidden sm:inline">${esc(p.tier_label)}</span></span></td>
         <td class="text-right text-green-400">${p.wins}</td>
@@ -291,8 +287,7 @@
       const rows = tbody.querySelectorAll('tr[data-username]');
       rows.forEach(row => {
         const name = row.dataset.username.toLowerCase();
-        const aiName = (row.children[1]?.textContent || '').toLowerCase();
-        row.style.display = (name.includes(q) || aiName.includes(q)) ? '' : 'none';
+        row.style.display = name.includes(q) ? '' : 'none';
       });
     });
   }
