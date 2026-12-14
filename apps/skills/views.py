@@ -19,8 +19,8 @@ from django.utils.http import urlencode
 from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from apps.skills import (aiparse, builder, challenges, conf, fighters, mine, presets, ratelimit, registry, replay,
-                         service)
+from apps.skills import (aiparse, builder, challenges, conf, fighters, guide as guide_page, mine, presets, ratelimit,
+                         registry, replay, service)
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillMatch
 from apps.skills.validation import SkillValidationError, parse_loadout_text, validate_loadout
 from apps.users.guests import guest_blocked_response, is_guest
@@ -73,13 +73,17 @@ def _size_label() -> str:
 def _render_builder(request, *, game, draft=None, name="", errors=(), notice="", tab="build",
                     fighter=None, version=None, status=200):
     user = request.user
+    gladiator_name = service.gladiator_name_of(user)
+    can_save = user.is_authenticated and not is_guest(user)
     return render(request, "skills/builder.html", {
         "game": game,
         "game_label": registry.GAME_LABELS[game],
         "game_choices": registry.enabled_game_choices(),
         "ai_example": registry.AI_EXAMPLES[game],
         "cards": builder.card_views(game, draft or {}),
-        "name": name,
+        "name": gladiator_name or name,
+        "gladiator_name": gladiator_name,
+        "needs_name": can_save and not gladiator_name,
         "errors": list(errors),
         "notice": notice,
         "tab": tab if tab in TABS else "build",
@@ -87,11 +91,12 @@ def _render_builder(request, *, game, draft=None, name="", errors=(), notice="",
         "version": version,
         "nxt": _nxt(request),
         "back_url": _fighters_home(request),
-        "can_save": user.is_authenticated and not is_guest(user),
+        "can_save": can_save,
         "can_try": fighter is None and _is_visitor(user),
         "guest_account": is_guest(user),
         "opponents": presets.opponent_choices(game),
         "max_skills": conf.MAX_SKILLS,
+        "qualify_fights": conf.qualify_fights(),
         "name_max": conf.NAME_MAX,
         "max_size": _size_label(),
         "max_bytes": conf.max_file_bytes(),
@@ -111,14 +116,37 @@ def _latest(fighter: SkillFighter) -> SkillFighterVersion:
     return fighter.versions.order_by("-number").first()
 
 
-def _check_form(game, post):
-    """Read the builder form and check it. Returns (data, draft, problems)."""
+def _check_form(game, post, owner=None):
+    """Read the builder form and check it. Returns (data, draft, problems).
+
+    ``owner`` is the signed-in person who is saving: their fighter is always named with their gladiator name.
+    """
     data, problems, draft = builder.read_form(game, post)
+    if owner is not None:
+        try:
+            data = service.enforce_gladiator_name(data, owner)
+        except SkillValidationError as exc:
+            return data, draft, problems + exc.messages
     try:
         validate_loadout(data, game=game)
     except SkillValidationError as exc:
         problems.extend(exc.messages)
     return data, draft, problems
+
+
+# ── The guide ────────────────────────────────────────────────────────────────────────────────────
+@require_GET
+def guide(request):
+    """"How to build a fighter with skills (no code)": open to everyone, including guests."""
+    return render(request, "skills/guide.html", {
+        "limits": guide_page.limits(),
+        "games_sentence": guide_page.games_sentence(),
+        "examples": guide_page.examples_for_enabled_games(),
+        "rule_lists": guide_page.rule_lists(),
+        "errors": guide_page.error_rows(),
+        "can_build": bool(registry.enabled_game_choices()),
+        "is_visitor": _is_visitor(request.user),
+    })
 
 
 # ── My fighters ──────────────────────────────────────────────────────────────────────────────────
@@ -159,7 +187,7 @@ def new_fighter(request):
         return guest_blocked_response(request)
     if not request.user.is_authenticated:
         return redirect_to_login(request.get_full_path())
-    data, draft, problems = _check_form(game, request.POST)
+    data, draft, problems = _check_form(game, request.POST, request.user)
     name = request.POST.get("name", "")
     if not ratelimit.allowed(request, "save"):
         return _render_builder(request, game=game, draft=draft, name=name,
@@ -190,7 +218,7 @@ def edit_fighter(request, pk):
         return _render_builder(request, game=fighter.game, draft=builder.draft_from_loadout(latest.loadout),
                                name=latest.loadout["name"], fighter=fighter, version=latest)
 
-    data, draft, problems = _check_form(fighter.game, request.POST)
+    data, draft, problems = _check_form(fighter.game, request.POST, request.user)
     name = request.POST.get("name", "")
     show = dict(game=fighter.game, draft=draft, name=name, fighter=fighter, version=latest)
     if not ratelimit.allowed(request, "save"):
@@ -254,7 +282,8 @@ def restore_fighter_version(request, pk, number):
         messages.error(request, ratelimit.TOO_FAST["save"])
         return redirect(history)
     try:
-        saved = fighters.restore_version(fighter, version, user=request.user)
+        saved = fighters.restore_version(fighter, version, user=request.user,
+                                         name=_gladiator_name_or_raise(request.user))
     except (SkillValidationError, fighters.NotAllowed) as exc:
         messages.error(request, format_html("{}", " ".join(getattr(exc, "messages", [str(exc)]))))
     else:
@@ -269,6 +298,21 @@ def _review_in_builder(request, loadout: dict, notice: str):
                            name=loadout["name"], notice=notice)
 
 
+def _gladiator_name_or_raise(user) -> str:
+    name = service.gladiator_name_of(user)
+    if not name:
+        raise service.GladiatorNameMissing()
+    return name
+
+
+def _enforce_for_review(request, loadout: dict) -> dict:
+    """Pasted or uploaded fighters are reviewed in the builder first. A signed-in person who has a gladiator
+    name always gets that name (a different one is refused); anyone else keeps the name in the file."""
+    if service.gladiator_name_of(request.user):
+        return service.enforce_gladiator_name(loadout, request.user)
+    return loadout
+
+
 @require_POST
 def read_ai_answer(request):
     game = request.POST.get("game") or _default_game()
@@ -277,7 +321,8 @@ def read_ai_answer(request):
     if not ratelimit.allowed(request, "paste"):
         return _render_builder(request, game=game, errors=[ratelimit.TOO_FAST["paste"]], tab="ai", status=429)
     try:
-        loadout = aiparse.read_pasted_answer(request.POST.get("answer", ""))
+        loadout = aiparse.read_pasted_answer(request.POST.get("answer", ""), validate=False)
+        loadout = validate_loadout(_enforce_for_review(request, loadout))
         service.require_enabled(loadout["game"])
     except SkillValidationError as exc:
         return _render_builder(request, game=game, errors=exc.messages, tab="ai", status=400)
@@ -298,7 +343,8 @@ def read_upload(request):
         if upload.size > conf.max_file_bytes():
             raise SkillValidationError(
                 f"That file is too large. A fighter file is under {_size_label()}. Make sure you picked the fighter file.")
-        loadout = parse_loadout_text(upload.read(conf.max_file_bytes() + 1))
+        loadout = parse_loadout_text(upload.read(conf.max_file_bytes() + 1), validate=False)
+        loadout = validate_loadout(_enforce_for_review(request, loadout))
         service.require_enabled(loadout["game"])
     except SkillValidationError as exc:
         return _render_builder(request, game=game, errors=exc.messages, tab="upload", status=400)
@@ -310,7 +356,7 @@ def instructions(request, game):
     """The ready-made text for the Copy instructions button."""
     if not conf.is_game_enabled(game):
         raise Http404
-    return HttpResponse(service.ai_prompt_for_users(game), content_type="text/plain; charset=utf-8")
+    return HttpResponse(service.ai_prompt_for_users(game, request.user), content_type="text/plain; charset=utf-8")
 
 
 def _remember_guest_match(request, match: SkillMatch) -> None:
@@ -495,7 +541,12 @@ def keep_guest_fighter(request):
     if not ratelimit.allowed(request, "save"):
         return _render_list(request, [ratelimit.TOO_FAST["save"]], 429)
     try:
+        # The fighter was built before the account existed, so it takes the new gladiator name.
+        loadout = service.enforce_gladiator_name(loadout, request.user, adopt=True)
         fighter, _ = fighters.create_fighter(request.user, loadout, game=loadout.get("game"))
+    except service.GladiatorNameMissing:
+        messages.warning(request, "Choose your gladiator name first. Then keep your fighter.")
+        return redirect(f"{reverse('users:choose_gladiator_name')}?{urlencode({'next': reverse('skills:list')})}")
     except (SkillValidationError, fighters.NotAllowed) as exc:
         return _render_list(request, getattr(exc, "messages", [str(exc)]), 400)
     request.session.pop(GUEST_FIGHTER, None)

@@ -17,7 +17,7 @@ CHESS_FIGHTER = {"format_version": 1, "game": "chess", "name": "Queen Hunter",
                  "skills": [{"rule": "capture_value", "weight": 5}, {"rule": "give_check", "weight": -2}]}
 
 
-def form(name="Queen Hunter", skills=None, game="chess", **extra):
+def form(name="Gladiator Owl", skills=None, game="chess", **extra):
     skills = {"capture_value": 7} if skills is None else skills
     data = {"game": game, "name": name, "skill": list(skills)}
     data.update({f"w__{rule}": weight for rule, weight in skills.items()})
@@ -38,6 +38,9 @@ def visible_text(response, skip_drop_zone=False):
 class ViewTestCase(SkillsTestCase):
     def setUp(self):
         cache.clear()
+        # Saved fighters always carry their owner's gladiator name, so the builder forms below use it.
+        self.give_name(self.owner, "Gladiator Owl")
+        self.give_name(self.other, "Gladiator Fox")
 
     def sign_in(self, user=None):
         self.client.force_login(user or self.owner)
@@ -118,7 +121,7 @@ class SaveAndEditTests(ViewTestCase):
         self.assertIs(skills["capture_value"]["safe_only"], False)   # box left unticked
         self.assertEqual(skills["capture_value"]["until_turn"], 30)
         self.assertEqual((skills["trade_when_ahead"]["weight"], skills["trade_when_ahead"]["margin"]), (-3, 4))
-        self.assertContains(self.client.get(LIST), "Queen Hunter")
+        self.assertContains(self.client.get(LIST), "Gladiator Owl")
 
     def test_problems_are_explained_in_plain_sentences_and_nothing_is_saved(self):
         self.sign_in()
@@ -127,7 +130,8 @@ class SaveAndEditTests(ViewTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertContains(response, "I count as ahead when I lead by this many pawns.&quot; needs a whole number from 1 to 20",
                             status_code=400)
-        self.assertContains(response, "The name must be 2 to 40 characters", status_code=400)
+        self.assertContains(response, "The name in this file is &quot;x&quot; but your gladiator is &quot;Gladiator Owl&quot;",
+                            status_code=400)
         self.assertEqual(SkillFighter.objects.count(), 0)
 
     def test_picking_no_skills_is_refused(self):
@@ -143,12 +147,12 @@ class SaveAndEditTests(ViewTestCase):
         page = self.client.get(f"/skills/{fighter.pk}/edit/")
         self.assertContains(page, "version 2")
         self.assertContains(page, 'value="3"')
-        response = self.client.post(f"/skills/{fighter.pk}/edit/", form(name="Queen Slayer", skills={"capture_value": 9}))
+        response = self.client.post(f"/skills/{fighter.pk}/edit/", form(skills={"capture_value": 9}))
         self.assertRedirects(response, LIST)
         fighter.refresh_from_db()
-        self.assertEqual(fighter.name, "Queen Slayer")
+        self.assertEqual(fighter.name, "Gladiator Owl")      # a new version always takes the gladiator name
         self.assertEqual([v.number for v in fighter.versions.all()], [1, 2, 3])
-        self.assertEqual(fighter.versions.get(number=1).loadout["name"], "Queen Hunter")
+        self.assertEqual(fighter.versions.get(number=1).loadout["name"], "Queen Hunter")   # history is not rewritten
 
     def test_other_users_cannot_edit_or_delete(self):
         fighter = self.make()
@@ -204,7 +208,8 @@ class DisabledGameTests(ViewTestCase):
         self.assertContains(response, "This game is not open yet", status_code=400)
         self.assertEqual(SkillFighter.objects.count(), 0)
         self.assertEqual(self.client.get(reverse("skills:instructions", args=["breakthrough"])).status_code, 404)
-        answer = json.dumps({**CHESS_FIGHTER, "game": "breakthrough", "skills": [{"rule": "advance", "weight": 4}]})
+        answer = json.dumps({**CHESS_FIGHTER, "name": "Gladiator Owl", "game": "breakthrough",
+                             "skills": [{"rule": "advance", "weight": 4}]})
         self.assertEqual(self.client.post("/skills/ai/", {"game": "chess", "answer": answer}).status_code, 400)
         upload = SimpleUploadedFile("f.json", answer.encode(), content_type="application/json")
         self.assertContains(self.client.post("/skills/upload/", {"file": upload}),
@@ -233,7 +238,7 @@ class RateLimitTests(ViewTestCase):
         self.assertContains(blocked, "You are saving too quickly", status_code=429)
         self.assertEqual(SkillFighter.objects.count(), 2)
         self.client.force_login(self.other)
-        self.assertEqual(self.client.post(NEW, form()).status_code, 302)
+        self.assertEqual(self.client.post(NEW, form(name="Gladiator Fox")).status_code, 302)
 
     @override_settings(SKILLS_RATE_LIMITS={"upload": "2/h"})
     def test_uploads_are_limited_per_ip_for_visitors(self):

@@ -1,8 +1,11 @@
 {% extends "base.html" %}
+{% block body_theme %} agl-theme{% endblock %}
 {% load core_tags %}
+{% load static %}
 {% block title %}Artificial Gladiator League – {{ user_profile.ai_name }} Profile | agladiator.com{% endblock %}
 
 {% block extra_head %}
+{% if is_own_profile and skill_groups %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endif %}
 <style>
   /* Profile-only rules. Theme variables, the page background, links, headings, cards, buttons,
      fields and tables come from lichess.css; this block only adds what is specific to this page. */
@@ -365,8 +368,10 @@
       <div class="lp-box lp-tabs">
         {% if is_own_profile %}
         <button class="profile-tab active" data-tab="edit">Profile</button>
-        <button class="profile-tab" data-tab="ai-models">Gladiator</button>
-        <button class="profile-tab" data-tab="diagnostics">Diagnostics</button>
+        {% if user_profile.is_guest %}<button class="profile-tab" data-tab="ai-models">Gladiator</button>{% endif %}
+        {% if skill_groups %}<button class="profile-tab" data-tab="fighters">My fighters</button>{% endif %}
+        {% if not user_profile.is_guest %}<button class="profile-tab" data-tab="skill-files">My skill files</button>{% endif %}
+        {% if user_profile.is_guest %}<button class="profile-tab" data-tab="diagnostics">Diagnostics</button>{% endif %}
         <button class="profile-tab" data-tab="rivalries">Rivalries</button>
         <button class="profile-tab" data-tab="stats">Activity</button>
         {% if not user_profile.is_guest %}<button class="profile-tab" data-tab="paypal">PayPal</button>{% endif %}
@@ -430,12 +435,10 @@
             </div>
 
             <hr class="divider">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div class="form-group">
-                <label for="id_ai_name">Artificial Gladiator Name</label>
-                {{ form.ai_name }}
-                {% if form.ai_name.errors %}<ul class="errorlist">{% for e in form.ai_name.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
-              </div>
+            <div class="form-group" id="gladiatorNameCard">
+              <span class="block text-sm font-medium text-gray-300 mb-1">Gladiator name</span>
+              <p class="text-lg font-semibold" style="color: var(--lp-head);">{{ user_profile.ai_name }}</p>
+              <p class="text-xs text-gray-400 mt-1">This name is permanent and cannot be changed.</p>
             </div>
 
             {# Save Changes button removed per UI update #}
@@ -649,8 +652,9 @@
       {% endif %}
 
       <!-- ═══════════════════════════════════════
-           TAB: AI Models (own profile only)
+           TAB: AI Models (guest accounts only)
            ═══════════════════════════════════════ -->
+      {% if user_profile.is_guest %}
       <div id="tab-ai-models" class="tab-panel hidden space-y-3">
 
         <!-- guided:start -->
@@ -780,472 +784,17 @@
               <button type="submit" class="btn-gold w-full py-2.5">Save and check</button>
             </form>
           </div>
-          {% else %}
-          <div class="card">
-          <div class="flex items-center justify-between mb-4">
-            <h2 class="text-xl font-semibold">
-              {{ game.label }}
-            </h2>
-            {% if game.model %}
-              {% if game.model.model_repo_ownership_verified and game.model.data_repo_ownership_verified %}
-                <span class="inline-flex items-center gap-1 text-sm text-green-400">
-                  <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
-                  Verified
-                </span>
-              {% else %}
-                <span class="inline-flex items-center gap-1 text-sm text-yellow-400">
-                  <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-                  Not Verified
-                </span>
-              {% endif %}
-            {% else %}
-              <span class="text-sm text-gray-500">Not connected</span>
-            {% endif %}
-          </div>
-
-          {% if game.model %}
-          <div class="text-sm text-gray-300 mb-4 space-y-1">
-            <!-- Model repo -->
-            <p><span class="text-gray-500">Repo:</span> <code class="text-gray-200">{{ game.model.hf_model_repo_id }}</code></p>
-            <p><span class="text-gray-500">Model Primary SHA:</span> <code class="text-gray-200">{{ game.model.approved_full_sha|truncatechars:16 }}</code></p>
-            {% if game.model.last_model_validation_date %}
-            <p><span class="text-gray-500">Last verified:</span> {{ game.model.last_model_validation_date }}</p>
-            {% endif %}
-            <p><span class="text-gray-500">Repo SHA (before change):</span> <code class="text-yellow-300">{{ game.model.current_repo_sha|default:game.model.approved_full_sha|truncatechars:16 }}</code></p>
-            <p><span class="text-gray-500">Repo SHA (new/pending):</span> <code class="text-yellow-300">{{ game.model.new_repo_sha|default_if_none:""|truncatechars:16 }}</code></p>
-
-            <hr class="border-gray-700 my-2">
-
-            <!-- Data repo -->
-            <p><span class="text-gray-500">Repo:</span> <code class="text-gray-200">{{ game.model.hf_data_repo_id }}</code></p>
-            <p><span class="text-gray-500">Data Primary SHA:</span> <code class="text-gray-200">{{ game.model.approved_data_repo_sha|truncatechars:16 }}</code></p>
-            {% if game.model.last_model_validation_date %}
-            <p><span class="text-gray-500">Last verified:</span> {{ game.model.last_model_validation_date }}</p>
-            {% endif %}
-            <p><span class="text-gray-500">Data Repo SHA (before change):</span> <code class="text-yellow-300">{{ game.model.current_data_repo_sha|default:game.model.approved_data_repo_sha|truncatechars:16 }}</code></p>
-            <p><span class="text-gray-500">Data Repo SHA (new/pending):</span> <code class="text-yellow-300">{{ game.model.new_data_repo_sha|truncatechars:16 }}</code></p>
-          </div>
-
-          <!-- Ownership verification status -->
-          {% if game.model.is_verified %}
-          <div class="rounded-lg border border-green-700 bg-green-900/20 px-4 py-2.5 mb-3 flex items-center gap-2 text-sm text-green-300">
-            <svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
-            <span><strong>Repo ownership verified</strong>{% if game.model.verified_at %} &mdash; {{ game.model.verified_at }}{% endif %}</span>
-          </div>
-          {% else %}
-          <div class="rounded-lg border border-red-700 bg-red-900/20 px-4 py-2.5 mb-3 flex items-start gap-2 text-sm text-red-300">
-            <svg class="w-4 h-4 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-1-5a1 1 0 112 0v-2a1 1 0 11-2 0v2zm1-8a1.5 1.5 0 100 3 1.5 1.5 0 000-3z" clip-rule="evenodd"/></svg>
-            <span>
-              <strong>Repo ownership not verified.</strong>
-              {% if game.model.verification_code %}
-                Add <code class="text-red-200">AGL_VERIFY.txt</code> to your repo with the code below, then click Verify Ownership.
-              {% else %}
-                Connect your repo first to receive a verification code.
-              {% endif %}
-            </span>
-          </div>
-          {% endif %}
-
-          {% if game.model.status == 'failed' %}
-          <div class="rounded-lg border border-red-700 bg-red-900/20 px-4 py-2.5 mb-3 flex items-start gap-2 text-sm text-red-300">
-            <svg class="w-4 h-4 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-            <span>
-              <strong>Model check failed — this SHA is not active in games.</strong>
-              {{ game.model.last_error }}
-            </span>
-          </div>
-          {% elif game.model.status == 'pending' %}
-          <div class="rounded-lg border border-yellow-700 bg-yellow-900/20 px-4 py-2.5 mb-3 flex items-start gap-2 text-sm text-yellow-300">
-            <svg class="w-4 h-4 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-            <span><strong>Model check pending.</strong> This model has not been verified yet.</span>
-          </div>
-          {% endif %}
-
-          {% if game.model.last_sandbox_error %}
-          <div class="rounded-lg border border-red-700 bg-red-900/20 px-4 py-2.5 mb-3 flex items-start gap-2 text-sm text-red-300">
-            <svg class="w-4 h-4 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-            <span>
-              <strong>Sandbox error{% if game.model.last_sandbox_error_at %} ({{ game.model.last_sandbox_error_at }}){% endif %}:</strong>
-              {{ game.model.last_sandbox_error }}
-            </span>
-          </div>
-          {% endif %}
-
-          {% endif %}
-
-          <!-- guided:start -->
-          <div class="guided-steps mb-4 space-y-1 text-sm" data-game="{{ game.type }}">
-            {% for s in game.steps %}
-            {% if s.state == 'current' %}
-            <div class="guided-step guided-step-current rounded px-3 py-2" style="border: 1px solid var(--lp-green); background: var(--lp-box-head); color: var(--lp-text);">
-              <p class="font-semibold" style="color: var(--lp-head);">{{ s.marker }} {{ s.num }}. {{ s.title }}</p>
-              {% if s.num == 1 %}
-              <p class="mt-1">Type or paste your model repo, then click the gold button <strong>Save and verify</strong>.</p>
-              {% elif s.num == 2 %}
-              <p class="mt-1">Click the yellow button <strong>Open Access Settings</strong> and approve ArtificialGladiatorLeague on Hugging Face. Then come back and click <strong>Save and verify</strong>.</p>
-              {% elif s.num == 3 %}
-              <p class="mt-1">On Hugging Face, add the file AGL_VERIFY.txt with the code below to the root of each repo that is not verified (use the <strong>Copy file name</strong> and <strong>Copy code</strong> buttons here). Then click <strong>Verify Ownership</strong>.</p>
-              {% if game.model.verification_code %}
-              <p class="mt-1">File name: <code>AGL_VERIFY.txt</code>
-                <button type="button" class="guided-copy px-2 py-0.5 text-xs rounded border" style="border-color: var(--lp-border);" data-copy-text="AGL_VERIFY.txt">Copy file name</button></p>
-              <p class="mt-1">Code: <code class="select-all">{{ game.model.verification_code }}</code>
-                <button type="button" class="guided-copy px-2 py-0.5 text-xs rounded border" style="border-color: var(--lp-border);" data-copy-text="{{ game.model.verification_code }}">Copy code</button></p>
-              {% else %}
-              <p class="mt-1">Click <strong>Save and verify</strong> to receive your verification code.</p>
-              {% endif %}
-              {% elif s.num == 4 %}
-              <p class="mt-1">Click <strong>Verify Ownership</strong> (or <strong>Save and verify</strong>).</p>
-              {% endif %}
-            </div>
-            {% else %}
-            <p class="guided-step guided-step-{{ s.state }} px-3" style="color: var(--lp-muted);">{{ s.marker }} {{ s.num }}. {{ s.title }}</p>
-            {% endif %}
-            {% endfor %}
-          </div>
-          <!-- guided:end -->
-
-          <form method="post" class="space-y-4">
-            {% csrf_token %}
-            <input type="hidden" name="ai_model_form" value="1">
-            <input type="hidden" name="game_type" value="{{ game.type }}">
-
-            <div class="form-group">
-              <label for="id_repo_{{ game.type }}" class="flex items-center gap-2">
-                Hugging Face Model Repo
-                {% if game.model %}
-                  {% if game.model.model_repo_ownership_verified %}
-                    <span class="inline-flex items-center gap-1 text-xs text-green-400 font-semibold">
-                      <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
-                      Verified
-                    </span>
-                  {% else %}
-                    <span class="inline-flex items-center gap-1 text-xs text-yellow-400 font-semibold">
-                      <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-                      Not Verified
-                    </span>
-                  {% endif %}
-                {% endif %}
-              </label>
-              <input type="text"
-                id="id_repo_{{ game.type }}"
-                name="hf_model_repo_id"
-                value="{{ game.model.hf_model_repo_id|default:'' }}"
-                placeholder="e.g. YourUsername/MyModel"
-                class="w-full rounded-lg border border-gray-600 bg-gray-800 text-gray-100 placeholder-gray-500 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition">
-
-              {% if not game.model or not game.model.model_repo_ownership_verified %}
-              <div class="mt-3 p-4 bg-yellow-900/40 border-2 border-yellow-500 rounded-lg text-sm">
-                <p class="font-bold text-yellow-300 flex items-center gap-1 mb-1">
-                  <svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-                  Required: Grant Access to Our Platform Account
-                </p>
-                <p class="text-yellow-100">
-                  Your repo <strong>must be Gated</strong> and you <strong>must approve</strong>
-                  <code class="bg-yellow-800/60 px-1 rounded">ArtificialGladiatorLeague</code>
-                  in the access settings — otherwise your submission will be rejected.
-                </p>
-                <a id="id_access_link_{{ game.type }}"
-                  href="https://huggingface.co/{{ game.model.hf_model_repo_id|default:'' }}/settings/access"
-                  target="_blank"
-                  class="inline-block mt-3 px-3 py-1.5 bg-yellow-500 hover:bg-yellow-400 text-black font-semibold rounded text-xs">
-                  Open Access Settings and approve "ArtificialGladiatorLeague"
-                </a>
-              </div>
-              {% endif %}
-            </div>
-
-            {% if game.type == 'breakthrough' %}
-            <div class="form-group">
-              <label for="id_data_repo_breakthrough" class="flex items-center gap-2">
-                Hugging Face Data Repo
-                {% if game.model %}
-                  {% if game.model.data_repo_ownership_verified %}
-                    <span class="inline-flex items-center gap-1 text-xs text-green-400 font-semibold">
-                      <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
-                      Verified
-                    </span>
-                  {% else %}
-                    <span class="inline-flex items-center gap-1 text-xs text-yellow-400 font-semibold">
-                      <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-                      Not Verified
-                    </span>
-                  {% endif %}
-                {% endif %}
-              </label>
-              <input type="text"
-                     id="id_data_repo_breakthrough"
-                     name="hf_data_repo_id"
-                     value="{{ game.model.hf_data_repo_id|default:'' }}"
-                     placeholder="e.g. YourUsername/breakthrough-data"
-                     class="w-full rounded-lg border border-gray-600 bg-gray-800 text-gray-100 placeholder-gray-500 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition">
-              <span class="text-xs text-gray-500 mt-1 block">
-                Any valid Hugging Face repo ID (e.g. <code>anyuser/my-breakthrough-data</code>). Must be set to <strong>public</strong> on Hugging Face.
-                It should contain a <code>config_data.json</code> that lists the required data files.
-              </span>
-            </div>
-            {% elif game.type == 'israelis' or game.type == 'israelis_holdem' %}
-            <div class="form-group">
-              <label for="id_data_repo_{{ game.type }}" class="flex items-center gap-2">
-                Hugging Face Data Repo
-                {% if game.model %}
-                  {% if game.model.data_repo_ownership_verified %}
-                    <span class="inline-flex items-center gap-1 text-xs text-green-400 font-semibold">
-                      <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
-                      Verified
-                    </span>
-                  {% else %}
-                    <span class="inline-flex items-center gap-1 text-xs text-yellow-400 font-semibold">
-                      <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-                      Not Verified
-                    </span>
-                  {% endif %}
-                {% endif %}
-              </label>
-              <input type="text"
-                     id="id_data_repo_{{ game.type }}"
-                     name="hf_data_repo_id"
-                     value="{{ game.model.hf_data_repo_id|default:'' }}"
-                     placeholder="e.g. YourUsername/{% if game.type == 'israelis_holdem' %}israelis-holdem-data{% else %}israelis-data{% endif %}"
-                     class="w-full rounded-lg border border-gray-600 bg-gray-800 text-gray-100 placeholder-gray-500 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition">
-              <span class="text-xs text-gray-500 mt-1 block">
-                Any valid Hugging Face repo ID (e.g. <code>anyuser/my-{% if game.type == 'israelis_holdem' %}israelis-holdem-data{% else %}israelis-data{% endif %}</code>). Must be set to <strong>public</strong> on Hugging Face.
-                It should contain a <code>config_data.json</code> that lists the required data files.
-              </span>
-            </div>
-            {% elif game.type == 'chess' %}
-            <div class="form-group">
-              <label for="id_data_repo_chess" class="flex items-center gap-2">
-                Hugging Face Data Repo
-                {% if game.model %}
-                  {% if game.model.data_repo_ownership_verified %}
-                    <span class="inline-flex items-center gap-1 text-xs text-green-400 font-semibold">
-                      <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
-                      Verified
-                    </span>
-                  {% else %}
-                    <span class="inline-flex items-center gap-1 text-xs text-yellow-400 font-semibold">
-                      <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
-                      Not Verified
-                    </span>
-                  {% endif %}
-                {% endif %}
-              </label>
-              <input type="text"
-                     id="id_data_repo_chess"
-                     name="hf_data_repo_id"
-                     value="{{ game.model.hf_data_repo_id|default:'' }}"
-                     placeholder="e.g. YourUsername/chess-data"
-                     class="w-full rounded-lg border border-gray-600 bg-gray-800 text-gray-100 placeholder-gray-500 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition">
-              <span class="text-xs text-gray-500 mt-1 block">
-                Any valid Hugging Face repo ID (e.g. <code>anyuser/my-chess-data</code>). Must be set to <strong>public</strong> on Hugging Face.
-                It should contain a <code>config_data.json</code> that lists the required data files.
-              </span>
-            </div>
-            {% endif %}
-
-            <!-- ── HF Space Link (removed — Docker sandbox inference; no Space required) ── -->
-
-            {% if game.model and game.model.verification_code %}
-            {# Only show box if at least one repo still needs the file #}
-            {% if not game.model.model_repo_ownership_verified or game.model.hf_data_repo_id and not game.model.data_repo_ownership_verified %}
-            <div class="rounded-lg border border-blue-700 bg-blue-900/30 p-4 text-sm text-blue-100 space-y-2">
-              <p class="font-semibold text-blue-200 flex items-center gap-2">
-                Proof of Ownership
-                {% if game.model.model_repo_ownership_verified %}
-                  <span class="text-xs text-green-400">Model repo verified — add file to remaining repos below</span>
-                {% else %}
-                  <span class="text-xs text-yellow-400">Not yet verified</span>
-                {% endif %}
-              </p>
-              <p>
-                Add a file named <code class="text-blue-200">AGL_VERIFY.txt</code> to the
-                <strong>root</strong> of each repo listed below:
-              </p>
-              <ul class="list-disc list-inside text-xs text-blue-200 space-y-1 ml-2">
-                {% if not game.model.model_repo_ownership_verified %}
-                <li>Your model repo: <code>{{ game.model.hf_model_repo_id }}</code></li>
-                {% endif %}
-                {% if game.model.hf_data_repo_id and not game.model.data_repo_ownership_verified %}
-                <li>Your data repo: <code>{{ game.model.hf_data_repo_id }}</code></li>
-                {% endif %}
-              </ul>
-              <p>Each file must contain exactly:</p>
-              <pre class="bg-gray-900 border border-gray-700 rounded px-3 py-2 text-xs text-green-300 overflow-x-auto select-all">{{ game.model.verification_code }}</pre>
-              <p class="text-xs text-blue-300">
-                Files must be publicly readable. We download them anonymously — no HF token required.
-              </p>
-            </div>
-            {% endif %}
-            {% endif %}
-
-            <input type="hidden" name="action" value="connect">
-            <!-- guided:start -->
-            <button type="submit" name="save_and_verify" value="1" class="btn-gold w-full py-2.5">Save and verify</button>
-            <!-- guided:end -->
-            <button type="submit" class="btn-brand w-full py-2.5">
-              {% if game.model %}Update Repo &amp; Re-issue Code{% else %}Connect Repo{% endif %}
-            </button>
-          </form>
-
-          {% if game.model %}
-          <form method="post" class="mt-3">
-            {% csrf_token %}
-            <input type="hidden" name="ai_model_form" value="1">
-            <input type="hidden" name="action" value="verify">
-            <input type="hidden" name="game_type" value="{{ game.type }}">
-            <input type="hidden" name="hf_model_repo_id" value="{{ game.model.hf_model_repo_id }}">
-            <button type="submit" class="w-full py-2 px-4 text-sm rounded-lg border border-blue-600 text-blue-200 hover:bg-blue-900/40 transition">
-              {% if game.model.is_verified %}Re-check Ownership{% else %}Verify Ownership{% endif %}
-            </button>
-          </form>
-          {% endif %}
-
-          {% if game.type == 'breakthrough' or game.type == 'chess' or game.type == 'israelis' or game.type == 'israelis_holdem' %}
-          <div id="repo-file-status-{{ game.type }}" class="mt-4 rounded-lg border border-gray-700 bg-gray-800/50 p-4 space-y-4">
-            <h3 class="text-lg font-semibold text-gray-200">Repo File Status</h3>
-
-            {% if game.model.hf_model_repo_id %}
-              <div id="file-status-{{ game.type }}" class="mt-2 space-y-3"
-                   data-model-repo="{{ game.model.hf_model_repo_id }}"
-                   data-data-repo="{{ game.model.hf_data_repo_id|default:game.model.hf_model_repo_id }}">
-                <p class="text-sm text-gray-500 italic">Checking repository file status…</p>
-              </div>
-            {% else %}
-              <p class="text-sm text-gray-500">Save your repos above to check file status.</p>
-            {% endif %}
-          </div>
-          {% endif %}
-
-          </div>
           {% endif %}
         </div>
         {% endfor %}
 
-        <script>
-        (function () {
-          ['breakthrough','chess','israelis','israelis_holdem'].forEach(function(t) {
-            const modelInput = document.getElementById('id_repo_' + t);
-
-            // ── Access Settings link: update URL as user types repo ID ──
-            const accessLink = document.getElementById('id_access_link_' + t);
-            if (modelInput && accessLink) {
-              modelInput.addEventListener('input', function () {
-                const val = modelInput.value.trim();
-                if (val) {
-                  accessLink.href = 'https://huggingface.co/' + val + '/settings/access';
-                } else {
-                  accessLink.href = '#';
-                }
-              });
-            }
-          });
-        })();
-        </script>
-
-        <script>
-        /* Guided repo entry: URL normalisation, format hint, chess data-repo prefill, copy buttons. */
-        (function () {
-          var PAGES = ['tree', 'blob', 'resolve', 'raw', 'commit', 'commits', 'discussions', 'settings'];
-          var SHAPE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
-
-          function normalize(v) {
-            v = (v || '').trim();
-            var m = /^https?:\/\/(?:www\.)?huggingface\.co\/([^?#]*)(?:[?#].*)?$/i.exec(v);
-            if (!m) return v;
-            var parts = m[1].split('/').filter(Boolean);
-            if (parts.length && parts[0].toLowerCase() === 'datasets') parts = parts.slice(1);
-            if (parts.length < 2 || parts[0].toLowerCase() === 'spaces') return v;
-            if (parts.length > 2 && PAGES.indexOf(parts[2].toLowerCase()) < 0) return v;
-            return parts[0] + '/' + parts[1];
-          }
-
-          function hintFor(v) {
-            if (!v || SHAPE.test(v)) return '';
-            if (/^https?:\/\//i.test(v)) return 'Use owner/repo-name, not a Space or other URL.';
-            return 'Not a valid owner/repo-name format.';
-          }
-
-          function attachHint(input) {
-            var hint = document.createElement('span');
-            hint.className = 'text-xs mt-1';
-            hint.style.color = 'var(--lp-muted)';
-            hint.style.display = 'none';
-            input.insertAdjacentElement('afterend', hint);
-            return hint;
-          }
-
-          function clean(input) {
-            var n = normalize(input.value);
-            if (n !== input.value) input.value = n;
-            return n;
-          }
-
-          ['chess', 'breakthrough', 'israelis', 'israelis_holdem'].forEach(function (t) {
-            var modelInput = document.getElementById('id_repo_' + t);
-            var dataInput = document.getElementById('id_data_repo_' + t);
-            if (!modelInput) return;
-            var accessLink = document.getElementById('id_access_link_' + t);
-            var modelHint = attachHint(modelInput);
-            var dataHint = dataInput ? attachHint(dataInput) : null;
-            var autoFilled = '';
-
-            function show(el, text) {
-              el.textContent = text;
-              el.style.display = text ? 'block' : 'none';
-            }
-
-            function refresh() {
-              var mv = modelInput.value;
-              show(modelHint, hintFor(mv));
-              if (dataInput) show(dataHint, hintFor(dataInput.value));
-              if (accessLink) {
-                accessLink.href = mv ? 'https://huggingface.co/' + mv + '/settings/access' : '#';
-              }
-            }
-
-            function prefillData() {
-              if (t !== 'chess' || !dataInput) return;
-              var mv = modelInput.value;
-              var owner = SHAPE.test(mv) ? mv.split('/')[0] : '';
-              if (!owner) return;
-              if (dataInput.value === '' || dataInput.value === autoFilled) {
-                autoFilled = owner + '/chess-data';
-                dataInput.value = autoFilled;
-              }
-            }
-
-            modelInput.addEventListener('input', function () { clean(modelInput); prefillData(); refresh(); });
-            modelInput.addEventListener('blur', function () { clean(modelInput); prefillData(); refresh(); });
-            if (dataInput) {
-              dataInput.addEventListener('input', function () { clean(dataInput); refresh(); });
-              dataInput.addEventListener('blur', function () { clean(dataInput); refresh(); });
-            }
-            refresh();
-          });
-
-          document.addEventListener('click', function (e) {
-            var btn = e.target.closest ? e.target.closest('.guided-copy') : null;
-            if (!btn) return;
-            var text = btn.getAttribute('data-copy-text') || '';
-            var original = btn.textContent;
-            function done(ok) {
-              btn.textContent = ok ? 'Copied' : 'Press Ctrl+C to copy';
-              setTimeout(function () { btn.textContent = original; }, 1500);
-            }
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
-            } else {
-              done(false);
-            }
-          });
-        })();
-        </script>
-
       </div>{# /tab-ai-models #}
+      {% endif %}
 
       <!-- ═══════════════════════════════════════
-           TAB: Diagnostics (own profile only)
+           TAB: Diagnostics (guest accounts only)
            ═══════════════════════════════════════ -->
+      {% if user_profile.is_guest %}
       <div id="tab-diagnostics" class="tab-panel hidden space-y-3">
 
         <div class="mb-4">
@@ -1285,8 +834,21 @@
 
       </div>{# /tab-diagnostics #}
       {% endif %}
+      {% endif %}
 
       <!-- Friends tab removed -->
+
+      {% if is_own_profile and skill_groups %}
+      <div id="tab-fighters" class="tab-panel hidden space-y-3">
+        {% include "skills/_profile_tab.html" with nxt="?next=profile" back=1 %}
+      </div>{# /tab-fighters #}
+      {% endif %}
+
+      {% if is_own_profile and not user_profile.is_guest %}
+      <div id="tab-skill-files" class="tab-panel hidden space-y-3">
+        {% include "users/_skill_files_tab.html" %}
+      </div>{# /tab-skill-files #}
+      {% endif %}
 
       <!-- ═══════════════════════════════════════
            TAB 2: Stats & History
@@ -1509,88 +1071,11 @@
     const panel = document.getElementById('tab-' + tabName);
     if (panel) panel.classList.remove('hidden');
     if (tabName === 'stats') loadHeatmapForType('chess');
-    if (tabName === 'ai-models' && !_fileStatusLoaded) {
-      _fileStatusLoaded = true;
-      loadAllFileStatuses();
-    }
   }
 
   document.querySelectorAll('.profile-tab').forEach(btn => {
     btn.addEventListener('click', () => openTab(btn.dataset.tab));
   });
-
-  /* ── Lazy file-status loading (AI Models tab) ──────────── */
-  let _fileStatusLoaded = false;
-
-  function loadAllFileStatuses() {
-    document.querySelectorAll('[id^="file-status-"]').forEach(function (panel) {
-      var gameType = panel.id.replace('file-status-', '');
-      fetch('/users/profile/model-file-status/' + encodeURIComponent(gameType) + '/', {
-        credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-      })
-        .then(function (r) { return r.json(); })
-        .then(function (data) { renderFileStatus(panel, gameType, data); })
-        .catch(function () {
-          panel.innerHTML = '<p class="text-sm text-yellow-400">Could not load file status.</p>';
-        });
-    });
-  }
-
-  function renderFileStatus(panel, gameType, data) {
-    if (!data || data.status === 'no_model' || data.status === 'no_data') {
-      panel.innerHTML = '<p class="text-sm text-gray-500">Save your repos above to check file status.</p>';
-      return;
-    }
-    var modelRepo = panel.dataset.modelRepo || '';
-    var dataRepo  = panel.dataset.dataRepo  || '';
-    var html = '';
-    var label = {chess: 'Chess', breakthrough: 'Breakthrough', israelis: 'Israelis', israelis_holdem: 'Israelis Hold\'em'}[gameType] || gameType;
-    var allOk = (data.model_files && data.model_files.length > 0) &&
-                (data.data_files  && data.data_files.length  > 0);
-    if (allOk) {
-      html += '<p class="text-sm text-green-400">' + label +
-        ' is operating correctly\u2014all required files are present</p>';
-    } else {
-      html += '<p class="text-sm text-yellow-400">' + label +
-        ' won\u2019t function properly\u2014one or more files are missing. Check the repository\u2019s file status for details</p>';
-    }
-    /* Model repo section */
-    html += '<div><h4 class="text-sm font-medium text-gray-400 mb-2">Model Repo{% if not user_profile.is_guest %} (gated){% endif %} \u2014 ' +
-      '<code class="text-gray-300">' + esc(modelRepo) + '</code></h4>';
-    if (data.model_files && data.model_files.length) {
-      html += '<ul class="space-y-1 text-sm">';
-      data.model_files.forEach(function (f) {
-        html += '<li class="flex items-center gap-2">' +
-          (f.present ? '<span class="text-green-400">Present</span>' : '<span class="text-red-400">Missing</span>') +
-          ' <code class="text-gray-300">' + esc(f.name) + '</code></li>';
-      });
-      html += '</ul>';
-    } else if (data.model_error) {
-      html += '<p class="text-sm text-yellow-400">' + esc(data.model_error) + '</p>';
-    } else {
-      html += '<p class="text-sm text-yellow-400">Could not read config_model.json from model repo.</p>';
-    }
-    html += '</div>';
-    /* Data repo section */
-    html += '<div><h4 class="text-sm font-medium text-gray-400 mb-2">Data Repo (public) \u2014 ' +
-      '<code class="text-gray-300">' + esc(dataRepo) + '</code></h4>';
-    if (data.data_files && data.data_files.length) {
-      html += '<ul class="space-y-1 text-sm">';
-      data.data_files.forEach(function (f) {
-        html += '<li class="flex items-center gap-2">' +
-          (f.present ? '<span class="text-green-400">Present</span>' : '<span class="text-red-400">Missing</span>') +
-          ' <code class="text-gray-300">' + esc(f.name) + '</code></li>';
-      });
-      html += '</ul>';
-    } else if (data.data_error) {
-      html += '<p class="text-sm text-yellow-400">' + esc(data.data_error) + '</p>';
-    } else {
-      html += '<p class="text-sm text-yellow-400">Could not read config_data.json from data repo.</p>';
-    }
-    html += '</div>';
-    panel.innerHTML = html;
-  }
 
   /* ── AI Models: per-game subtabs ───────────────────────── */
   document.querySelectorAll('.ai-subtab').forEach(btn => {
@@ -2259,6 +1744,16 @@
   /* ── Auto-open tab from ?tab= URL param ─── */
   const _urlTab = new URLSearchParams(window.location.search).get('tab');
   if (_urlTab) openTab(_urlTab);
+})();
+</script>
+{% endif %}
+{% if is_own_profile and skill_groups %}
+<script>
+/* The skills pages send people back here with ?tab=fighters. */
+(function () {
+  if (new URLSearchParams(window.location.search).get('tab') !== 'fighters') return;
+  var btn = document.querySelector('.profile-tab[data-tab="fighters"]');
+  if (btn) btn.click();
 })();
 </script>
 {% endif %}

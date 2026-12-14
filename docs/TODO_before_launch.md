@@ -102,6 +102,16 @@ in `docs/MANUAL_TESTS.md`; the items below say which test covers them.
     lock: test it with two workers finishing the same pair at the same moment.
   - [ ] **Known gap.** The limit is per pair of fighters. One person with many fighters on two accounts
     still gets 3 counted games per pair per day. If that matters, limit per pair of owners as well.
+- [x] **Qualification (the skills version of the Hugging Face repo-change cooldown).** A set of skills
+  (the name is left out) needs `SKILLS_QUALIFY_FIGHTS` (30) counted fights, at most
+  `SKILLS_QUALIFY_DAILY_CAP` (5) per rolling 24 hours, against `SKILLS_QUALIFY_MIN_OPPONENTS` (3)
+  different owners. `qualify.is_qualified(version)` answers. **No competition uses it yet**, and skill
+  tournaments are not built. Needs `python manage.py migrate` (skills 0005).
+  - [ ] **Cold start.** Only challenges count, and few fighters accept challenges. With a cap of 5 a day,
+    qualifying takes at least 6 days. Revisit the numbers, and how a fighter can get counted fights,
+    before skill tournaments are built.
+  - [ ] **Qualification on real MySQL.** `qualify.count_match` locks the fighter rows with
+    `select_for_update`; SQLite ignores that. Test two fights of one fighter finishing together.
 - [ ] **Fix `_get_client_ip` in `apps/users/views.py`.** It trusts the first `X-Forwarded-For` value,
   which a visitor can set to anything. Not part of skills: fix it in a separate commit. Check: T21 step 6.
   (The skills limits use `apps.users.guests.client_ip`, which only trusts `TRUSTED_PROXY_HEADER`; set that

@@ -48,3 +48,13 @@ user_models/**/*.pkl
 user_models/
 celerybeat-schedule.dat
 celerybeat-schedule*
+
+logs/
+
+# Local runtime data
+user_models/
+logs/
+.vs/
+celerybeat-schedule.*
+*.dat
+*.dir

@@ -121,6 +121,56 @@ class SkillMatch(models.Model):
         return f"Skill match #{self.pk} ({self.game}, {self.status})"
 
 
+class SkillQualification(models.Model):
+    """Counted fights for one fighter and one set of skills (the name is not part of it).
+
+    Only the server changes this. Every version of the fighter with the same skills shares one row, so a
+    name-only edit or a restore keeps its count. Nothing here is used by a competition yet.
+    """
+
+    fighter = models.ForeignKey(SkillFighter, on_delete=models.CASCADE, related_name="qualifications")
+    skills_key = models.CharField(max_length=64, help_text="SHA-256 of the game and the normalized skills, without the name.")
+    fights = models.PositiveIntegerField(default=0, help_text="Counted fights since the last staff reset.")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["fighter", "skills_key"], name="skills_qualification_unique")]
+
+    def __str__(self):
+        return f"{self.fighter.name}: {self.fights} counted fights"
+
+
+class SkillQualifiedFight(models.Model):
+    """One fight counted for one side. Unique per match and side, so a fight is never counted twice."""
+
+    qualification = models.ForeignKey(SkillQualification, on_delete=models.CASCADE, related_name="fight_log")
+    match = models.ForeignKey(SkillMatch, null=True, on_delete=models.SET_NULL, related_name="qualified_fights")
+    opponent_owner_id = models.PositiveIntegerField(
+        help_text="The opponent's owner, stored here so the check still works if that fighter is deleted later.")
+    counted_at = models.DateTimeField()
+    voided = models.BooleanField(
+        default=False, help_text="Set by a staff reset. Voided fights no longer count but still use up the daily cap.")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["qualification", "match"], name="skills_qualified_once")]
+        indexes = [models.Index(fields=["qualification", "counted_at"], name="skills_qfight_when")]
+
+
+class SkillQualificationReset(models.Model):
+    """A staff reset of one count: who, when and why."""
+
+    qualification = models.ForeignKey(SkillQualification, on_delete=models.CASCADE, related_name="resets")
+    staff = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    staff_name = models.CharField(max_length=150)
+    reason = models.CharField(max_length=300)
+    fights_before = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
 class SkillReport(models.Model):
     """A signed-in user's report about a published fighter's name. Staff read these in the Django admin."""
 

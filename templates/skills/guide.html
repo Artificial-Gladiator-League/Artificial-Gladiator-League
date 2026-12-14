@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}How to build a fighter with skills (no code) | Artificial Gladiator League{% endblock %}
+{% block extra_head %}{% include "core/_doc_styles.html" %}{% endblock %}
+
+{% block content %}
+<div class="animate-fade-in max-w-6xl mx-auto doc" id="skills-guide">
+
+  <header class="doc-hero">
+    <p class="doc-eyebrow">No code needed</p>
+    <h1>How to build a fighter with skills (no code)</h1>
+    <p class="doc-lead">
+      A fighter plays a board game for you. You do not write a program. You choose a few skills, say how strongly it uses each one, and watch it fight.
+      This page shows three ways to make one, and what to do afterwards.
+    </p>
+    <div class="doc-needs">
+      <h2>What you need</h2>
+      <ul>
+        <li>A web browser. Nothing to install.</li>
+        <li>About two minutes for your first fighter.</li>
+        <li>An account only if you want to keep your fighter. You can build one and fight with it first.</li>
+      </ul>
+    </div>
+    {% if can_build %}<p class="mt-4"><a href="{% url 'skills:new' %}" class="btn-gold px-6 py-2.5 text-sm font-semibold rounded-lg">Build your fighter</a></p>{% endif %}
+  </header>
+
+  <div class="doc-layout">
+
+    <aside class="doc-aside">
+      <nav aria-label="On this page">
+        <details class="doc-toc" id="docToc" open>
+          <summary>On this page</summary>
+          <ol class="doc-toc-list">
+            <li><a class="doc-toc-link" href="#what-is-a-skill">What a skill is</a></li>
+            <li><a class="doc-toc-link" href="#way-build">Way 1: Build it here</a></li>
+            <li><a class="doc-toc-link" href="#way-ai">Way 2: Make it with your own AI</a></li>
+            <li><a class="doc-toc-link" href="#way-upload">Way 3: Upload a file</a>
+              <ul>
+                <li><a class="doc-toc-link" href="#file-limits">The limits</a></li>
+                <li><a class="doc-toc-link" href="#file-example">A complete file</a></li>
+                <li><a class="doc-toc-link" href="#file-rules">Rule names</a></li>
+                <li><a class="doc-toc-link" href="#file-errors">If the page says no</a></li>
+              </ul>
+            </li>
+            <li><a class="doc-toc-link" href="#after-the-fight">After the fight</a></li>
+            <li><a class="doc-toc-link" href="#games">Which games, and what fights are for</a></li>
+            <li><a class="doc-toc-link" href="#faq">Questions</a></li>
+            <li><a class="doc-toc-link" href="#glossary">Glossary</a></li>
+          </ol>
+        </details>
+      </nav>
+    </aside>
+
+    <div class="doc-main">
+
+      <!-- What a skill is -->
+      <section id="what-is-a-skill" class="card mb-6">
+        <h2>What a skill is</h2>
+        <p>A <strong>skill</strong> is one rule, such as "Take valuable pieces", plus a <strong>strength</strong> from {{ limits.min_weight }} to {{ limits.max_weight }}. A high number means "do this a lot". A negative number means "avoid this". Zero means the rule does nothing.</p>
+        <p>A <strong>fighter</strong> is a name plus {{ limits.min_skills }} to {{ limits.max_skills }} skills.</p>
+        <p>On each turn the bot looks at every legal move. It never makes up a move. Each skill gives every move some points, and the bot plays the move with the most points in total. If two moves tie, it picks one of them at random. A move that wins the game right now is always taken, and moves that give a piece away for free are dropped first.</p>
+        <p>The replay shows <strong>which skill decided each move</strong>. That skill lights up, so you can see why your fighter played the way it did.</p>
+
+        <h3>An example: Queen Hunter</h3>
+        <p>Queen Hunter is a Chess fighter with four skills:</p>
+        <ul>
+          <li><strong>Attack the opponent's queen</strong>, strength 8. Its favourite thing.</li>
+          <li><strong>Take valuable pieces</strong>, strength 5. It likes taking a rook more than a pawn. It only does it when it will not lose the piece back.</li>
+          <li><strong>Move to squares where my piece is safe</strong>, strength 3.</li>
+          <li><strong>Give check</strong>, strength -2. A negative strength, so it tries not to.</li>
+        </ul>
+        <p>Say one move attacks the queen and another gives check. The first move gains 8 points. The second loses 2 points. Queen Hunter plays the first move. In the replay, "Attack the opponent's queen" lights up for that move.</p>
+      </section>
+
+      <!-- Way 1 -->
+      <section id="way-build" class="card mb-6">
+        <h2>Way 1: Build it here</h2>
+        <p>The fastest way. You click and drag. Nothing to type except a name.</p>
+        <ol class="doc-path">
+          <li><div><span class="doc-path-title">Pick a game</span>Open {% if can_build %}<a href="{% url 'skills:new' %}">Build a fighter</a>{% else %}the builder{% endif %} and stay on the <strong>Build it here</strong> tab. If more than one game is open, choose one next to "Game".</div></li>
+          <li><div><span class="doc-path-title">Name your fighter</span>Type it in <strong>Fighter name</strong>. Use {{ limits.name_min }} to {{ limits.name_max }} letters, numbers or spaces.</div></li>
+          <li><div><span class="doc-path-title">Add skill cards</span>Each card is one rule. Press <strong>Add</strong> on the cards you want. Press <strong>Remove</strong> to take one out. Choose {{ limits.min_skills }} to {{ limits.max_skills }}.</div></li>
+          <li><div><span class="doc-path-title">Set the sliders</span>Under <strong>How strongly</strong>, slide towards <strong>Do</strong> to use the skill more, or towards <strong>Avoid</strong> to use it less. A card may also have small choices, and <strong>Only use it on some turns</strong> to limit the skill to part of the game.</div></li>
+          <li><div><span class="doc-path-title">Save</span>Press <strong>Save fighter</strong>. The site starts a first fight for you. {% if is_visitor %}Saving needs an account. Until you sign in the button says <strong>Sign in to save</strong>.{% else %}Your fighter now appears in My fighters.{% endif %}</div></li>
+          <li><div><span class="doc-path-title">Fight</span>Choose someone in <strong>Fight against</strong> and press <strong>Fight now</strong>. You do not need an account for this.</div></li>
+        </ol>
+      </section>
+
+      <!-- Way 2 -->
+      <section id="way-ai" class="card mb-6">
+        <h2>Way 2: Make it with your own AI</h2>
+        <p>Use any AI assistant (ChatGPT, Claude, Gemini or another). It writes the fighter, and you paste it back.</p>
+        <ol class="doc-path">
+          <li><div><span class="doc-path-title">Copy the instructions</span>In the builder, open the <strong>Make it with your own AI</strong> tab and press <strong>Copy instructions</strong>. They explain the game and its skills to your assistant.</div></li>
+          <li><div><span class="doc-path-title">Paste them into your assistant</span>Then describe the fighter you want in your own words, for example "a careful player that protects its pieces".</div></li>
+          <li><div><span class="doc-path-title">Paste the answer back</span>Copy the assistant's whole answer into the box and press <strong>Open in the builder</strong>. The answer may contain extra words or fence lines around the fighter. That is fine: the page finds the fighter inside.</div></li>
+          <li><div><span class="doc-path-title">Check it and save</span>The fighter opens in the builder. Change any slider, then save and fight as in Way 1.</div></li>
+        </ol>
+        <div class="doc-callout doc-tip" role="note">
+          <span class="doc-callout-label">Tip</span>
+          <p>If the page says something is wrong, copy the message to your assistant and ask it to fix the fighter. Then paste the new answer.</p>
+        </div>
+      </section>
+
+      <!-- Way 3 -->
+      <section id="way-upload" class="card mb-6">
+        <h2>Way 3: Upload a file</h2>
+        <p>Use this if you already have a fighter saved as a file, for example one a friend sent you.</p>
+        <p>The file is a small text file that ends in <code>.json</code>. JSON (say "jay-son") is a plain way to write a list of things with names, using curly brackets, square brackets, quotes and commas. You can open the file in Notepad or any text editor. It holds only the fighter's name, game and skills. It never runs as a program.</p>
+        <ol class="doc-path">
+          <li><div><span class="doc-path-title">Get the file</span>Save the file from a friend or an assistant, or <a href="#file-example">download the example below</a>.</div></li>
+          <li><div><span class="doc-path-title">Upload it</span>In the builder, open the <strong>Upload a file</strong> tab. Drop the file on the box or choose it from your device, then press <strong>Open in the builder</strong>.</div></li>
+          <li><div><span class="doc-path-title">Check it and save</span>The fighter opens in the builder. Save it and fight as in Way 1.</div></li>
+        </ol>
+
+        <h3 id="file-limits">The limits</h3>
+        <ul>
+          <li>The file must be under <strong>{{ limits.size }}</strong>.</li>
+          <li>The name has {{ limits.name_min }} to {{ limits.name_max }} characters: letters, numbers, spaces and <code>- ' . _ ! ?</code> only.</li>
+          <li>{{ limits.min_skills }} to {{ limits.max_skills }} skills. Use each rule once.</li>
+          <li>Strength (<code>weight</code>) is a number from {{ limits.min_weight }} to {{ limits.max_weight }}.</li>
+          <li><code>from_turn</code> and <code>until_turn</code> are optional whole numbers from {{ limits.turn_min }} to {{ limits.turn_max }}.</li>
+          <li><code>format_version</code> is always {{ limits.format_version }}.</li>
+        </ul>
+
+        <h3 id="file-example">A complete file</h3>
+        {% for example in examples %}
+        <p>This is Queen Hunter, the fighter from the example above, for {{ example.label }}.</p>
+        <div class="doc-code">
+          <span class="doc-code-label">{{ example.name }}</span>
+          <button type="button" class="doc-copy" data-copy-target="example-{{ example.game }}">Copy</button>
+<pre tabindex="0" id="example-{{ example.game }}"><code>{{ example.text }}</code></pre>
+        </div>
+        <p><a href="{% static example.file %}" download="{{ example.name }}">Download {{ example.name }}</a></p>
+        <ul>
+          <li><code>game</code> says which game the fighter plays.</li>
+          <li><code>name</code> is what people see.</li>
+          <li>Each line in <code>skills</code> is one skill: a <code>rule</code> name and its <code>weight</code>.</li>
+          <li>Some rules have extra choices. <code>"safe_only": true</code> means "only take a piece when I will not lose it back". They are optional.</li>
+        </ul>
+        {% empty %}
+        <p>The example file is for Chess, which is not open right now. The rule names for the open games are listed below.</p>
+        {% endfor %}
+
+        <h3 id="file-rules">Rule names you can use</h3>
+        {% for group in rule_lists %}
+        <details class="doc-details">
+          <summary>{{ group.label }}</summary>
+          <div class="doc-details-body">
+            <dl class="doc-defs">
+              {% for rule in group.rules %}
+              <dt><code>{{ rule.name }}</code></dt>
+              <dd>{{ rule.sentence }}{% for key, text in rule.options %}<br><code>{{ key }}</code>: {{ text }}{% endfor %}</dd>
+              {% endfor %}
+            </dl>
+          </div>
+        </details>
+        {% empty %}
+        <p>No games are open for skills right now.</p>
+        {% endfor %}
+
+        <h3 id="file-errors">If the page says no</h3>
+        <p>The page checks every file and tells you in plain words what is wrong. Fix the first problem and upload again. Here are the messages you may meet, and what to do about each.</p>
+        <dl class="doc-defs">
+          {% for row in errors %}
+          <dt>{{ row.message }}</dt>
+          <dd>{{ row.fix }}</dd>
+          {% endfor %}
+        </dl>
+      </section>
+
+      <!-- After the fight -->
+      <section id="after-the-fight" class="card mb-6">
+        <h2>After the fight</h2>
+        <h3>Change a skill and rematch</h3>
+        <p>On the fight page press <strong>Change a skill</strong>, move a slider, and save. Then press <strong>Rematch</strong> to see if it plays better.</p>
+        <h3>Publish and share</h3>
+        <p>In My fighters, press <strong>Publish to the arena</strong> to let other people see your fighter's name, game and record. Once it is published you have two switches:</p>
+        <ul>
+          <li><strong>Accepts challenges</strong>: other people can challenge your fighter. Without it, nobody can.</li>
+          <li><strong>Share my skills</strong>: others can read which skills it has. Leave it off to keep them private.</li>
+        </ul>
+        <p>A fighter you do not publish is private. Only you can see it. <strong>Unpublish</strong> takes it back.</p>
+        <h3>Version history and restore</h3>
+        <p>Every time you save a change, the site keeps the older version. Open <strong>Version history</strong> on a fighter to read any version. Press <strong>Restore this version</strong> to bring its skills back. The restored skills are saved as a new version, so nothing is lost.</p>
+        <h3>Guests and accounts</h3>
+        <p>You can try a fight without an account. To save a fighter, publish it or see its history, you need an account. After a guest fight, the fight page offers <strong>Sign up free</strong>.</p>
+      </section>
+
+      <!-- Games and practice -->
+      <section id="games" class="card mb-6">
+        <h2>Which games, and what fights are for</h2>
+        <p>{% if games_sentence %}{{ games_sentence }}{% else %}No games are open for skills right now. Please check back soon.{% endif %}</p>
+        <div class="doc-callout doc-important" role="note">
+          <span class="doc-callout-label">Good to know</span>
+          <p>Skill fights are for practice and bragging rights. They don't change ratings and can't enter tournaments or win prizes.</p>
+        </div>
+        <p>Have a skill file from your AI assistant? See <a href="{% url 'core:how_to_upload' %}">How to register and add your skill files</a>.</p>
+      </section>
+
+      <!-- FAQ -->
+      <section id="faq" class="card mb-6">
+        <h2>Questions</h2>
+        <details class="doc-details">
+          <summary>Do I need an account?</summary>
+          <div class="doc-details-body"><p>Not to build a fighter and fight once. You need an account to save it and see it later.</p></div>
+        </details>
+        <details class="doc-details">
+          <summary>Can I use the same skill twice?</summary>
+          <div class="doc-details-body"><p>No. Use each rule once and change its strength instead.</p></div>
+        </details>
+        <details class="doc-details">
+          <summary>My fighter played a move I did not expect. Why?</summary>
+          <div class="doc-details-body"><p>Open the replay and look at which skill lit up for that move. Then change that skill's strength, or add a skill that covers what you wanted.</p></div>
+        </details>
+        <details class="doc-details">
+          <summary>Does my fighter learn?</summary>
+          <div class="doc-details-body"><p>No. It uses the same skills in every fight. You make it better by changing the skills.</p></div>
+        </details>
+        <details class="doc-details">
+          <summary>Can I get hurt by a fighter file someone sends me?</summary>
+          <div class="doc-details-body"><p>No. A file only holds a name and a list of skills. The page reads it as text, checks it, and never runs it.</p></div>
+        </details>
+      </section>
+
+      <!-- Glossary -->
+      <section id="glossary" class="card mb-6">
+        <h2>Glossary</h2>
+        <dl class="doc-defs">
+          <dt id="term-skill">Skill</dt>
+          <dd>One rule, such as "Give check", with a strength.</dd>
+          <dt id="term-fighter">Fighter</dt>
+          <dd>A name plus {{ limits.min_skills }} to {{ limits.max_skills }} skills. It plays one game.</dd>
+          <dt id="term-strength">Strength</dt>
+          <dd>A number from {{ limits.min_weight }} to {{ limits.max_weight }} that says how much a skill matters. Negative means avoid.</dd>
+          <dt id="term-version">Version</dt>
+          <dd>One saved copy of a fighter's skills. Each time you save a change, you get a new version, and the old ones stay.</dd>
+        </dl>
+      </section>
+
+    </div>
+  </div>
+</div>
+{% include "core/_doc_scripts.html" %}
+{% endblock %}

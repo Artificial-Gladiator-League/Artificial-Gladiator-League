@@ -76,6 +76,11 @@ def ready_fighters(game: str) -> list[dict]:
 SPARRING_KEY = "sparring"
 
 
+def preset_names() -> set[str]:
+    """Every name the site gives to its own fighters. Nobody may take one as a gladiator name."""
+    return {name for name, _ in _SPARRING.values()} | {name for group in _READY.values() for name, _ in group}
+
+
 def opponent_choices(game: str) -> list[tuple[str, str]]:
     """What a user can fight, as (key, label): the sparring bot first, then the ready fighters."""
     ready = [(name.lower(), name) for name, _ in _READY[game]]

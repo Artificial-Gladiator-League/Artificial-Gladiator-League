@@ -6,8 +6,10 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
+from apps.users.gladiator import name_key
 from apps.users.guests import RESERVED_USERNAME_PREFIX
 from apps.users.models import GuestUpgradeRequest
 
@@ -24,7 +26,8 @@ def create_upgrade_request(user, cleaned: dict, password_hash: str) -> GuestUpgr
     GuestUpgradeRequest.objects.filter(user=user, used_at__isnull=True).update(expires_at=now)
     return GuestUpgradeRequest.objects.create(
         user=user, nonce=secrets.token_urlsafe(32),
-        username=cleaned["username"], ai_name=cleaned["ai_name"], email=cleaned["email"],
+        username=cleaned["username"], ai_name=cleaned["ai_name"], ai_provider=cleaned.get("ai_provider", ""),
+        email=cleaned["email"],
         country=cleaned["country"], password_hash=password_hash, consented_at=now,
         expires_at=now + timedelta(hours=UPGRADE_LINK_HOURS),
     )
@@ -50,13 +53,15 @@ def complete_upgrade(request_id: int) -> tuple[bool, str]:
                 return False, "That username is no longer available. Please start the upgrade again."
             if others.filter(email__iexact=req.email).exists():
                 return False, "That email address is already in use. Please start the upgrade again."
-            if others.filter(ai_name__iexact=req.ai_name).exists():
-                return False, "That AI name is no longer available. Please start the upgrade again."
+            key = name_key(req.ai_name)
+            if others.filter(Q(gladiator_name_key=key) | Q(ai_name__iexact=req.ai_name)).exists():
+                return False, "That gladiator name is no longer available. Please start the upgrade again."
             if not user.claim_country(req.country) and user.country != req.country:
                 return False, "A different country is already saved for this account. Please contact support."
 
             User.objects.filter(pk=user.pk).update(
-                username=req.username, email=req.email, ai_name=req.ai_name, password=req.password_hash,
+                username=req.username, email=req.email, ai_name=req.ai_name, gladiator_name_key=key,
+                ai_provider=req.ai_provider, password=req.password_hash,
                 is_guest=False, is_active=True,
                 guest_created_at=None, guest_last_seen=None, guest_expires_at=None,
             )

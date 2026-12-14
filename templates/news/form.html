@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block body_theme %} agl-theme{% endblock %}
 {% block title %}{% if mode == 'edit' %}Edit "{{ post.title }}"{% else %}New Post{% endif %} — News — Artificial Gladiator{% endblock %}
 
 {% block content %}

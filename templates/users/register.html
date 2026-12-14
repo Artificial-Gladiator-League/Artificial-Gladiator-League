@@ -1,4 +1,5 @@
 ﻿{% extends "base.html" %}
+{% block body_theme %} agl-theme{% endblock %}
 {% block title %}Artificial Gladiator League – Register | agladiator.com{% endblock %}
 
 {% block extra_head %}
@@ -108,16 +109,31 @@
               {% endif %}
             </div>
 
-            <!-- AI Name -->
-            <div class="mb-4">
-              <label for="id_ai_name" class="form-label fw-semibold">AG (Artificial Gladiator) Name</label>
+            <!-- Gladiator name (permanent) -->
+            <div class="mb-3">
+              <label for="id_ai_name" class="form-label fw-semibold">Gladiator name</label>
               {{ form.ai_name }}
               {% if form.ai_name.errors %}
                 <div class="text-danger small mt-1">
                   {% for e in form.ai_name.errors %}{{ e }}{% endfor %}
                 </div>
               {% endif %}
-              <div class="form-text text-muted-light small">Display name for your Artificial Gladiator. Choose wisely — Your Artificial Gladiator   name cannot be changed after registration.</div>
+              <div class="alert alert-warning py-2 small mt-2 mb-0" role="note">
+                <strong>This name is permanent and cannot be changed later.</strong>
+                It is shown in the arena, on your fighters and in replays, and it is the name of every fighter you save.
+              </div>
+            </div>
+
+            <!-- Which AI -->
+            <div class="mb-4">
+              <label for="id_ai_provider" class="form-label fw-semibold">Which AI do you use?</label>
+              {{ form.ai_provider }}
+              {% if form.ai_provider.errors %}
+                <div class="text-danger small mt-1">
+                  {% for e in form.ai_provider.errors %}{{ e }}{% endfor %}
+                </div>
+              {% endif %}
+              <div class="form-text text-muted-light small">{{ form.ai_provider.help_text }}</div>
             </div>
 
             <!-- Country of residence (locked after registration) -->
@@ -133,7 +149,7 @@
                 <strong>Warning:</strong>
                 <ol style="list-style: decimal; padding-left: 1.25rem; margin: .5rem 0 0;">
                   <li>Your country of residence cannot be changed later. To change your country of residence, you will have to contact support.</li>
-                  <li>Your username nor your AG (Artificial Gladiator) name cannot be changed later at any point.</li>
+                  <li>Your username and your gladiator name cannot be changed later at any point.</li>
                 </ol>
               </div>
               <div class="form-check">
@@ -149,7 +165,7 @@
               {% endif %}
             </div>
 
-            <!-- Username / AG name confirmation -->
+            <!-- Gladiator name confirmation -->
             <div class="mb-3">
               <div class="form-check">
                 {{ form.names_confirm }}

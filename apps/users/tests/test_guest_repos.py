@@ -163,8 +163,8 @@ class GuestConnectTests(TestCase):
         self.assertEqual((gm.status, gm.last_error), ("pending", ""))
         self.schedule.assert_called_once_with(gm.pk, None, None, pin=True)
 
-    def test_registered_users_keep_the_gated_flow(self):
-        user = User.objects.create_user("regular", password="pw")
+    def test_a_registered_account_can_no_longer_connect_repos_from_the_profile(self):
+        user = User.objects.create_user("regular", password="pw", ai_name="Regular Owl")
         c = Client()
         c.force_login(user)
         with mock.patch("apps.users.guest_repos.handle_guest_post") as handler, \
@@ -173,9 +173,10 @@ class GuestConnectTests(TestCase):
                 "ai_model_form": "1", "game_type": "chess", "action": "connect",
                 "hf_model_repo_id": "regular/model",
             })
+        self.assertEqual(resp.status_code, 302)
         handler.assert_not_called()
-        gated.assert_called_once()
-        self.assertIn("needs gating", msgs(resp))
+        gated.assert_not_called()
+        self.assertFalse(UserGameModel.objects.filter(user=user).exists())
 
 
 class FetchListingTests(SimpleTestCase):

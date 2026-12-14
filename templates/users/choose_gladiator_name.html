@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Artificial Gladiator League – Choose your gladiator name | agladiator.com{% endblock %}
+
+{% block content %}
+<div class="max-w-lg mx-auto animate-fade-in py-10">
+  <div class="card">
+    <h1 class="text-2xl font-bold mb-1">Choose your gladiator name</h1>
+    <p class="text-gray-400 text-sm mb-4">
+      Every account has one gladiator name. It is shown in the arena, on your fighters and in replays,
+      and it is the name of every fighter you save.
+    </p>
+    <div class="rounded-lg border border-yellow-700 bg-yellow-900/15 px-4 py-2.5 text-sm text-yellow-300 mb-4" role="note">
+      <strong>This name is permanent and cannot be changed later.</strong>
+    </div>
+    <form method="post" novalidate>
+      {% csrf_token %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <div class="mb-3">
+        <label for="{{ form.ai_name.id_for_label }}" class="block text-sm font-semibold mb-1">{{ form.ai_name.label }}</label>
+        {{ form.ai_name }}
+        {% for e in form.ai_name.errors %}<div class="text-red-400 text-xs mt-1">{{ e }}</div>{% endfor %}
+      </div>
+      <div class="mb-4">
+        <label class="flex items-start gap-2 text-sm text-gray-300">{{ form.names_confirm }} <span>{{ form.names_confirm.label }}</span></label>
+        {% for e in form.names_confirm.errors %}<div class="text-red-400 text-xs mt-1">{{ e }}</div>{% endfor %}
+      </div>
+      <button type="submit" class="btn-brand w-full py-2">Save my gladiator name</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

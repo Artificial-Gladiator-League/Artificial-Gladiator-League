@@ -46,9 +46,14 @@ class GameFlowTestCase(SkillsTestCase):
         Saving also starts the fighter's first fight, which is played here as the worker would.
         Returns (fighter, first fight)."""
         first, second = list(registry.catalog(game))[:2]
+        # A saved fighter carries its owner's gladiator name, so the owner takes the name for this fighter,
+        # then goes back to a plain one (an owner's name is shown next to every published fighter).
+        user = self.owner if client is self.owner_client else self.other
+        self.give_name(user, name)
         with mock.patch("apps.skills.tasks.run_skill_match.delay"):
             with self.captureOnCommitCallbacks(execute=True):
                 response = client.post(NEW, form(name, {first: 6, second: -3}, game))
+        self.give_name(user, "Gladiator Owl" if user is self.owner else "Gladiator Fox")
         self.assertEqual(response.status_code, 302, response.content.decode()[:300])
         self.assertIn("/skills/match/", response["Location"])
         return SkillFighter.objects.get(name=name), run_match_now(SkillMatch.objects.latest("pk").pk)

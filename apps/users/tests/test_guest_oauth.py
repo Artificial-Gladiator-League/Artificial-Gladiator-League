@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
 from apps.users.models import UserGameModel
@@ -220,24 +220,32 @@ class GuestCallbackTests(GuestOAuthBase):
         self.assertFalse(User.objects.filter(is_guest=True).exists())
 
 
-class RegularFlowUnchangedTests(GuestOAuthBase):
-    def test_abandoned_guest_flow_does_not_taint_the_regular_flow(self):
-        client = Client()
-        self.start(client)  # guest flow started, never finished
-        regular = client.get(reverse("users:hf_oauth_start"))
-        state = parse_qs(urlparse(regular["Location"]).query)["state"][0]
-        self.assertEqual(parse_qs(urlparse(regular["Location"]).query)["scope"], ["openid profile read-repos"])
-        resp = self.callback(client, state, sub="sub-regular", name="regularhf")
-        self.assertEqual(resp["Location"], reverse("users:hf_oauth_complete"))
-        self.assertFalse(User.objects.filter(is_guest=True).exists())
-        self.assertIn("hf_oauth_pending", client.session)
+class RegisteredAccountsHaveNoHuggingFaceSignInTests(GuestOAuthBase):
+    def test_the_registered_sign_in_urls_are_gone(self):
+        for name in ("hf_oauth_start", "hf_oauth_complete"):
+            with self.assertRaises(NoReverseMatch):
+                reverse(f"users:{name}")
 
-    def test_regular_existing_user_still_logs_in_by_username(self):
+    def test_a_callback_that_did_not_start_as_a_guest_sign_in_is_refused_without_calling_hugging_face(self):
+        client = Client()
+        session = client.session
+        session["hf_oauth_state"] = "abc"      # a state that guest_hf_start did not issue
+        session.save()
+        with mock.patch("requests.post") as post, mock.patch("requests.get") as get:
+            resp = client.get(reverse("users:hf_oauth_callback"), {"state": "abc", "code": "abc"})
+        self.assertEqual(resp["Location"], reverse("users:login"))
+        self.assertTrue(any(REFUSAL in m for m in _messages(resp)))
+        post.assert_not_called()
+        get.assert_not_called()
+        self.assertFalse(User.objects.exists())
+
+    def test_no_account_is_created_from_an_existing_hf_username(self):
         user = User.objects.create_user("linkeduser", password="pw", hf_username="linkedhf")
         client = Client()
-        state = parse_qs(urlparse(client.get(reverse("users:hf_oauth_start"))["Location"]).query)["state"][0]
-        with mock.patch("apps.games.model_preloader.preload_user_models"), \
-                mock.patch("apps.users.model_lifecycle.sync_hf_repo_to_local"):
-            resp = self.callback(client, state, sub="sub-linked", name="linkedhf")
-        self.assertEqual(resp["Location"], reverse("games:lobby"))
-        self.assertEqual(int(client.session["_auth_user_id"]), user.pk)
+        session = client.session
+        session["hf_oauth_state"] = "abc"
+        session.save()
+        resp = client.get(reverse("users:hf_oauth_callback"), {"state": "abc", "code": "abc"})
+        self.assertEqual(resp["Location"], reverse("users:login"))
+        self.assertNotIn("_auth_user_id", client.session)
+        self.assertEqual(User.objects.get().pk, user.pk)

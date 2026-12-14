@@ -7,6 +7,7 @@ module under ``apps/skills/games`` that calls ``register_game`` with its cards.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Callable
 
@@ -136,9 +137,20 @@ TURN_MEANING = {
 DEFAULT_TURN_MEANING = "A turn is one move."
 
 
-def ai_prompt(game: str) -> str:
-    """Ready-made instructions a person can paste into any AI assistant."""
+def ai_prompt(game: str, fighter_name: str | None = None) -> str:
+    """Ready-made instructions a person can paste into any AI assistant.
+
+    With ``fighter_name`` (a signed-in player's gladiator name) the prompt shows that exact name and tells the
+    assistant to use it. Without it the prompt stays generic, as it is for a guest.
+    """
     label = GAME_LABELS[game]
+    name_line = ('  "name": ' + json.dumps(fighter_name, ensure_ascii=False) + ","
+                 if fighter_name else '  "name": "A short name for the fighter",')
+    name_rule = (f'The name must be exactly {json.dumps(fighter_name, ensure_ascii=False)}. Use exactly this name: '
+                 "do not change, shorten or translate it."
+                 if fighter_name else
+                 'The name is {min}-{max} characters: letters, numbers, spaces and - \' . _ ! ? only.'.format(
+                     min=conf.NAME_MIN, max=conf.NAME_MAX))
     lines = [
         f"I am building a {label} fighter for a game site. A fighter is a short list of skills. "
         "Please write it for me in exactly the format below. Reply with ONLY that text: no extra words "
@@ -148,14 +160,13 @@ def ai_prompt(game: str) -> str:
         "{",
         f'  "format_version": {conf.FORMAT_VERSION},',
         f'  "game": "{game}",',
-        '  "name": "A short name for the fighter",',
+        name_line,
         '  "skills": [ {"rule": "<rule name>", "weight": <number>}, ... ]',
         "}",
         "",
         f"Rules: use between {conf.MIN_SKILLS} and {conf.MAX_SKILLS} skills. Use each rule at most once. "
         f"Each weight is a number from {conf.MIN_WEIGHT} to {conf.MAX_WEIGHT}: positive means "
-        '"do this more", negative means "avoid this". The name is {min}-{max} characters: letters, '
-        "numbers, spaces and - ' . _ ! ? only.".format(min=conf.NAME_MIN, max=conf.NAME_MAX),
+        f'"do this more", negative means "avoid this". {name_rule}',
         'Every skill may also have "from_turn" and/or "until_turn" (whole numbers) to limit it to '
         f"some of the fighter's own turns. {TURN_MEANING.get(game, DEFAULT_TURN_MEANING)}",
         "",

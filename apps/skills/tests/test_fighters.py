@@ -26,6 +26,12 @@ class SkillsTestCase(TestCase):
             cls.owner = users.create_user("owner", password="pw")
             cls.other = users.create_user("other", password="pw")
 
+    @staticmethod
+    def give_name(user, name):
+        """Give a test user a gladiator name the way the claim page does: with a queryset UPDATE."""
+        type(user).objects.filter(pk=user.pk).update(ai_name=name, gladiator_name_key=name.casefold())
+        user.ai_name, user.gladiator_name_key, user._ai_name_snapshot = name, name.casefold(), name
+
 
 @override_settings(SKILLS_ENABLED_GAMES=["chess"])      # most of these tests need a game that is switched off
 class EnabledGamesTests(SkillsTestCase):

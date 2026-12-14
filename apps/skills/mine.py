@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from django.db.models import Prefetch
 
-from apps.skills import builder, conf, fighters, presets, registry
+from apps.skills import builder, conf, fighters, presets, qualify, registry
 from apps.skills.models import SkillFighter, SkillFighterVersion
 
 SUMMARY_SKILLS = 3
@@ -17,6 +17,7 @@ def fighter_rows(user) -> list[dict]:
         latest = fighter.newest_first[0]
         rows.append({"fighter": fighter, "version": latest, "skills": builder.describe_loadout(latest.loadout),
                      "version_count": len(fighter.newest_first),
+                     "qualification": qualify.standings(fighter.pk, [latest])[latest.pk],
                      "game_label": registry.GAME_LABELS[fighter.game],
                      "opponents": presets.opponent_choices(fighter.game) if conf.is_game_enabled(fighter.game) else []})
     return rows
@@ -38,5 +39,7 @@ def version_summary(loadout: dict) -> dict:
 def history(fighter: SkillFighter, limit: int = 100) -> tuple[list[dict], bool]:
     """The newest ``limit`` versions, newest first, and whether older ones were left out."""
     versions = list(fighter.versions.order_by("-number")[:limit + 1])
-    rows = [{"version": v, "summary": version_summary(v.loadout), "name": v.loadout["name"]} for v in versions[:limit]]
+    standing = qualify.standings(fighter.pk, versions[:limit])
+    rows = [{"version": v, "summary": version_summary(v.loadout), "name": v.loadout["name"],
+             "qualification": standing[v.pk]} for v in versions[:limit]]
     return rows, len(versions) > limit

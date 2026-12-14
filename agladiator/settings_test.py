@@ -24,10 +24,12 @@ os.environ["GUEST_MODE_ENABLED"] = "False"
 
 from agladiator.settings import *  # noqa: E402,F401,F403
 
+SKILL_FILES_ROOT = os.path.join(_TMP_MODELS, "skill_files")
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": ":memory:",
+        # A file only when the screenshot command asks for one (see docs/HOW_SCREENSHOTS.md).
+        "NAME": os.environ.get("AGL_TEST_DB_FILE", ":memory:"),
     }
 }
 

@@ -1,7 +1,7 @@
 from django.urls import path
-from . import views
+from . import gladiator_views, skill_file_views, views
 from .webhooks import hf_webhook
-from .hf_oauth import hf_oauth_start, hf_oauth_callback, hf_oauth_complete
+from .hf_oauth import hf_oauth_callback
 from .guest_oauth import guest_hf_start
 from .guest_views import guest_delete_data, guest_upgrade, guest_upgrade_confirm, guest_upgrade_sent
 from .instant import instant_start
@@ -10,10 +10,8 @@ app_name = "users"
 
 urlpatterns = [
     path("webhooks/hf/", hf_webhook, name="hf_webhook"),
-    # HF OAuth
-    path("oauth/hf/", hf_oauth_start, name="hf_oauth_start"),
+    # Hugging Face sign-in is kept for the guest flow only (registered accounts use a password).
     path("oauth/hf/callback/", hf_oauth_callback, name="hf_oauth_callback"),
-    path("oauth/hf/complete/", hf_oauth_complete, name="hf_oauth_complete"),
     path("oauth/hf/guest/", guest_hf_start, name="guest_hf_start"),
     path("guest/delete-data/", guest_delete_data, name="guest_delete_data"),
     path("instant/start/", instant_start, name="instant_start"),
@@ -26,6 +24,12 @@ urlpatterns = [
     path("login/", views.UserLoginView.as_view(), name="login"),
     path("logout/", views.UserLogoutView.as_view(), name="logout"),
     path("profile/", views.ProfileView.as_view(), name="profile"),
+    path("profile/gladiator-name/", gladiator_views.choose_gladiator_name, name="choose_gladiator_name"),
+    path("profile/skill-files/upload/", skill_file_views.skill_file_upload, name="skill_file_upload"),
+    path("profile/skill-files/<int:pk>/download/", skill_file_views.skill_file_download, name="skill_file_download"),
+    path("profile/skill-files/<int:pk>/preview/", skill_file_views.skill_file_preview, name="skill_file_preview"),
+    path("profile/skill-files/<int:pk>/delete/", skill_file_views.skill_file_delete, name="skill_file_delete"),
+    path("profile/ai-provider/", skill_file_views.save_ai_provider, name="save_ai_provider"),
     path("profile/@<str:username>/", views.public_profile, name="public_profile"),
     path("profile/gladiator/save/", views.save_gladiator_field, name="save_gladiator_field"),
     path("match/<int:match_id>/moves/", views.match_moves, name="match_moves"),

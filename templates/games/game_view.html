@@ -1,4 +1,5 @@
-﻿{% extends "base.html" %}
+{% extends "base.html" %}
+{% block body_theme %} agl-theme{% endblock %}
 {% load core_tags %}
 {% block title %}{% if instant_game %}Instant game | agladiator.com{% else %}Artificial Gladiator League – {{ game.white.username|default:"???" }} vs {{ game.black.username|default:"???" }} | agladiator.com{% endif %}{% endblock %}
 {% block extra_head %}{% if instant_screen %}{% include "games/partials/instant_style.html" %}{% endif %}{% endblock %}
@@ -510,10 +511,10 @@
         var displayR = flipped ? (7 - r) : r;
         var displayC = flipped ? (7 - c) : c;
         var dark = (displayR + displayC) % 2 === 1;
-        var bg = dark ? '#b58863' : '#f0d9b5';
+        var bg = dark ? '#46607F' : '#9DB1CB';
         var sq = files[displayC] + (8 - displayR);
         if (sq === fromSq || sq === toSq) {
-          bg = dark ? '#aba23a' : '#cdd16a';
+          bg = dark ? '#C9A227' : '#E8C547';
         }
         var piece = grid[displayR] ? (grid[displayR][displayC] || '.') : '.';
         var pieceHtml = '';

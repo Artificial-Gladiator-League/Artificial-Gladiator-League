@@ -145,12 +145,14 @@ class GuestProfileTests(TestCase):
             self.assertIn("Ready", self.html())
 
     def test_registered_profile_keeps_existing_sections(self):
-        user = User.objects.create_user("regular", password="pw", email="r@example.com")
+        user = User.objects.create_user("regular", password="pw", email="r@example.com", ai_name="Regular Gladiator")
         c = Client()
         c.force_login(user)
         html = c.get(reverse("users:profile")).content.decode()
-        for present in ("emailChangeModal", "Change Password", 'id="tab-paypal"', "ArtificialGladiatorLeague"):
+        for present in ("emailChangeModal", "Change Password", 'id="tab-paypal"', 'id="tab-skill-files"'):
             self.assertIn(present, html, present)
+        for absent in ("ArtificialGladiatorLeague", "AGL_VERIFY", 'name="hf_model_repo_id"'):
+            self.assertNotIn(absent, html, absent)
         self.assertNotIn("guestAccountCard", html)
 
 
@@ -166,15 +168,11 @@ class GuestInfoPageTests(TestCase):
             self.assertNotIn("Play as a Guest", html, name)
             self.assertNotIn("Try first as a guest", html, name)
             self.assertNotIn("Guest accounts", html, name)
-        self.assertIn("Ready to Compete? Register, Step by Step", self.client.get(reverse("core:how_it_works")).content.decode())
 
     @override_settings(GUEST_MODE_ENABLED=True)
-    def test_flag_on_pages_describe_guest_flow(self):
-        works = self.client.get(reverse("core:how_it_works")).content.decode()
-        self.assertIn("Just Want to Try It? Play as a Guest", works)
-        self.assertIn("after 2 idle hours", works)
-        self.assertIn("Ready to Compete? Register, Step by Step", works)
-        self.assertIn("Try first as a guest", self.client.get(reverse("core:how_to_upload")).content.decode())
+    def test_flag_on_terms_describe_the_guest_flow_and_the_guides_do_not_ask_for_hugging_face(self):
+        for name in ("core:how_it_works", "core:how_to_upload"):
+            self.assertNotIn("Hugging Face", self.client.get(reverse(name)).content.decode(), name)
         terms = self.client.get(reverse("core:terms")).content.decode()
         self.assertIn('id="guest-accounts"', terms)
         self.assertIn("3 days of inactivity", terms)

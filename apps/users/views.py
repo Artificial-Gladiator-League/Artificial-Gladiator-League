@@ -12,7 +12,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, LogoutView
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -35,6 +35,7 @@ from .forms import (
     StyledLoginForm,
 )
 from .countries import country_name as _country_name
+from .gladiator import NAME_TAKEN_MESSAGE
 from .diagnostics import get_missing_model_message
 from .models import CustomUser, DiagnosticRun, GDPRRequest, UserGameModel, validate_hf_repo_id
 from .repo_id import normalize_hf_repo_id
@@ -231,12 +232,21 @@ def register(request):
             ai_name = form.cleaned_data["ai_name"]
             user = CustomUser(
                 username=username, email=email, ai_name=ai_name, is_active=False,
+                ai_provider=form.cleaned_data["ai_provider"],
                 country=form.cleaned_data["country"], country_locked=True,
                 country_set_at=timezone.now(),
             )
             user.password = make_password(password)
-            user.save()
-            log.info("New user registered (pending activation): %s (AI: %s, IP: %s)", username, ai_name, ip)
+            try:
+                user.save()
+            except IntegrityError:
+                # Two people chose the same name at the same moment: the unique index decided.
+                form.add_error("ai_name", NAME_TAKEN_MESSAGE)
+                return render(request, "users/register.html", {
+                    "form": form,
+                    "recaptcha_site_key": settings.RECAPTCHA_PUBLIC_KEY,
+                })
+            log.info("New user registered (pending activation): %s (IP: %s)", username, ip)
 
             uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
             token = account_activation_token.make_token(user)
@@ -1187,6 +1197,25 @@ def change_password(request):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  Profile (UpdateView)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+def _skill_files_context(user) -> dict:
+    """Everything the "My skill files" tab shows: the user's files, the limits and the help for each AI."""
+    from . import skill_files as cfg
+
+    files = list(user.skill_files.all())
+    return {
+        "skill_files": [{"file": f, "ai_label": cfg.help_for(f.ai_provider)["label"],
+                         "kind_label": cfg.KIND_LABELS.get(f.kind, f.kind)} for f in files],
+        "skill_file_limits": {
+            "max_files": cfg.MAX_FILES_PER_USER, "max_bytes": cfg.MAX_FILE_BYTES, "max_label": cfg.max_size_label(),
+            "extensions": ", ".join(cfg.ALLOWED_EXTENSIONS),
+        },
+        "skill_files_full": len(files) >= cfg.MAX_FILES_PER_USER,
+        "ai_providers": [{"value": value, "label": label, **cfg.help_for(value)}
+                         for value, label in CustomUser.AiProvider.choices],
+        "user_ai_provider": user.ai_provider,
+    }
+
+
 class ProfileView(LoginRequiredMixin, UpdateView):
     model = CustomUser
     form_class = ProfileForm
@@ -1196,11 +1225,19 @@ class ProfileView(LoginRequiredMixin, UpdateView):
     def get_object(self, queryset=None):
         return self.request.user
 
+    def get(self, request, *args, **kwargs):
+        # A real account that has no gladiator name yet chooses it first. It is asked for once and is then permanent.
+        if not is_guest(request.user) and not request.user.has_gladiator_name:
+            return redirect("users:choose_gladiator_name")
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         user = self.request.user
         ctx["user_profile"] = user
         ctx["category"] = user.get_category()
+        if not is_guest(user):
+            ctx.update(_skill_files_context(user))
 
         # Per-game categories derived from each game's ELO independently
         ctx["category_chess"] = _category_for_elo(user.elo_chess)
@@ -1445,28 +1482,27 @@ class ProfileView(LoginRequiredMixin, UpdateView):
             _build_format_block("One-on-One Games", "⚔️", oneonone_entries),
         ]
 
-        # \u2500\u2500 AI Models tab context \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+        # ── AI Models tab context (guests only: they connect public repos; real accounts have no such tab) ──
         game_configs = []
         guest_view = is_guest(user)
         if guest_view:
             from .guest_snapshot import guest_model_state
-        for g in GAME_TYPES:
-            gm = user.get_game_model(g["type"])
-            entry = {
-                "type": g["type"],
-                "label": g["label"],
-                "model": gm,
-                "guest_state": guest_model_state(user, gm) if guest_view else None,
-                # model_files_status is loaded lazily via AJAX (users:model_file_status_api)
-                # to avoid blocking the profile page load with HuggingFace HTTP requests.
-                "model_files_status": None,
-                "diag_missing_message": get_missing_model_message(user, g["type"]),
-                "steps": build_steps(gm, guest=is_guest(user)),
-            }
-            game_configs.append(entry)
+            for g in GAME_TYPES:
+                gm = user.get_game_model(g["type"])
+                game_configs.append({
+                    "type": g["type"],
+                    "label": g["label"],
+                    "model": gm,
+                    "guest_state": guest_model_state(user, gm),
+                    # model_files_status is loaded lazily via AJAX (users:model_file_status_api)
+                    # to avoid blocking the profile page load with HuggingFace HTTP requests.
+                    "model_files_status": None,
+                    "diag_missing_message": get_missing_model_message(user, g["type"]),
+                    "steps": build_steps(gm, guest=True),
+                })
         ctx["game_configs"] = game_configs
-        ctx["ai_next_step"] = next_step_line(game_configs, guest=is_guest(user))
-        if is_guest(user):
+        ctx["ai_next_step"] = next_step_line(game_configs, guest=True) if guest_view else ""
+        if guest_view:
             from .guest_snapshot import ensure_guest_snapshots
             ensure_guest_snapshots(user)
 
@@ -1527,165 +1563,28 @@ class ProfileView(LoginRequiredMixin, UpdateView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        """Handle both profile-edit and AI-model form submissions."""
-        if is_guest(request.user) and not request.POST.get("ai_model_form"):
+        """Only guests post here (their repo form). A registered account has nothing to save on this page."""
+        if is_guest(request.user):
+            if request.POST.get("ai_model_form"):
+                return self._handle_guest_model_post(request)
             return guest_blocked_response(request)
-        if request.POST.get("ai_model_form"):
-            return self._handle_ai_model_post(request)
-        return super().post(request, *args, **kwargs)
+        return redirect("users:profile")
 
-    def _handle_ai_model_post(self, request):
-        import re as _re
-        from .ownership_verification import (
-            VERIFY_FILENAME,
-            generate_verification_code,
-        )
-
+    def _handle_guest_model_post(self, request):
         action = request.POST.get("action", "connect")
         game_type = request.POST.get("game_type", "").strip()
         repo_id = normalize_hf_repo_id(request.POST.get("hf_model_repo_id", ""))
         data_repo_id = normalize_hf_repo_id(request.POST.get("hf_data_repo_id", ""))
-        save_and_verify = bool(request.POST.get("save_and_verify"))
         profile_url = reverse("users:profile") + "?tab=ai-models"
 
         if game_type not in [g["type"] for g in GAME_TYPES]:
             messages.error(request, "Invalid game type.")
             return redirect(profile_url)
 
-        if is_guest(request.user):
-            # Public repos proven by HF sign-in: no gated check, no AGL_VERIFY.txt.
-            from .guest_repos import handle_guest_post
-            handle_guest_post(request, game_type, repo_id, data_repo_id, action)
-            return redirect(profile_url)
-
-        # ── Verify ownership action ────────────────────────────
-        if action == "verify":
-            submitted_repo_id = request.POST.get("hf_model_repo_id", "").strip()
-            self._run_verify_action(request, game_type, submitted_repo_id)
-            return redirect(profile_url)
-
-        # ── Connect / update a repo ────────────────────────────
-        connected = False
-        if not repo_id:
-            messages.error(request, "Please enter a Hugging Face repo ID.")
-        elif (_shape_err := _check_repo_id_shape(repo_id)) is not None:
-            messages.error(request, _shape_err)
-        elif data_repo_id and not _re.match(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$', data_repo_id):
-            messages.error(request, "Invalid data repo ID format (e.g. 'YourName/breakthrough-data' or 'YourName/chess-data').")
-        elif (_gated_err := _check_repo_is_gated(repo_id)) is not None:
-            messages.error(request, _gated_err)
-        elif data_repo_id and (_data_err := _check_data_repo(data_repo_id)) is not None:
-            messages.error(request, _data_err)
-        else:
-            dup = UserGameModel.objects.filter(
-                hf_model_repo_id=repo_id,
-            ).exclude(user=request.user)
-            if dup.exists():
-                messages.error(
-                    request,
-                    "This model repository is already registered by another user.",
-                )
-            else:
-                gm, created = UserGameModel.objects.get_or_create(
-                    user=request.user,
-                    game_type=game_type,
-                    defaults={"hf_model_repo_id": repo_id, "hf_data_repo_id": data_repo_id},
-                )
-                if not created and (gm.hf_model_repo_id != repo_id or gm.hf_data_repo_id != data_repo_id):
-                    gm.hf_model_repo_id = repo_id
-                    gm.hf_data_repo_id = data_repo_id
-                    gm.is_verified = False
-                    gm.verification_code = ""
-                    gm.save(update_fields=[
-                        "hf_model_repo_id", "hf_data_repo_id",
-                        "is_verified", "verification_code",
-                    ])
-
-                label = dict((g["type"], g["label"]) for g in GAME_TYPES).get(game_type, game_type)
-                if gm.is_verified:
-                    # Repo unchanged and already verified — just confirm, no code reset
-                    messages.success(request, f"{label} repo saved (already verified).")
-                else:
-                    # New repo or repo changed — issue a challenge code
-                    code = generate_verification_code(gm)
-                    data_note = (
-                        f" And add '{VERIFY_FILENAME}' to the root of your data repo ({data_repo_id}) with the same code."
-                        if data_repo_id else ""
-                    )
-                    messages.info(
-                        request,
-                        f"{label} repo saved. To prove ownership, create '{VERIFY_FILENAME}' "
-                        f"at the root of {repo_id} containing exactly: {code}.{data_note} "
-                        "Then click 'Verify Ownership'.",
-                    )
-                connected = True
-
-        if connected:
-            _schedule_model_preload(request.user.pk)
-
-        if connected and save_and_verify:
-            self._run_verify_action(request, game_type, repo_id)
-
+        # Public repos proven by HF sign-in: no gated check, no AGL_VERIFY.txt.
+        from .guest_repos import handle_guest_post
+        handle_guest_post(request, game_type, repo_id, data_repo_id, action)
         return redirect(profile_url)
-
-    def _run_verify_action(self, request, game_type, submitted_repo_id):
-        """Body of the 'verify' action, shared with 'Save and verify'."""
-        from .ownership_verification import check_full_ownership
-
-        gm = request.user.get_game_model(game_type)
-        if not gm:
-            messages.error(request, "No model registered for this game type yet.")
-        elif submitted_repo_id and submitted_repo_id != gm.hf_model_repo_id:
-            # Cross-game protection: reject if the submitted repo_id doesn't match
-            # the one stored for this game_type. Each game has its own verification
-            # code on its own UserGameModel row (unique_together = user + game_type),
-            # so a code issued for game A cannot legitimately verify game B.
-            messages.error(
-                request,
-                f"Repository mismatch: the submitted repo '{submitted_repo_id}' does not "
-                f"match the registered {game_type} repo '{gm.hf_model_repo_id}'. "
-                "Please reconnect the correct repo first.",
-            )
-        else:
-            ok, msg = check_full_ownership(gm)
-            if ok:
-                messages.success(request, msg)
-
-                # Run the real contract check now instead of waiting for a
-                # tournament join, so the user gets pass/fail feedback right away.
-                from apps.users.integrity import _get_stored_token, record_original_sha
-                from apps.games.model_preloader import ensure_hf_snapshot
-
-                label = dict((g["type"], g["label"]) for g in GAME_TYPES).get(game_type, game_type)
-                token = _get_stored_token(request.user)
-                if token:
-                    # Contract check runs against local files — make sure a
-                    # cache snapshot actually exists for a brand-new repo.
-                    ensure_hf_snapshot(gm)
-                    record_original_sha(gm, token)
-                    gm.refresh_from_db()
-                    if gm.status == UserGameModel.ContractStatus.ACTIVE:
-                        messages.success(
-                            request,
-                            f"{label} model check passed — your model is "
-                            "contract-compliant and active.",
-                        )
-                    elif gm.status == UserGameModel.ContractStatus.FAILED:
-                        messages.error(
-                            request,
-                            f"{label} model check FAILED: "
-                            f"{gm.last_error or 'see logs for details.'}",
-                        )
-                else:
-                    messages.info(
-                        request,
-                        f"{label} ownership verified, but no Hugging Face token "
-                        "is available yet to run the automated model check. It "
-                        "will run automatically the first time you join a "
-                        "tournament, or during daily revalidation.",
-                    )
-            else:
-                messages.error(request, msg)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1786,6 +1685,12 @@ def gdpr_export(request):
         "date_joined": user.date_joined.isoformat(),
         "last_login": user.last_login.isoformat() if user.last_login else None,
         "ag_name": user.ai_name,
+        "ai_provider": user.ai_provider,
+        "skill_files": [
+            {"name": f.original_name, "kind": f.kind, "size_bytes": f.size, "sha256": f.sha256,
+             "skill_name": f.skill_name, "uploaded": f.created_at.isoformat()}
+            for f in user.skill_files.all()
+        ],
         "elo_chess": user.elo_chess,
         "elo_breakthrough": user.elo_breakthrough,
         "elo_israelis": user.elo_israelis,

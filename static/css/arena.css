@@ -1,0 +1,368 @@
+/* ══════════════════════════════════════════════════════════════
+   arena.css — slate top bar, footer and main buttons (every page),
+   plus the home page ("agl-" classes).
+   Loaded after lichess.css, so rules here that must beat it use the
+   same selector and come later. Tailwind (CDN) injects its <style>
+   after every <link>: do not put a Tailwind utility on the same
+   property as a rule in this file.
+   ══════════════════════════════════════════════════════════════ */
+
+:root {
+  --agl-page: #0F1620;
+  --agl-panel: #172131;
+  --agl-raised: #1F2C41;
+  --agl-line: #2B3B54;
+  --agl-text: #EDF2F8;
+  --agl-muted: #A9B8CB;
+  --agl-yellow: #FFD02B;
+  --agl-yellow-hover: #FFDD66;
+  --agl-card-btn: #324A70;
+  --agl-card-btn-hover: #3E5A87;
+  --agl-edge: #44587A;
+  --font-display: 'Archivo', 'Arial Narrow', sans-serif;
+}
+
+/* ── Every page: top bar, footer, brand, main buttons ─────────── */
+html .lp-nav.lp-nav { background: var(--agl-panel); border-bottom: 1px solid var(--agl-line); }
+html .lp-nav .nav-link { color: var(--agl-muted); font-weight: 600; font-size: .95rem; padding-left: .55rem; padding-right: .55rem; }
+html .lp-nav .nav-link:hover { color: var(--agl-text); background: var(--agl-raised); }
+html .lp-nav .nav-link.active { color: var(--agl-text); box-shadow: inset 0 -3px 0 var(--agl-yellow); }
+html .lp-drawer .nav-link.active { box-shadow: inset 3px 0 0 var(--agl-yellow); }
+html .lp-drawer.lp-drawer { background: var(--agl-panel); border-top: 1px solid var(--agl-line); }
+html .lp-menu.lp-menu { background: var(--agl-panel); border-color: var(--agl-line); }
+html .lp-pill.lp-pill { background: var(--agl-page); border-color: var(--agl-line); }
+/* The online counter needs room: show it only on wide screens */
+@media (max-width: 1535px) { html .lp-nav .lp-pill.lp-pill { display: none; } }
+html .lp-footer.lp-footer { background: var(--agl-panel); border-top: 1px solid var(--agl-line); }
+html.dark .mobile-bottom-nav, html:not(.dark) .mobile-bottom-nav { background: var(--agl-panel); border-top: 1px solid var(--agl-line); }
+.mobile-bottom-nav a.active { box-shadow: inset 0 3px 0 var(--agl-yellow); }
+.mobile-bottom-nav .mobile-play-btn { background: var(--agl-yellow); color: var(--agl-page); font-weight: 700; }
+
+html #mobileMenuBtn { width: 48px; height: 48px; padding: .6rem; border: 1px solid var(--agl-line); border-radius: 6px; }
+html .lp-nav .text-gold, html .lp-drawer .text-gold { color: var(--agl-yellow); }
+html #playDropdownBtn { min-height: 36px; }
+html .lp-nav .btn-outline { border-color: #5A6F8D; color: var(--agl-text); min-height: 44px; font-weight: 700; }
+html .lp-nav .btn-gold { min-height: 44px; }
+
+/* Brand: "Artificial Gladiator League" on one line from 560px, two lines on phones */
+html .brand-logo { font-family: var(--font-display); font-size: .95rem; font-weight: 800; line-height: 1.05; letter-spacing: 0; font-variation-settings: "wdth" 110; white-space: nowrap; text-align: left; }
+html.dark .brand-artificial { color: var(--agl-text); }
+html.dark .brand-gladiator, html.dark a:hover .brand-gladiator, html.dark a:focus-visible .brand-gladiator { color: var(--agl-yellow); }
+html.dark .brand-league, html.dark a:hover .brand-league, html.dark a:focus-visible .brand-league { color: var(--agl-text); }
+html .brand-link { gap: .6rem; }
+html .brand-mark { width: 36px; height: 36px; flex: none; }
+html .agl-brand__logo { display: block; flex: none; width: 32px; height: 32px; }
+@media (min-width: 560px) {
+  html .brand-logo { font-size: 1.15rem; line-height: 1; }
+  html .brand-artificial, html .brand-line2 { display: inline; }
+  html .brand-link { gap: .75rem; }
+}
+
+/* Main buttons are yellow with dark text (every page) */
+.btn-gold, .btn-brand { color: var(--agl-page); background: var(--agl-yellow); border-color: var(--agl-yellow); font-weight: 800; }
+.btn-gold:hover, .btn-brand:hover { color: var(--agl-page); background: var(--agl-yellow-hover); border-color: var(--agl-yellow-hover); }
+
+/* ── Home page ────────────────────────────────────────────────── */
+.agl { background: var(--agl-page); color: var(--agl-text); font-size: 1.125rem; line-height: 1.6; font-variant-numeric: lining-nums tabular-nums; }
+.agl :focus-visible { outline: 3px solid var(--agl-yellow) !important; outline-offset: 3px !important; }
+.agl-wrap { max-width: 1240px; margin: 0 auto; padding: 0 1.25rem; }
+@media (min-width: 700px) { .agl-wrap { padding: 0 2rem; } }
+.agl-sr { position: absolute; left: -9999px; }
+.agl-section { padding: 3.25rem 0; scroll-margin-top: 64px; }
+.agl-h2 { font-family: var(--font-display); font-weight: 800; font-size: clamp(2.1rem, 6vw, 3.1rem); line-height: 1.02; font-variation-settings: "wdth" 105; letter-spacing: -.01em; margin: 0 0 .6rem; color: var(--agl-text); }
+.agl-sub { color: var(--agl-muted); max-width: 40rem; margin: 0 0 2rem; font-size: 1.15rem; }
+
+.agl-btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 48px; padding: .6rem 1.4rem; border-radius: 6px; border: 2px solid transparent; font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; line-height: 1.1; font-variation-settings: "wdth" 105; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.agl-btn--main { background: var(--agl-yellow); color: var(--agl-page); }
+.agl-btn--main:hover { background: var(--agl-yellow-hover); }
+.agl-btn--ghost { background: transparent; color: var(--agl-text); border-color: #5A6F8D; }
+.agl-btn--ghost:hover { border-color: var(--agl-text); background: rgba(255,255,255,.05); }
+.agl-btn--hero { min-height: 62px; padding: .8rem 2.2rem; font-size: 1.45rem; border-radius: 8px; white-space: normal; text-align: center; }
+@media (max-width: 519px) { .agl-btn--hero { padding-inline: 1rem; font-size: 1.25rem; } }
+.agl-btn--card { background: var(--agl-card-btn); color: #fff; border-color: var(--agl-card-btn); font-size: 1.05rem; }
+.agl-btn--card:hover { background: var(--agl-card-btn-hover); border-color: var(--agl-card-btn-hover); }
+
+/* Hero */
+.agl-hero { padding: 1.5rem 0 2.5rem; }
+.agl-hero-grid { display: grid; gap: 1.75rem; }
+.agl-hero-grid > * { min-width: 0; }
+.agl-h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(2.3rem, 9.4vw, 4.4rem); line-height: 1; font-variation-settings: "wdth" 100; letter-spacing: -.015em; margin: 0 0 1rem; color: var(--agl-text); }
+.agl-h1 span { display: block; }
+.agl-lead { color: var(--agl-muted); font-size: 1.2rem; max-width: 34rem; margin: 0 0 1.5rem; }
+.agl-actions { display: flex; flex-wrap: wrap; gap: .8rem; }
+.agl-actions .agl-btn--hero { flex: 1 1 100%; }
+.agl-links { display: flex; flex-wrap: wrap; gap: .1rem 1.5rem; list-style: none; padding: 0; margin: 1rem 0 0; }
+.agl-links a { display: inline-block; padding: .6rem 0; color: var(--agl-muted); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.agl-links a:hover { color: var(--agl-text); }
+@media (min-width: 520px) { .agl-actions .agl-btn--hero { flex: 0 0 auto; } }
+
+.agl-stage { background: var(--agl-panel); border: 1px solid var(--agl-line); border-radius: 12px; padding: 1rem; width: 100%; max-width: 680px; justify-self: center; }
+.agl-stage-top { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-bottom: .8rem; }
+.agl-tag { display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .85rem; border: 2px solid var(--agl-yellow); border-radius: 999px; color: var(--agl-yellow); font-weight: 700; font-size: 1rem; flex: none; }
+.agl-tag svg { width: 1.05rem; height: 1.05rem; }
+.agl-stage-note { color: var(--agl-muted); font-size: 1rem; line-height: 1.3; margin: 0; }
+.agl-board { display: block; width: 100%; aspect-ratio: 1 / 1; margin: 0 auto; border-radius: 8px; overflow: hidden; }
+.agl-board svg { display: block; width: 100%; height: 100%; }
+.agl-replaybar { display: grid; grid-template-columns: auto 1fr; gap: 1rem; align-items: center; margin-top: 1rem; }
+.agl-pause { min-height: 48px; padding: 0 1.1rem; background: var(--agl-raised); color: var(--agl-text); border: 1px solid var(--agl-edge); border-radius: 6px; font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; }
+.agl-pause:hover { border-color: #6B82A5; }
+.agl-track { height: 8px; background: var(--agl-line); border-radius: 4px; position: relative; overflow: hidden; }
+.agl-track i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--agl-yellow); transition: width .5s linear; }
+.agl-moves { display: flex; gap: .4rem; overflow: hidden; margin: .9rem 0 0; padding: 0; list-style: none; font-weight: 700; font-size: 1.05rem; }
+.agl-moves li { padding: .3rem .7rem; border-radius: 5px; background: var(--agl-raised); color: var(--agl-muted); white-space: nowrap; }
+.agl-moves li[aria-current="true"] { background: var(--agl-yellow); color: var(--agl-page); }
+.agl-cap-name { font-family: var(--font-display); font-weight: 800; font-size: 1.3rem; line-height: 1.2; font-variation-settings: "wdth" 105; margin: 1rem 0 .1rem; color: var(--agl-text); }
+.agl-cap-sub { color: var(--agl-muted); font-size: 1rem; }
+.agl-note { color: var(--agl-muted); font-size: 1rem; line-height: 1.4; margin: .5rem 0 0; }
+
+/* Two ways in: build with skills (no code) or upload a model (code) */
+.agl-paths { display: grid; gap: 1.5rem; max-width: 28rem; }
+.agl-path { display: grid; gap: .5rem; }
+.agl-path-label { margin: 0; color: var(--agl-muted); font-weight: 700; font-size: 1rem; line-height: 1.3; }
+.agl-path .agl-btn { width: 100%; white-space: normal; text-align: center; }
+.agl-path .agl-btn--ghost { min-height: 52px; }
+
+/* Recorded match: skills lighting up as they decide a move */
+.agl-replaybar--rec { grid-template-columns: auto auto 1fr; gap: .75rem; }
+.agl-why { min-height: 3.4em; margin: .8rem 0 0; padding: .6rem .8rem; background: var(--agl-raised); border-left: 4px solid var(--agl-yellow); border-radius: 6px; font-weight: 600; font-size: 1.05rem; line-height: 1.35; }
+.agl-hands { display: grid; gap: .9rem; margin-top: .9rem; }
+@media (min-width: 560px) { .agl-hands { grid-template-columns: 1fr 1fr; } }
+.agl-hand { min-width: 0; }
+.agl-hand-title { font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; line-height: 1.2; font-variation-settings: "wdth" 105; margin: 0 0 .45rem; color: var(--agl-text); }
+.agl-skills { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.agl-skill { display: flex; flex-direction: column; gap: .1rem; padding: .45rem .65rem; border: 1px solid var(--agl-line); border-radius: 6px; background: var(--agl-page); color: var(--agl-muted); font-size: .98rem; line-height: 1.3; transition: background-color .25s, border-color .25s, color .25s; }
+.agl-skill-strength { font-size: .92rem; }
+.agl-skill.is-fired { border-color: var(--agl-yellow); background: rgba(255,208,43,.16); color: var(--agl-text); box-shadow: inset 4px 0 0 var(--agl-yellow); }
+/* Desktop: headline high on the page, whole board visible in a 1280x800 window */
+@media (min-width: 1020px) {
+  .agl-hero { padding: 1.5rem 0 3.5rem; }
+  .agl-hero-grid { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 3rem; align-items: start; }
+  .agl-hero-text { padding-top: 1.5rem; }
+  .agl-h1 { font-size: clamp(3rem, 4.4vw, 4.6rem); }
+  .agl-stage { --board: min(640px, calc(100vh - 235px)); max-width: calc(var(--board) + 2.5rem); justify-self: end; padding: 1.25rem; }
+}
+
+/* Steps */
+.agl-steps-sec { background: var(--agl-panel); border-block: 1px solid var(--agl-line); padding: 3rem 0; }
+.agl-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.agl-step { position: relative; display: grid; align-content: start; grid-template-columns: 56px 1fr; gap: 0 1.1rem; padding-bottom: 2rem; }
+.agl-step:last-child { padding-bottom: 0; }
+.agl-step:not(:last-child)::before { content: ""; position: absolute; left: 26px; top: 56px; bottom: 0; width: 4px; border-radius: 2px; background: var(--agl-line); }
+.agl-step.is-now:not(:last-child)::before { background: linear-gradient(var(--agl-yellow) 0 30%, var(--agl-line) 30%); }
+.agl-num { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-weight: 800; font-size: 1.9rem; background: var(--agl-page); color: var(--agl-muted); border: 3px solid var(--agl-line); position: relative; z-index: 1; }
+.is-now .agl-num { background: var(--agl-yellow); border-color: var(--agl-yellow); color: var(--agl-page); box-shadow: 0 0 0 6px rgba(255,208,43,.2); }
+.agl-step-body { grid-column: 2; }
+.agl-pic { display: block; width: 100%; max-width: 360px; height: auto; background: #111B29; border: 1px solid var(--agl-line); border-radius: 10px; margin-bottom: .9rem; }
+.agl-step h3 { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; line-height: 1.1; font-variation-settings: "wdth" 105; margin: 0 0 .4rem; color: var(--agl-text); }
+.agl-step p { margin: 0; color: var(--agl-muted); font-size: 1.1rem; line-height: 1.5; max-width: 30rem; }
+.agl-here { display: inline-block; margin-top: .6rem; padding: .2rem .7rem; border-radius: 999px; background: rgba(255,208,43,.16); color: var(--agl-yellow); font-weight: 700; font-size: 1rem; }
+.agl-step-links { margin: 2rem 0 0; color: var(--agl-muted); }
+.agl-step-links a, .agl-about a { color: var(--agl-text); text-underline-offset: 3px; }
+@media (min-width: 900px) {
+  .agl-steps { grid-template-columns: repeat(3, 1fr); gap: 2.5rem; }
+  .agl-step { grid-template-columns: 1fr; padding-bottom: 0; }
+  .agl-step:not(:last-child)::before { left: 66px; right: -2.5rem; top: 26px; bottom: auto; width: auto; height: 4px; }
+  .agl-step.is-now:not(:last-child)::before { background: linear-gradient(90deg, var(--agl-yellow) 0 30%, var(--agl-line) 30%); }
+  .agl-num { margin-bottom: 1.2rem; }
+  .agl-step-body { grid-column: 1; }
+  .agl-pic { max-width: none; }
+}
+
+/* Game cards */
+.agl-games { display: grid; gap: 1.5rem; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .agl-games { grid-template-columns: 1fr 1fr; gap: 1.75rem; } }
+.agl-card { background: var(--agl-panel); border: 1px solid var(--agl-line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.agl-art { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; background: #111B29; }
+.agl-card-body { padding: 1.25rem 1.5rem 1.5rem; display: flex; flex-direction: column; gap: .4rem; flex: 1; align-items: flex-start; }
+.agl-card h3 { font-family: var(--font-display); font-weight: 800; font-size: 2rem; line-height: 1.05; font-variation-settings: "wdth" 105; margin: 0; color: var(--agl-text); }
+.agl-card p { margin: 0 0 1rem; color: var(--agl-muted); font-size: 1.1rem; line-height: 1.5; flex: 1; }
+
+/* Leaderboard */
+.agl-lb { background: var(--agl-panel); border: 1px solid var(--agl-line); border-radius: 12px; padding: 1.25rem; overflow-x: auto; }
+@media (min-width: 700px) { .agl-lb { padding: 1.75rem; } }
+.agl-lb-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+.agl-lb-head .agl-h2 { margin-bottom: .2rem; }
+.agl-lb-head p { margin: 0; color: var(--agl-muted); }
+.agl-table { width: 100%; border-collapse: collapse; }
+.agl-table th { text-align: right; font-weight: 700; color: var(--agl-muted); font-size: 1rem; padding: .6rem .5rem; border-bottom: 2px solid var(--agl-line); background: transparent; }
+.agl-table td { text-align: right; padding: .9rem .5rem; border-bottom: 1px solid var(--agl-line); white-space: nowrap; height: 64px; color: var(--agl-text); }
+.agl-table th:nth-child(2), .agl-table td:nth-child(2) { text-align: left; width: 100%; white-space: normal; }
+.agl-table th:first-child, .agl-table td:first-child { text-align: left; padding-left: .25rem; }
+.agl-table tbody tr:last-child td { border-bottom: 0; }
+.agl-rank { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 7px; border: 2px solid var(--agl-line); font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; }
+.agl-table tr.is-first .agl-rank { background: var(--agl-yellow); border-color: var(--agl-yellow); color: var(--agl-page); }
+.agl-who { font-weight: 700; }
+.agl-rating { font-family: var(--font-display); font-weight: 800; font-size: 1.3rem; }
+.agl-wl { font-weight: 700; }
+.agl-wl svg { display: inline-block; width: .8em; height: .8em; margin-right: .3em; vertical-align: -.05em; }
+.agl-wl--soft { color: var(--agl-muted); }
+.agl-ghost { display: inline-block; height: 14px; border-radius: 7px; background: var(--agl-line); vertical-align: middle; }
+.agl-ghost.is-sq { width: 34px; height: 34px; border-radius: 7px; background: transparent; border: 2px dashed #3A4D69; }
+.agl-lb-empty { display: grid; gap: 1rem; margin-top: 1.25rem; padding: 1.25rem; border: 2px dashed #3A4D69; border-radius: 10px; align-items: center; }
+@media (min-width: 700px) { .agl-lb-empty { grid-template-columns: 1fr auto; padding: 1.5rem; } }
+.agl-lb-empty b { display: block; font-family: var(--font-display); font-weight: 800; font-size: 1.4rem; line-height: 1.15; font-variation-settings: "wdth" 105; margin-bottom: .2rem; }
+.agl-lb-empty span { color: var(--agl-muted); }
+.agl-lb-empty { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 700px) { .agl-lb-empty { grid-template-columns: minmax(0, 1fr) auto; } }
+.agl-lb-empty .agl-btn { white-space: normal; text-align: center; }
+@media (max-width: 560px) { .agl-table th, .agl-table td { padding-inline: .3rem; } .agl-table th { font-size: .95rem; } }
+
+/* About text, closing */
+.agl-about { display: grid; gap: 2rem; color: var(--agl-muted); }
+@media (min-width: 900px) { .agl-about { grid-template-columns: 1.3fr 1fr; gap: 4rem; } }
+.agl-about p { max-width: 62ch; margin: 0 0 1rem; }
+.agl-about .agl-h2 { font-size: 2rem; }
+.agl-about--center { text-align: center; }
+@media (min-width: 900px) { .agl-about--center { grid-template-columns: 1fr; } }
+.agl-about--center p { margin-inline: auto; }
+.agl-about h3 { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; line-height: 1.1; margin: 0 0 .6rem; color: var(--agl-text); }
+/* Our Mission: larger type; selectors doubled up to beat .agl-about .agl-h2 and .agl-about p */
+.agl-mission { padding-block: clamp(4rem, 10vw, 8rem); }
+.agl-mission .agl-mission__title { font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.1; }
+.agl-mission .agl-mission__text { font-size: clamp(1.25rem, 2.5vw, 2rem); max-width: 40ch; margin-inline: auto; }
+.agl-closing { background: var(--agl-panel); border-top: 1px solid var(--agl-line); padding: 3rem 0; }
+.agl-closing-inner { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; justify-content: space-between; }
+.agl-closing .agl-h2 { margin-bottom: .2rem; }
+.agl-closing p { margin: 0; color: var(--agl-muted); }
+.agl-closing .agl-btn--hero { flex: 1 1 100%; }
+@media (min-width: 640px) { .agl-closing .agl-btn--hero { flex: 0 0 auto; } }
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .agl-track i, .agl-skill { transition: none; } }
+
+/* ══════════════════════════════════════════════════════════════
+   Site theme for inner pages. A page opts in with
+   {% block body_theme %} agl-theme{% endblock %} in its template.
+   Tailwind colors read the --tw-* variables (see base.html), so one
+   switch recolors gray, surface, navy, gold and brand utilities.
+   ══════════════════════════════════════════════════════════════ */
+:root {
+  --tw-brand: 98 153 36; --tw-brand-hover: 82 126 29; --tw-gold: 139 195 74; --tw-gold-dim: 98 153 36;
+  --tw-purple-300: 140 194 245; --tw-purple-400: 98 170 240; --tw-purple-500: 56 147 232; --tw-purple-600: 47 127 208;
+  --tw-purple-700: 42 109 176; --tw-purple-800: 34 80 127; --tw-purple-900: 29 58 94;
+  --tw-navy: 22 21 18; --tw-navy-light: 28 27 24; --tw-surface: 31 30 27; --tw-surface-light: 45 43 40; --tw-border: 60 58 55;
+  --tw-gray-50: 247 246 245; --tw-gray-100: 232 232 232; --tw-gray-200: 212 211 209; --tw-gray-300: 186 186 186; --tw-gray-400: 160 158 154;
+  --tw-gray-500: 148 146 141; --tw-gray-600: 110 108 104; --tw-gray-700: 60 58 55; --tw-gray-800: 45 43 40; --tw-gray-900: 38 36 33; --tw-gray-950: 28 27 24;
+}
+body.agl-theme {
+  --tw-brand: 255 208 43; --tw-brand-hover: 255 221 102; --tw-gold: 255 208 43; --tw-gold-dim: 230 184 0;
+  --tw-navy: 15 22 32; --tw-navy-light: 19 28 40; --tw-surface: 23 33 49; --tw-surface-light: 31 44 65; --tw-border: 43 59 84;
+  --tw-gray-50: 243 246 250; --tw-gray-100: 237 242 248; --tw-gray-200: 211 220 232; --tw-gray-300: 186 199 216; --tw-gray-400: 169 184 203;
+  --tw-gray-500: 143 160 182; --tw-gray-600: 107 127 153; --tw-gray-700: 43 59 84; --tw-gray-800: 31 44 65; --tw-gray-900: 23 33 49; --tw-gray-950: 15 22 32;
+
+  /* lichess.css variables, remapped to the slate palette */
+  --lp-page: #0F1620; --lp-box: #172131; --lp-box-head: #1F2C41; --lp-border: #2B3B54;
+  --lp-text: #C5D0DE; --lp-head: #EDF2F8; --lp-muted: #8FA0B6;
+  --lp-input: #111B29; --lp-hover: rgba(255,255,255,.05);
+  --lp-green: #FFD02B; --lp-green-dk: #E6B800; --lp-link: #7DB4FF;
+  --lp-btn: #FFD02B; --lp-btn-hover: #FFDD66; --lp-avatar-bg: #3B5675;
+  --lp-win: #6FD08C; --lp-loss: #FF8A80; --lp-warn: #FFD02B; --lp-draw: #8FA0B6;
+  --color-gold: #FFD02B; --color-gold-dim: #E6B800; --color-navy: #0F1620; --color-navy-light: #131C28;
+  --color-surface: #172131; --color-surface-lt: #1F2C41; --color-border: #2B3B54;
+  --color-text: #EDF2F8; --color-text-dim: #C5D0DE; --color-text-muted: #8FA0B6;
+
+  background-color: #0F1620; color: var(--lp-text); font-size: 16px; line-height: 1.5;
+}
+html:has(body.agl-theme) { background-color: #0F1620; }
+
+/* Type: Archivo headlines, readable sizes, no all-caps labels */
+.agl-theme h1, .agl-theme h2 { font-family: var(--font-display); font-variation-settings: "wdth" 105; letter-spacing: -.01em; color: var(--agl-text); }
+.agl-theme h1 { font-weight: 800; }
+.agl-theme h2 { font-weight: 800; }
+.agl-theme .uppercase { text-transform: none; }
+.agl-theme .tracking-widest, .agl-theme .tracking-wider, .agl-theme .tracking-wide { letter-spacing: 0; }
+.agl-theme .text-xs { font-size: .8125rem; line-height: 1.2rem; }
+.agl-theme .text-sm { font-size: .9375rem; line-height: 1.4rem; }
+@media (max-width: 639px) {
+  .agl-theme .text-xs { font-size: .875rem; line-height: 1.25rem; }
+  .agl-theme .text-sm { font-size: 1rem; line-height: 1.45rem; }
+}
+
+/* Panels: soft 10px corners, slate lines */
+html body.agl-theme .rounded-lg, html body.agl-theme .rounded-xl, html body.agl-theme .rounded-2xl, html body.agl-theme .rounded-3xl { border-radius: 10px; }
+.agl-theme .card, .agl-theme .lp-box { border-radius: 10px; }
+html body.agl-theme .text-brand, html body.agl-theme .hover\:text-brand:hover { color: var(--agl-yellow); }
+html body.agl-theme .bg-brand { background-color: var(--agl-yellow); color: var(--agl-page); }
+html body.agl-theme .text-gold, html body.agl-theme .text-goldDim { color: var(--agl-yellow); }
+html body.agl-theme .game-over-overlay { background-color: rgba(15,22,32,.92); }
+
+/* Chess boards (Chessground): our slate squares, yellow last move */
+html body.agl-theme .cg-wrap, html body.agl-theme .chessground-container, html body.agl-theme .game-board-wrap { background: #111B29; box-shadow: none; border-radius: 10px; }
+html body.agl-theme .cg-wrap cg-board, html body.agl-theme #gameBoard cg-board, html body.agl-theme #spectateBoard cg-board, html body.agl-theme #gameBoard .cg-board { filter: none !important; }
+html body.agl-theme .js-lobby-board { filter: none; }
+html body.agl-theme .cg-wrap square.light, html body.agl-theme #gameBoard square.light, html body.agl-theme #spectateBoard square.light { background-color: #9DB1CB !important; }
+html body.agl-theme .cg-wrap square.dark, html body.agl-theme #gameBoard square.dark, html body.agl-theme #spectateBoard square.dark { background-color: #46607F !important; }
+html body.agl-theme .cg-wrap square.last-move, html body.agl-theme #gameBoard square.last-move, html body.agl-theme #spectateBoard square.last-move { background-color: rgba(255,208,43,.7) !important; box-shadow: none !important; }
+html body.agl-theme .cg-wrap piece, html body.agl-theme #gameBoard piece, html body.agl-theme #spectateBoard piece { filter: none !important; }
+/* The plain chessground board used in lobby cards and on other pages */
+html body.agl-theme cg-board, html body.agl-theme .cg-board {
+  background-color: #9DB1CB !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cg fill='%2346607F'%3E%3Cpath d='M1 0h1v1H1zM3 0h1v1H3zM5 0h1v1H5zM7 0h1v1H7zM0 1h1v1H0zM2 1h1v1H2zM4 1h1v1H4zM6 1h1v1H6zM1 2h1v1H1zM3 2h1v1H3zM5 2h1v1H5zM7 2h1v1H7zM0 3h1v1H0zM2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6zM1 4h1v1H1zM3 4h1v1H3zM5 4h1v1H5zM7 4h1v1H7zM0 5h1v1H0zM2 5h1v1H2zM4 5h1v1H4zM6 5h1v1H6zM1 6h1v1H1zM3 6h1v1H3zM5 6h1v1H5zM7 6h1v1H7zM0 7h1v1H0zM2 7h1v1H2zM4 7h1v1H4zM6 7h1v1H6z'/%3E%3C/g%3E%3C/svg%3E") !important;
+  background-size: 100% 100% !important;
+}
+html body.agl-theme cg-board square.last-move { background-color: rgba(255,208,43,.7) !important; }
+
+/* Israelis board: same slate board as the home page art */
+html body.agl-theme .isr-board { background: #111B29; border-color: #0B121C; box-shadow: none; }
+html body.agl-theme .isr-point.dark { --isr-tri: #3B5675; }
+html body.agl-theme .isr-point.light { --isr-tri: #8FA4BF; }
+html body.agl-theme .isr-bar { background: #0B121C; }
+html body.agl-theme .isr-off { background: #0B121C; border-left-color: #172131; }
+html body.agl-theme .isr-num { color: rgba(255,255,255,.55); }
+html body.agl-theme .isr-hand { background: var(--lp-box); border-color: var(--lp-border); }
+html body.agl-theme .isr-hand-active { border-color: var(--agl-yellow); box-shadow: none; }
+
+/* Lobby: game-type chips. Chess = yellow, Breakthrough = blue, Israelis = neutral */
+html body.agl-theme .lp-lobby .bg-purple-500\/15.text-purple-300 { background: rgba(255,208,43,.14); color: var(--agl-yellow); border-color: rgba(255,208,43,.5); }
+html body.agl-theme .lp-lobby .bg-orange-500\/15.text-orange-300 { background: rgba(125,180,255,.14); color: #7DB4FF; border-color: rgba(125,180,255,.5); }
+
+/* Option buttons: yellow when chosen; success pills use the soft green */
+html body.agl-theme .tc-btn { min-height: 44px; padding-inline: 1rem; border-radius: 6px; }
+html body.agl-theme .tc-btn:hover, html body.agl-theme .tc-btn.active { border-color: var(--agl-yellow); background-color: rgba(255,208,43,.12); color: var(--agl-yellow); }
+html body.agl-theme .tc-btn.active { box-shadow: inset 0 0 0 1px var(--agl-yellow); }
+html body.agl-theme .lb-tab.active .badge { background-color: rgba(255,208,43,.2); color: var(--agl-yellow); }
+
+/* Labels written in capitals by the old stylesheets: sentence case, readable size */
+html body.agl-theme :is(.stat-label, .arena-status, .armageddon-badge, .status-live, .status-completed, .status-pending, .bracket-round-label, .chess-clock .clock-label, .isr-panel-title, .isr-off-label, .stats-table th) {
+  text-transform: none; letter-spacing: 0; font-size: .8125rem;
+}
+html body.agl-theme .legal-page .toc h3 { text-transform: none; letter-spacing: 0; font-size: .95rem; }
+
+/* Rows of option buttons scroll sideways on phones instead of widening the page */
+html body.agl-theme #gameTypeTabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+html body.agl-theme #gameTypeTabs > * { flex: none; min-height: 44px; }
+html body.agl-theme .lb-table { min-width: 520px; }
+
+/* Docs (how it works, how to register): sentence-case labels, yellow accents instead of green */
+html body.agl-theme :is(.doc-eyebrow, .doc-callout-label, .doc-meta dt) { text-transform: none; letter-spacing: 0; font-size: 1rem; }
+html body.agl-theme :is(.doc-eyebrow, .doc-meta dt) { color: var(--agl-yellow); }
+html body.agl-theme .doc-code-label { font-size: .9rem; }
+
+/* Legal pages: the Termly text keeps its own white page; give it room and soft corners (text is not changed) */
+html body.agl-theme div[name="termly-embed"] { margin: 1.5rem 0; border-radius: 10px; overflow: hidden; }
+
+/* Links that sit on a yellow fill need dark text */
+html body.agl-theme a.bg-yellow-500, html body.agl-theme a.bg-yellow-400, html body.agl-theme a.bg-brand { color: var(--agl-page) !important; }
+/* Text links that used the old green read as the site yellow */
+html body.agl-theme a.text-green-300, html body.agl-theme a.text-green-400, html body.agl-theme a.text-green-500 { color: var(--agl-yellow); }
+
+/* Profile: tab rows scroll sideways on phones instead of widening the page */
+.agl-theme .lichess-profile .lp-main, .agl-theme .lp-panels, .agl-theme .lp-box { min-width: 0; max-width: 100%; }
+/* Page width: content stays in a readable column on big screens */
+html body.agl-theme main.lp-main { max-width: 1120px; }
+.agl-theme .lp-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+.agl-theme .lp-tabs > * { flex: none; }
+.agl-theme .profile-tab { min-height: 44px; }
+
+/* Anything filled with the main yellow gets dark text (the old rules used white on green) */
+html body.agl-theme .register-card .btn-brand, html body.agl-theme .register-card .btn-brand:hover, html body.agl-theme .register-card .btn-brand:focus-visible { color: var(--agl-page); font-weight: 800; }
+html body.agl-theme .wizard-step.completed .step-num, html body.agl-theme #accept-btn:not(:disabled), html body.agl-theme .doc-step-num, html body.agl-theme .doc-path > li::before { color: var(--agl-page); }
+html body.agl-theme a.text-success { color: var(--agl-yellow) !important; }
+html body.agl-theme .register-card, html body.agl-theme .card { border-radius: 10px !important; }
+
+/* Top bar: tighter links under 1400px so the whole nav fits at 1280 (!important: Bootstrap on the register page sets .px-3 with it) */
+html .lp-nav .xl\:flex .nav-link { padding-left: .55rem !important; padding-right: .55rem !important; }
+@media (max-width: 1399px) { html .lp-nav .xl\:flex .nav-link { padding-left: .4rem !important; padding-right: .4rem !important; } }
+
+/* Top bar: the optional Contact link only shows on wide screens (it is also in the footer) */
+@media (max-width: 1535px) { html .lp-nav .nav-optional { display: none; } }
+

@@ -12,7 +12,8 @@
     <p class="agl-sub sk-sub">
       {% if fighter %}You are changing version {{ version.number }}. Saving keeps your older versions.
       <a href="{% url 'skills:history' fighter.pk %}{{ nxt }}">See version history</a>.
-      {% else %}Pick the skills your fighter has and how strongly it uses each one. No code needed.{% endif %}
+      {% else %}Pick the skills your fighter has and how strongly it uses each one. No code needed.
+      <a href="{% url 'skills:guide' %}">How does this work?</a>{% endif %}
     </p>
   </header>
 
@@ -51,8 +52,13 @@
 
       <div class="sk-name">
         <label for="sk-name-input">Fighter name</label>
+        {% if gladiator_name %}
+        <input class="sk-input" type="text" id="sk-name-input" name="name" value="{{ gladiator_name }}" maxlength="{{ name_max }}" autocomplete="off" readonly aria-readonly="true">
+        <p class="sk-hint">This is your gladiator name. Every fighter you save uses it, and it cannot be changed.</p>
+        {% else %}
         <input class="sk-input" type="text" id="sk-name-input" name="name" value="{{ name }}" maxlength="{{ name_max }}" autocomplete="off" required>
         <p class="sk-hint">Letters, numbers and spaces. Up to {{ name_max }} characters.</p>
+        {% endif %}
       </div>
 
       <aside class="sk-summary" aria-labelledby="sk-sum-title">
@@ -117,8 +123,11 @@
         </ul>
       </div>
 
+      {% if can_save %}<p class="sk-hint sk-save-note">Saving makes a new version. It needs {{ qualify_fights }} counted fights before it can enter competitions. You can still fight for fun any time.</p>{% endif %}
       <div class="sk-actions">
-        {% if can_save %}
+        {% if can_save and needs_name %}
+          <a class="agl-btn agl-btn--main" href="{% url 'users:choose_gladiator_name' %}?next={{ request.get_full_path|urlencode }}">Choose your gladiator name to save</a>
+        {% elif can_save %}
           <button type="submit" class="agl-btn agl-btn--main">{% if fighter %}Save changes{% else %}Save fighter{% endif %}</button>
         {% else %}
           <a class="agl-btn agl-btn--main" href="{{ login_url }}">Sign in to save</a>

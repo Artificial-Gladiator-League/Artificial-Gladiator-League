@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block body_theme %} agl-theme{% endblock %}
 {% load core_tags %}
 {% block title %}{% if instant_game %}Spectate an instant game | agladiator.com{% else %}Artificial Gladiator League – Spectate {{ game.white.username }} vs {{ game.black.username }} | agladiator.com{% endif %}{% endblock %}
 {% block extra_head %}{% if instant_screen %}{% include "games/partials/instant_style.html" %}{% endif %}{% endblock %}
@@ -272,9 +273,9 @@
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         const dark = (r + c) % 2 === 1;
-        let bg = dark ? '#b58863' : '#f0d9b5';
+        let bg = dark ? '#46607F' : '#9DB1CB';
         const sq = BT_FILES[c] + (8 - r);
-        if (sq === fromSq || sq === toSq) bg = dark ? '#aba23a' : '#cdd16a';
+        if (sq === fromSq || sq === toSq) bg = dark ? '#C9A227' : '#E8C547';
         const piece = grid[r] ? (grid[r][c] || '.') : '.';
         let pieceHtml = '';
         if (piece === 'W') pieceHtml = '<div style="width:65%;height:65%;border-radius:50%;background:linear-gradient(135deg,#fff 60%,#ddd);border:2px solid #bbb;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>';
@@ -407,9 +408,9 @@
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
           const dark = (r + c) % 2 === 1;
-          let bg = dark ? '#b58863' : '#f0d9b5';
+          let bg = dark ? '#46607F' : '#9DB1CB';
           const sq = BT_FILES[c] + (8 - r);
-          if (sq === fromSq || sq === toSq) bg = dark ? '#aba23a' : '#cdd16a';
+          if (sq === fromSq || sq === toSq) bg = dark ? '#C9A227' : '#E8C547';
           const piece = grid[r] ? (grid[r][c] || '.') : '.';
           let pieceHtml = '';
           if (piece === 'W') pieceHtml = '<div style="width:65%;height:65%;border-radius:50%;background:linear-gradient(135deg,#fff 60%,#ddd);border:2px solid #bbb;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>';

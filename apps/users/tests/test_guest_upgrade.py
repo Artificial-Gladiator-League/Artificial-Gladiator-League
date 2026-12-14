@@ -30,7 +30,8 @@ SHA = "c" * 40
 def form_data(**over):
     data = {
         "username": "alice_real", "password": "a-long-password", "confirm_password": "a-long-password",
-        "email": "alice@example.com", "ai_name": "AliceBot", "country": "DE", "country_confirm": "on",
+        "email": "alice@example.com", "ai_name": "AliceBot", "ai_provider": "claude", "country": "DE",
+        "country_confirm": "on",
         "names_confirm": "on", "consent": "on", "captcha": "",
     }
     data.update(over)
@@ -82,17 +83,6 @@ class UpgradeFormTests(UpgradeBase):
     def test_registration_still_accepts_normal_usernames(self):
         form = RegistrationForm(form_data(username="guesty", email="g@example.com", ai_name="Other"))
         self.assertTrue(form.is_valid(), form.errors.as_json())
-
-    def test_hf_oauth_complete_refuses_the_reserved_prefix_only(self):
-        client = Client()
-        session = client.session
-        session["hf_oauth_pending"] = {"hf_username": "someone", "access_token_encrypted": "x"}
-        session.save()
-        resp = client.post(reverse("users:hf_oauth_complete"), {
-            "username": "GUEST_hello", "ai_name": "X", "hf_model_repo_id": "someone/m",
-        })
-        self.assertContains(resp, "reserved for guest accounts")
-        self.assertFalse(User.objects.filter(username="GUEST_hello").exists())
 
     def test_same_rules_as_registration(self):
         User.objects.create_user("taken", password="pw", email="alice@example.com", ai_name="Taken")

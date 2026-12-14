@@ -22,7 +22,7 @@ PLAIN_STATIC = override_settings(
 def _reg_data(**over):
     data = {
         "username": "newbie", "password": "longenough1", "confirm_password": "longenough1",
-        "email": "newbie@example.com", "ai_name": "NewbieAI",
+        "email": "newbie@example.com", "ai_name": "NewbieAI", "ai_provider": "claude", "names_confirm": "on",
         "country": "IN", "country_confirm": "on", "consent": "on", "captcha": "",
     }
     data.update(over)
@@ -94,7 +94,7 @@ class RegistrationCountryTest(TestCase):
 
 class CountryLockTest(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user("locked", password="pw")
+        self.user = User.objects.create_user("locked", password="pw", ai_name="Locked Owl")
         self.assertTrue(self.user.claim_country("IN"))
         self.client.force_login(self.user)
 
@@ -160,7 +160,7 @@ class CountryLockTest(TestCase):
 
 class ExistingUserSetsCountryOnceTest(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user("old", password="pw")
+        self.user = User.objects.create_user("old", password="pw", ai_name="Old Owl")
         self.client.force_login(self.user)
         self.url = reverse("users:save_country")
 
@@ -289,7 +289,7 @@ class StaffCountryChangeTest(TestCase):
 @PLAIN_STATIC
 class ProfileFlagTest(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user("flagged", password="pw")
+        self.user = User.objects.create_user("flagged", password="pw", ai_name="Flagged Owl")
         self.user.claim_country("IL")
         self.viewer = User.objects.create_user("viewer", password="pw")
         self.client.force_login(self.viewer)

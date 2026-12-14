@@ -20,10 +20,10 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from apps.skills import conf, registry
+from apps.skills import conf, qualify, registry
 from apps.skills.engine import MatchTimeout, play_match
 from apps.skills.models import SkillFighter, SkillMatch
-from apps.skills.validation import GameNotEnabled, loadout_sha256, validate_loadout
+from apps.skills.validation import GameNotEnabled, SkillValidationError, loadout_sha256, validate_loadout
 
 log = logging.getLogger(__name__)
 
@@ -49,8 +49,49 @@ def start_fight(owner, game: str, loadouts: list[dict], **kwargs) -> SkillMatch:
     return queue_match(owner, require_enabled(game), loadouts, **kwargs)
 
 
-def ai_prompt_for_users(game: str) -> str:
-    return registry.ai_prompt(require_enabled(game))
+def gladiator_name_of(user) -> str:
+    """The user's permanent gladiator name; "" for a guest, a visitor or an account that has none yet."""
+    if user is None or not getattr(user, "is_authenticated", False) or getattr(user, "is_guest", False):
+        return ""
+    return getattr(user, "ai_name", "") or ""
+
+
+def ai_prompt_for_users(game: str, user=None) -> str:
+    """The "Copy instructions" text. A signed-in player with a gladiator name gets a prompt that uses that name."""
+    return registry.ai_prompt(require_enabled(game), fighter_name=gladiator_name_of(user) or None)
+
+
+class GladiatorNameMissing(SkillValidationError):
+    """The account has no gladiator name yet, so it cannot save a fighter."""
+
+    def __init__(self):
+        super().__init__("Choose your gladiator name before you save a fighter.")
+
+
+def enforce_gladiator_name(loadout, user, *, adopt: bool = False):
+    """Return a copy of ``loadout`` whose "name" is the owner's gladiator name.
+
+    * A missing (or blank) name is filled in.
+    * A name that is the same is kept.
+    * A different name is refused with a friendly message, unless ``adopt`` is True. ``adopt`` is for a fighter
+      that is not the person's own writing: one restored from an old version or kept after a guest fight.
+
+    Raises ``GladiatorNameMissing`` for an account that has not chosen a name yet (it cannot save a fighter).
+    Call this on the raw loadout BEFORE ``validate_loadout``, so a missing name does not fail validation first.
+    """
+    name = gladiator_name_of(user)
+    if not name:
+        raise GladiatorNameMissing()
+    if not isinstance(loadout, dict):
+        return loadout
+    given = loadout.get("name")
+    if isinstance(given, str) and given.strip() and given.strip() != name and not adopt:
+        raise SkillValidationError(
+            f'The name in this file is "{given.strip()}" but your gladiator is "{name}". '
+            f'Change it to "{name}" or delete the name line.')
+    if given is not None and not isinstance(given, str):
+        return loadout          # not text: the normal validation reports it
+    return {**loadout, "name": name}
 
 
 def rule_summary_for_users(game: str) -> list[dict]:
@@ -210,7 +251,17 @@ def apply_record(match: SkillMatch) -> bool:
                 continue
             column = "draws" if winner is None else ("wins" if winner == index else "losses")
             SkillFighter.objects.filter(pk=fighter_id).update(**{column: F(column) + 1})
+        _count_for_qualification(match)
         return True
+
+
+def _count_for_qualification(match: SkillMatch) -> None:
+    """Qualification is extra: if it fails, log it and keep the record update."""
+    try:
+        with transaction.atomic():
+            qualify.count_match(match)
+    except Exception:
+        log.exception("Could not count skill match %s for qualification", match.pk)
 
 
 def _pair_over_limit(match: SkillMatch) -> bool:

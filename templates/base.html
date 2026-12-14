@@ -14,34 +14,36 @@
   <!-- Tailwind CSS (CDN) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
+    // Every color reads a CSS variable (defined in arena.css), so a page can switch theme with the "agl-theme" body class.
+    const tv = (name) => 'rgb(var(--tw-' + name + ') / <alpha-value>)';
     tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
-          // Flat Lichess-style palette (dark). gold/brand -> green, purple -> blue, grays -> warm neutrals.
           colors: {
-            brand:       '#629924',
-            brandHover:  '#527e1d',
-            gold:        '#8bc34a',
-            goldDim:     '#629924',
+            brand:       tv('brand'),
+            brandHover:  tv('brand-hover'),
+            gold:        tv('gold'),
+            goldDim:     tv('gold-dim'),
             purple: {
-              DEFAULT: '#3893e8', 300: '#8cc2f5', 400: '#62aaf0', 500: '#3893e8',
-              600: '#2f7fd0', 700: '#2a6db0', 800: '#22507f', 900: '#1d3a5e',
+              DEFAULT: tv('purple-500'), 300: tv('purple-300'), 400: tv('purple-400'), 500: tv('purple-500'),
+              600: tv('purple-600'), 700: tv('purple-700'), 800: tv('purple-800'), 900: tv('purple-900'),
             },
-            purpleDim:   '#2a6db0',
-            navy:        '#161512',
-            navyLight:   '#1c1b18',
-            surface:     '#1f1e1b',
-            surfaceLight:'#2d2b28',
-            borderDark:  '#3c3a37',
+            purpleDim:   tv('purple-700'),
+            navy:        tv('navy'),
+            navyLight:   tv('navy-light'),
+            surface:     tv('surface'),
+            surfaceLight:tv('surface-light'),
+            borderDark:  tv('border'),
             gray: {
-              50: '#f7f6f5', 100: '#e8e8e8', 200: '#d4d3d1', 300: '#bababa', 400: '#a09e9a',
-              500: '#94928d', 600: '#6e6c68', 700: '#3c3a37', 800: '#2d2b28', 900: '#262421', 950: '#1c1b18',
+              50: tv('gray-50'), 100: tv('gray-100'), 200: tv('gray-200'), 300: tv('gray-300'), 400: tv('gray-400'),
+              500: tv('gray-500'), 600: tv('gray-600'), 700: tv('gray-700'), 800: tv('gray-800'), 900: tv('gray-900'), 950: tv('gray-950'),
             },
           },
-          borderColor: { DEFAULT: '#3c3a37' },
+          borderColor: { DEFAULT: tv('border') },
           fontFamily: {
-            sans: ['Inter', 'Roboto', 'ui-sans-serif', 'system-ui'],
+            sans: ['Figtree', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            display: ['Archivo', 'Arial Narrow', 'sans-serif'],
             mono: ['JetBrains Mono', 'Roboto Mono', 'ui-monospace', 'monospace'],
           },
         },
@@ -96,7 +98,7 @@
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 
   <!-- Chessground CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.1.1/assets/chessground.base.css">
@@ -116,6 +118,8 @@
   <link rel="stylesheet" href="{% static 'css/gladiator.css' %}">
   <!-- Flat Lichess-style theme (must stay after gladiator.css) -->
   <link rel="stylesheet" href="{% static 'css/lichess.css' %}">
+  <!-- Arena theme: slate top bar and footer, yellow main buttons, home page sections (must stay after lichess.css) -->
+  <link rel="stylesheet" href="{% static 'css/arena.css' %}">
 
   <!-- HTMX (lightweight AJAX for comments, forms, etc.) -->
   <script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
@@ -123,15 +127,15 @@
   {% block extra_head %}{% endblock %}
 </head>
 
-<body class="lp-body font-sans antialiased min-h-screen flex flex-col{% if not user.is_authenticated or user.is_instant_guest %} has-play-bar{% endif %}">
+<body class="lp-body font-sans antialiased min-h-screen flex flex-col{% block body_theme %}{% endblock %}{% if not user.is_authenticated or user.is_instant_guest %} has-play-bar{% endif %}">
   <!-- ─── Sticky Top Navbar ────────────────────── -->
   <nav class="lp-nav sticky top-0 z-50" role="navigation" aria-label="Main navigation">
     <div class="max-w-[120rem] whitespace-nowrap mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex items-center justify-between h-14">
+      <div class="flex items-center justify-between h-16">
 
         <!-- Logo -->
         <a href="{% url 'core:home' %}" class="brand-link flex items-center gap-5 group no-underline" aria-label="Artificial Gladiator League home">
-          <img src="{% static 'favicon.svg' %}" alt="agladiator" class="h-8 w-8 rounded">
+          <img class="agl-brand__logo" src="{% static 'img/favicon-32x32.png' %}" width="32" height="32" alt="">
           <div class="flex items-center">
             <div class="brand-logo font-black">
               <span class="brand-artificial text-brand">Artificial</span>
@@ -143,14 +147,11 @@
         <!-- Center Nav Links -->
         <div class="hidden xl:flex items-center gap-1 text-sm font-medium">
           <a href="{% url 'core:home' %}" class="nav-link{% if request.resolver_match.view_name == 'core:home' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Home</a>
-          <a href="{% url 'news:list' %}" class="nav-link{% if request.resolver_match.app_name == 'news' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Blog</a>
-          <a href="{% url 'core:how_to_upload' %}" class="nav-link{% if request.resolver_match.view_name == 'core:how_to_upload' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">How to Register</a>
-          <a href="{% url 'core:how_it_works' %}" class="nav-link{% if request.resolver_match.view_name == 'core:how_it_works' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">How it Works</a>
           <!-- Play dropdown -->
           <div class="relative" id="playDropdownWrap">
             <div class="flex items-center">
-              <a href="{% url 'games:lobby' %}" class="nav-link{% if request.resolver_match.app_name == 'games' %} active{% endif %} px-2 py-2 rounded-l-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Hatzar Grutaot</a>
-              <button type="button" id="playDropdownBtn" class="nav-link px-1 py-2 rounded-r-lg hover:bg-gray-100 dark:hover:bg-surfaceLight cursor-pointer">
+              <a href="{% url 'games:lobby' %}" class="nav-link{% if request.resolver_match.app_name == 'games' %} active{% endif %} px-2 py-2 rounded-l-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Play</a>
+              <button type="button" id="playDropdownBtn" aria-label="Open the play menu" aria-haspopup="true" class="nav-link px-1 py-2 rounded-r-lg hover:bg-gray-100 dark:hover:bg-surfaceLight cursor-pointer">
                 <svg class="h-3 w-3 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M19 9l-7 7-7-7"/></svg>
               </button>
             </div>
@@ -173,9 +174,13 @@
           </div>
           <a href="{% url 'core:leaderboard' %}" class="nav-link{% if request.resolver_match.view_name == 'core:leaderboard' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Leaderboards</a>
           <a href="{% url 'forum:category_list' %}" class="nav-link{% if request.resolver_match.app_name == 'forum' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Forum</a>
+          <a href="{% url 'news:list' %}" class="nav-link{% if request.resolver_match.app_name == 'news' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Blog</a>
+          <a href="{% url 'core:how_it_works' %}" class="nav-link{% if request.resolver_match.view_name == 'core:how_it_works' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">How it Works</a>
+          <a href="{% url 'core:how_to_upload' %}" class="nav-link{% if request.resolver_match.view_name == 'core:how_to_upload' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">How to Register</a>
+          <a href="{% url 'skills:guide' %}" class="nav-link{% if request.resolver_match.view_name == 'skills:guide' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">No-code guide</a>
           <a href="{% url 'core:about' %}" class="nav-link{% if request.resolver_match.view_name == 'core:about' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">About</a>
-          <a href="{% url 'core:contact' %}" class="nav-link{% if request.resolver_match.view_name == 'core:contact' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Contact</a>
-          {% if active_play %}
+          <a href="{% url 'core:contact' %}" class="nav-link nav-optional{% if request.resolver_match.view_name == 'core:contact' %} active{% endif %} px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight">Contact</a>
+                    {% if active_play %}
             <a href="{{ active_play.url }}"
                class="nav-link px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-surfaceLight flex items-center gap-1.5 text-red-400 font-semibold animate-pulse">
               <span class="inline-block w-2 h-2 rounded-full bg-red-500"></span>
@@ -237,7 +242,7 @@
               </div>
             </div>
           {% else %}
-            <a href="{% url 'users:login' %}" class="nav-link hidden sm:inline px-3 py-1.5">Log in</a>
+            <span class="hidden sm:inline-flex"><a href="{% url 'users:login' %}" class="btn-outline btn-sm">Log in</a></span>
             <a href="{% url 'users:register' %}"
                class="btn-gold btn-sm text-sm">
               Sign up
@@ -246,7 +251,7 @@
         </div>
 
         <!-- Mobile hamburger -->
-        <button id="mobileMenuBtn" class="xl:hidden text-gray-500 dark:text-gray-400 hover:text-gold transition" aria-label="Open menu">
+        <button id="mobileMenuBtn" class="xl:hidden text-gray-500 dark:text-gray-400 hover:text-gold transition" aria-label="Open menu" aria-controls="mobileMenu" aria-expanded="false">
           <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
           </svg>
@@ -284,6 +289,7 @@
       <a href="{% url 'core:leaderboard' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:leaderboard' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Leaderboards</a>
       <a href="{% url 'forum:category_list' %}" class="block nav-link{% if request.resolver_match.app_name == 'forum' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Forum</a>
       <a href="{% url 'core:how_to_upload' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:how_to_upload' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">How to Register</a>
+      <a href="{% url 'skills:guide' %}" class="block nav-link{% if request.resolver_match.view_name == 'skills:guide' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">No-code guide</a>
       <a href="{% url 'core:how_it_works' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:how_it_works' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">How it Works</a>
       <a href="{% url 'core:about' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:about' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">About</a>
       <a href="{% url 'core:contact' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:contact' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Contact</a>
@@ -559,8 +565,9 @@
   <!-- Core JS: mobile menu, user dropdown -->
   <script>
     // Mobile menu
-    document.getElementById('mobileMenuBtn')?.addEventListener('click', () => {
-      document.getElementById('mobileMenu')?.classList.toggle('hidden');
+    document.getElementById('mobileMenuBtn')?.addEventListener('click', (e) => {
+      const open = !document.getElementById('mobileMenu')?.classList.toggle('hidden');
+      e.currentTarget.setAttribute('aria-expanded', String(open));
     });
 
     // Experimental sheet (phones)

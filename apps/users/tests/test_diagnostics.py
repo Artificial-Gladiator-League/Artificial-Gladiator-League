@@ -51,6 +51,13 @@ def _make_user(name: str):
     return User.objects.create_user(name, password="pw")
 
 
+def _make_guest(name: str):
+    return User.objects.create_user(
+        name, password=None, is_guest=True, hf_sub=f"sub-{name}", guest_hf_username="alice", ai_name="alice",
+        guest_created_at=timezone.now(), guest_expires_at=timezone.now() + timedelta(days=3),
+    )
+
+
 def _make_game_model(user, **over):
     fields = dict(
         user=user,
@@ -214,12 +221,19 @@ class DiagnosticsViewTests(TestCase):
 
 
 @PLAIN_STATIC
+@override_settings(GUEST_MODE_ENABLED=True)
 class DiagnosticsTabRenderTests(TestCase):
-    def setUp(self):
-        self.user = _make_user("carol")
-        self.viewer = _make_user("dave")
+    """The Gladiator and Diagnostics tabs are only for guest accounts now; registered accounts have neither."""
 
-    def test_own_profile_shows_diagnostics_tab(self):
+    def setUp(self):
+        self.user = _make_guest("guest_diag00001")
+        self.viewer = _make_user("dave")
+        self.registered = _make_user("carol")
+        patcher = mock.patch("apps.users.guest_snapshot.ensure_guest_snapshots")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_guest_profile_shows_the_diagnostics_tab(self):
         self.client.force_login(self.user)
         html = self.client.get(reverse("users:profile")).content.decode()
         self.assertIn('data-tab="diagnostics"', html)
@@ -228,9 +242,18 @@ class DiagnosticsTabRenderTests(TestCase):
         self.assertIn('data-diag-game="breakthrough"', html)
         self.assertIn(reverse("users:run_diagnostics", args=["chess"]), html)
 
+    def test_a_registered_profile_has_neither_the_gladiator_nor_the_diagnostics_tab(self):
+        User.objects.filter(pk=self.registered.pk).update(ai_name="Carol Gladiator", gladiator_name_key="carol gladiator")
+        self.client.force_login(self.registered)
+        html = self.client.get(reverse("users:profile")).content.decode()
+        for absent in ('<button class="profile-tab" data-tab="diagnostics"', 'id="tab-diagnostics"',
+                       '<button class="profile-tab" data-tab="ai-models"', 'id="tab-ai-models"',
+                       'name="hf_model_repo_id"', "AGL_VERIFY", "huggingface.co"):
+            self.assertNotIn(absent, html, absent)
+
     def test_public_profile_hides_diagnostics_tab(self):
         self.client.force_login(self.viewer)
-        html = self.client.get(reverse("users:public_profile", args=[self.user.username])).content.decode()
+        html = self.client.get(reverse("users:public_profile", args=[self.registered.username])).content.decode()
         self.assertNotIn('data-tab="diagnostics"', html)
         self.assertNotIn("tab-diagnostics", html)
         self.assertNotIn("diag-run-btn", html)

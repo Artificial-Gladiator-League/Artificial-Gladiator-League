@@ -9,8 +9,9 @@ from django.conf import settings
 from django.contrib.auth.forms import AuthenticationForm
 
 from .countries import country_choices, is_valid_country
+from .gladiator import NAME_WARNING, check_name
 from .guests import RESERVED_USERNAME_MESSAGE, RESERVED_USERNAME_PREFIX
-from .models import CustomUser, GDPRRequest, validate_hf_repo_id
+from .models import CustomUser, GDPRRequest
 
 
 log = logging.getLogger(__name__)
@@ -53,7 +54,7 @@ COUNTRY_WARNING = (
     "To correct a mistake you will have to contact support."
 )
 COUNTRY_CONFIRM_LABEL = "I confirm this is my country of residence and I understand it cannot be changed later only after contacting support."
-NAMES_CONFIRM_LABEL = "I understand that my username and my AG Champion name cannot be changed after registration."
+NAMES_CONFIRM_LABEL = "I understand that my gladiator name is permanent and cannot be changed later."
 
 class _UpperChoiceField(forms.ChoiceField):
     """ChoiceField that accepts the code in any case (the select always posts upper case)."""
@@ -139,17 +140,25 @@ class RegistrationForm(CountryChoiceMixin, forms.Form):
     ai_name = forms.CharField(
         max_length=120,
         required=True,
-        label="AI Name",
+        label="Gladiator name",
         widget=forms.TextInput(attrs={
             "class": "form-control",
-            "placeholder": "e.g. DeepPawn-v3",
+            "placeholder": "e.g. Night Owl",
         }),
-        help_text="Display name for your AI bot. Cannot be changed after registration.",
+        help_text=NAME_WARNING,
+    )
+    ai_provider = forms.ChoiceField(
+        required=True,
+        label="Which AI do you use?",
+        choices=[("", "Choose your AI…")] + list(CustomUser.AiProvider.choices),
+        error_messages={"required": "Choose the AI you use."},
+        widget=forms.Select(attrs={"class": "form-select"}),
+        help_text="Only used to show you the right help for getting your skill file.",
     )
     names_confirm = forms.BooleanField(
         required=True,
         label=NAMES_CONFIRM_LABEL,
-        error_messages={"required": "Please confirm that you understand your username and AG Champion name cannot be changed."},
+        error_messages={"required": "Please confirm that you understand your gladiator name cannot be changed."},
         widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
     captcha = _get_recaptcha_field()
@@ -236,10 +245,7 @@ class RegistrationForm(CountryChoiceMixin, forms.Form):
         return email
 
     def clean_ai_name(self):
-        ai_name = self.cleaned_data.get("ai_name", "").strip()
-        if CustomUser.objects.filter(ai_name__iexact=ai_name).exists():
-            raise forms.ValidationError("This AI name is already taken. Please choose a different one.")
-        return ai_name
+        return check_name(self.cleaned_data.get("ai_name", ""))
 
     def clean(self):
         cleaned = super().clean()
@@ -260,13 +266,8 @@ class GuestUpgradeForm(RegistrationForm):
         self.guest = guest
 
     def clean_ai_name(self):
-        ai_name = self.cleaned_data.get("ai_name", "").strip()
-        taken = CustomUser.objects.filter(ai_name__iexact=ai_name)
-        if self.guest is not None:
-            taken = taken.exclude(pk=self.guest.pk)  # a guest may keep the name taken from Hugging Face
-        if taken.exists():
-            raise forms.ValidationError("This AI name is already taken. Please choose a different one.")
-        return ai_name
+        # A guest may keep the name that came from the guest account, so its own row is left out of the check.
+        return check_name(self.cleaned_data.get("ai_name", ""), user=self.guest)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -283,26 +284,19 @@ class StyledLoginForm(AuthenticationForm):
 #  Profile update
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Fields that are permanently read-only after registration.
-LOCKED_AFTER_REGISTRATION = (
-    "username", "ai_name",
-)
+LOCKED_AFTER_REGISTRATION = ("username",)
 
 _LOCKED_MSG = "This field cannot be changed after registration."
 
 
 class ProfileForm(forms.ModelForm):
+    """Profile settings. The gladiator name is deliberately NOT a field here: it can never be edited."""
+
     class Meta:
         model = CustomUser
-        fields = (
-            "username",
-            "ai_name", "hf_model_repo_id",
-        )
+        fields = ("username",)
         widgets = {
             "username": forms.TextInput(attrs=_dark_attrs(placeholder="Username")),
-            "ai_name": forms.TextInput(attrs=_dark_attrs(placeholder="e.g. DeepPawn‑v3")),
-            "hf_model_repo_id": forms.TextInput(
-                attrs=_dark_attrs(placeholder="e.g. Maxlegrec/ChessBot")
-            ),
         }
 
     def __init__(self, *args, **kwargs):
@@ -313,11 +307,6 @@ class ProfileForm(forms.ModelForm):
                 if fname in self.fields:
                     self.fields[fname].disabled = True
                     self.fields[fname].help_text = _LOCKED_MSG
-
-    def clean_hf_model_repo_id(self):
-        repo = self.cleaned_data.get("hf_model_repo_id", "").strip()
-        validate_hf_repo_id(repo)
-        return repo
 
     def clean(self):
         cleaned = super().clean()

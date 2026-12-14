@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "game": "chess",
+  "name": "Queen Hunter",
+  "skills": [
+    {
+      "rule": "threaten_queen",
+      "weight": 8
+    },
+    {
+      "rule": "capture_value",
+      "weight": 5,
+      "safe_only": true
+    },
+    {
+      "rule": "safe_move",
+      "weight": 3
+    },
+    {
+      "rule": "give_check",
+      "weight": -2
+    }
+  ]
+}

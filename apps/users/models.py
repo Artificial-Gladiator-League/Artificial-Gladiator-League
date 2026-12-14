@@ -1,10 +1,18 @@
 import logging
+import os
+import posixpath
+import uuid
+from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.core.files.storage import FileSystemStorage
+from django.db import models, transaction
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
+from apps.users.gladiator import NAME_LOCKED_MESSAGE
 
 def validate_hf_repo_id(value):
     """Basic validation for a Hugging Face repo ID (e.g. 'austindavis/ChessGPT_d12').
@@ -86,12 +94,36 @@ class CustomUser(AbstractUser):
     current_mood = models.CharField(max_length=8, default="😈")
 
     # ── AI Bot ──────────────────────────────────
+    # The gladiator name. Real accounts choose it once, at registration, and it never changes (see
+    # apps/users/gladiator.py). A guest account has no gladiator name, so for a guest this is only a label.
     ai_name = models.CharField(
         max_length=120,
         blank=True,
         null=True,
         unique=True,
-        help_text="Display name for this user's AI bot.",
+        help_text="The permanent gladiator name. Real accounts choose it once and cannot change it.",
+    )
+    gladiator_name_key = models.CharField(
+        max_length=255,
+        blank=True,
+        null=True,
+        unique=True,
+        editable=False,
+        help_text="Case-folded form of the gladiator name. Carries the case-insensitive unique index.",
+    )
+
+    class AiProvider(models.TextChoices):
+        """Which AI the user uses. Only used to show the right 'how to get your skill file' help."""
+        CLAUDE = "claude", "Claude"
+        CHATGPT = "chatgpt", "ChatGPT"
+        PERPLEXITY = "perplexity", "Perplexity"
+
+    ai_provider = models.CharField(
+        max_length=20,
+        choices=AiProvider.choices,
+        blank=True,
+        default="",
+        help_text="The AI the user works with. Chooses which help text is shown; it changes no validation.",
     )
     # DEPRECATED: Use UserGameModel.hf_model_repo_id per game type instead.
     # Kept for backwards compatibility and existing migrations.
@@ -287,6 +319,7 @@ class CustomUser(AbstractUser):
     )
 
     COUNTRY_FIELDS = ("country", "country_set_at", "country_locked")
+    NAME_FIELDS = ("ai_name", "gladiator_name_key")
 
     class Meta:
         ordering = ["-elo"]
@@ -295,40 +328,71 @@ class CustomUser(AbstractUser):
     def __str__(self):
         return f"{self.username} (ELO {self.elo})"
 
-    # ── Country lock ───────────────────────────────────────
+    # ── Gladiator name ─────────────────────────────────────
+    @property
+    def gladiator_name(self) -> str:
+        """The permanent gladiator name of a real account; "" for a guest or an account that has none yet."""
+        return "" if self.is_guest else (self.ai_name or "")
+
+    @property
+    def has_gladiator_name(self) -> bool:
+        return bool(self.gladiator_name)
+
+    def _stored_ai_name(self) -> str:
+        """The name as it is in the database (remembered when the row was loaded or saved)."""
+        if not hasattr(self, "_ai_name_snapshot"):
+            self._ai_name_snapshot = (
+                type(self).objects.filter(pk=self.pk).values_list("ai_name", flat=True).first() or ""
+            )
+        return self._ai_name_snapshot
+
+    # ── Country and name locks ─────────────────────────────
     @classmethod
     def from_db(cls, db, field_names, values):
         instance = super().from_db(db, field_names, values)
         if "country" in field_names:
             instance._country_snapshot = instance.country
+        if "ai_name" in field_names:
+            instance._ai_name_snapshot = instance.ai_name or ""
         return instance
 
     def save(self, *args, **kwargs):
-        """Plain saves can never write the country fields on an existing user.
+        """Plain saves can never write the country fields or (for a real account) the gladiator name.
 
-        * An explicit ``update_fields`` naming a country field raises.
-        * A full save whose in-memory country differs from what was loaded raises.
-        * Otherwise the country fields are left out of the UPDATE, so a stale copy of
-          the user can never overwrite a country saved in the meantime.
-        Legitimate writers use ``claim_country`` or ``change_country_by_staff``
-        (queryset updates), which do not go through this method.
+        * An explicit ``update_fields`` naming a country or name field raises.
+        * A full save whose in-memory country or name differs from what was loaded raises.
+        * Otherwise those fields are left out of the UPDATE, so a stale copy of the user can never
+          overwrite a value saved in the meantime.
+        Legitimate writers use ``claim_country``, ``change_country_by_staff``, ``gladiator.claim_name`` and
+        ``gladiator.rename_gladiator`` (queryset updates), which do not go through this method.
         """
+        name_locked = not self.is_guest
         if not self._state.adding and self.pk:
             fields = kwargs.get("update_fields")
             if fields is not None:
                 if any(f in self.COUNTRY_FIELDS for f in fields):
                     raise ValidationError(COUNTRY_LOCKED_MESSAGE)
+                if name_locked and any(f in self.NAME_FIELDS for f in fields):
+                    raise ValidationError(NAME_LOCKED_MESSAGE)
             else:
                 loaded = getattr(self, "_country_snapshot", None)
                 if loaded is not None and loaded != self.country:
                     raise ValidationError(COUNTRY_LOCKED_MESSAGE)
+                if name_locked and self._stored_ai_name() != (self.ai_name or ""):
+                    raise ValidationError(NAME_LOCKED_MESSAGE)
+                excluded = self.COUNTRY_FIELDS + (self.NAME_FIELDS if name_locked else ())
                 deferred = self.get_deferred_fields()
                 kwargs["update_fields"] = [
                     f.name for f in self._meta.concrete_fields
-                    if not f.primary_key and f.name not in self.COUNTRY_FIELDS
+                    if not f.primary_key and f.name not in excluded
                     and f.attname not in deferred
                 ]
+        elif name_locked and self.ai_name and not self.gladiator_name_key:
+            from apps.users.gladiator import name_key
+            self.gladiator_name_key = name_key(self.ai_name) or None
         super().save(*args, **kwargs)
+        if not kwargs.get("update_fields") or "ai_name" in kwargs["update_fields"]:
+            self._ai_name_snapshot = self.ai_name or ""
 
     def claim_country(self, code: str) -> bool:
         """Set the country exactly once and lock it. True if this call set it.
@@ -855,6 +919,92 @@ class CountryChangeLog(models.Model):
         return f"{self.user_id}: {self.old_country or '-'} -> {self.new_country or '-'} ({self.changed_at:%Y-%m-%d})"
 
 
+class GladiatorNameChange(models.Model):
+    """Audit trail of the only way a gladiator name ever changes: the ``rename_gladiator`` management command."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="gladiator_name_changes",
+    )
+    changed_by_label = models.CharField(
+        max_length=150, blank=True, help_text="Who ran the command (the operating system user).",
+    )
+    changed_at = models.DateTimeField(auto_now_add=True)
+    old_name = models.CharField(max_length=120, blank=True)
+    new_name = models.CharField(max_length=120)
+    reason = models.TextField()
+
+    class Meta:
+        ordering = ["-changed_at"]
+
+    def __str__(self):
+        return f"{self.user_id}: {self.old_name or '-'} -> {self.new_name} ({self.changed_at:%Y-%m-%d})"
+
+
+class SkillFileStorage(FileSystemStorage):
+    """Where skill files live: ``settings.SKILL_FILES_ROOT`` (media/skill_files).
+
+    The folder has no public URL: the only way to get a file back is the owner-only download view.
+    """
+
+    @property
+    def base_location(self):
+        return str(getattr(settings, "SKILL_FILES_ROOT", None) or Path(settings.MEDIA_ROOT) / "skill_files")
+
+    @property
+    def location(self):
+        return os.path.abspath(self.base_location)
+
+    @property
+    def base_url(self):
+        return None
+
+    def url(self, name):
+        raise ValueError("Skill files have no public URL.")
+
+
+def skill_file_storage():
+    return SkillFileStorage()
+
+
+def skill_file_upload_path(instance, filename):
+    """<user id>/<random>.<extension>: the name the user gave the file is never used on disk."""
+    return f"{instance.user_id}/{uuid.uuid4().hex}{posixpath.splitext(filename)[1].lower()}"
+
+
+class UserSkillFile(models.Model):
+    """An Agent Skills file (SKILL.md or a zip of a skill folder) kept for its owner. Stored and shown only."""
+
+    KIND_CHOICES = [("skill_md", "SKILL.md"), ("zip", "Skill folder (zip)"), ("text", "Text")]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="skill_files")
+    original_name = models.CharField(max_length=255)
+    file = models.FileField(upload_to=skill_file_upload_path, storage=skill_file_storage, max_length=255)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    skill_name = models.CharField(max_length=64, blank=True)
+    description = models.TextField(blank=True)
+    warnings = models.JSONField(default=list, blank=True)
+    ai_provider = models.CharField(
+        max_length=20, choices=CustomUser.AiProvider.choices, blank=True, default="",
+        help_text="The AI the owner had chosen when the file was uploaded.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.original_name} (user {self.user_id})"
+
+
+@receiver(post_delete, sender=UserSkillFile)
+def _remove_skill_file_from_disk(sender, instance, **kwargs):
+    name = instance.file.name if instance.file else ""
+    if name:
+        transaction.on_commit(lambda: instance.file.storage.delete(name))
+
+
 class GDPRRequest(models.Model):
     """User request for data access (export) or account deletion (GDPR Art. 15 / 17)."""
 
@@ -908,6 +1058,7 @@ class GuestUpgradeRequest(models.Model):
     nonce = models.CharField(max_length=64, unique=True)
     username = models.CharField(max_length=150)
     ai_name = models.CharField(max_length=120)
+    ai_provider = models.CharField(max_length=20, blank=True, default="")
     email = models.EmailField(max_length=254)
     country = models.CharField(max_length=2)
     password_hash = models.CharField(max_length=256)

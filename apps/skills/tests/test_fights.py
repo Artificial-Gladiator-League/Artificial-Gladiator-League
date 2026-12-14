@@ -270,11 +270,16 @@ class GuestTests(FightTestCase):
         self.assertFalse(SkillFighter.objects.filter(name="Guest Hero").exists())
         newcomer = get_user_model().objects.create_user("newcomer", password="pw")
         self.guest.force_login(newcomer)
+        # Until the new account chooses its gladiator name, it cannot keep a fighter.
+        self.assertRedirects(self.guest.post("/skills/keep/"), "/users/profile/gladiator-name/?next=%2Fskills%2F",
+                             fetch_redirect_response=False)
+        self.assertFalse(SkillFighter.objects.filter(owner=newcomer).exists())
+        self.give_name(newcomer, "Newcomer Hero")
         self.assertContains(self.guest.get(LIST), "Save Guest Hero")
         response = self.guest.post("/skills/keep/")
         self.assertRedirects(response, LIST, fetch_redirect_response=False)
-        saved = SkillFighter.objects.get(name="Guest Hero")
-        self.assertEqual(saved.owner, newcomer)
+        saved = SkillFighter.objects.get(owner=newcomer)
+        self.assertEqual((saved.owner, saved.name), (newcomer, "Newcomer Hero"))   # it takes the gladiator name
         self.assertNotContains(self.guest.get(LIST), "Save Guest Hero")
 
     def test_a_visitor_cannot_use_the_keep_button(self):

@@ -75,28 +75,31 @@ class PlatformLimitsTests(TestCase):
 
 @PLAIN_STATIC
 class DocPagesUseLimitsTests(TestCase):
+    """The two guide pages read their limits from apps/users/skill_files.py, so they never go out of date."""
+
     def _page(self, name):
         from django.urls import reverse
         return self.client.get(reverse(name)).content.decode()
 
     def test_pages_show_the_defaults(self):
         works = self._page("core:how_it_works")
-        self.assertIn("30 seconds per move", works)
-        self.assertIn("512 MB", works)
-        self.assertIn("30 rated games", works)
-        self.assertIn("replayed 60 seconds later", works)
-        self.assertIn("up to 3 games", works)
-
-    @override_settings(GUEST_MODE_ENABLED=True, **CUSTOM)
-    def test_pages_show_configured_values(self):
-        works = self._page("core:how_it_works")
-        for text in ("45 seconds per move", "768 MB", "2 CPU", "<td>256</td>", "90 seconds", "10 minutes",
-                     "25 rated games", "after 1 idle hour,", "after 1 day of inactivity",
-                     "replayed 90 seconds later", "up to 4 games"):
-            self.assertIn(text, works)
+        self.assertIn("up to 5 files, each at most 1 MB", " ".join(works.split()))
+        self.assertIn('<td class="doc-num">50</td>', works)
+        self.assertIn('<td class="doc-num">5 MB</td>', works)
         guide = self._page("core:how_to_upload")
-        for text in ("25 rated games before you can join", "(45 seconds)", "x / 25"):
-            self.assertIn(text, guide)
+        self.assertIn("up to 5 files, each at most 1 MB", " ".join(guide.split()))
+
+    def test_pages_show_configured_values(self):
+        from unittest import mock
+        from apps.users import skill_files
+        with mock.patch.object(skill_files, "MAX_FILES_PER_USER", 7), \
+                mock.patch.object(skill_files, "MAX_FILE_BYTES", 2 * 1024 * 1024), \
+                mock.patch.object(skill_files, "ZIP_MAX_ENTRIES", 20):
+            works = self._page("core:how_it_works")
+            guide = self._page("core:how_to_upload")
+        self.assertIn("up to 7 files, each at most 2 MB", " ".join(works.split()))
+        self.assertIn('<td class="doc-num">20</td>', works)
+        self.assertIn("at most 20 files", " ".join(guide.split()))
 
 
 @PLAIN_STATIC

@@ -85,16 +85,21 @@ def save_version(fighter: SkillFighter, data, *, editor) -> SkillFighterVersion:
     return version
 
 
-def restore_version(fighter: SkillFighter, version: SkillFighterVersion, *, user) -> SkillFighterVersion:
-    """Save a NEW version with the same skills as an old one. The old versions are never touched."""
+def restore_version(fighter: SkillFighter, version: SkillFighterVersion, *, user,
+                    name: str | None = None) -> SkillFighterVersion:
+    """Save a NEW version with the same skills as an old one. The old versions are never touched.
+
+    ``name`` is the owner's gladiator name: the new version takes it, whatever the old version was called.
+    """
     if not can_edit(user, fighter):
         raise NotAllowed("You can only change your own fighters.")
     if version.fighter_id != fighter.pk:
         raise NotAllowed("That version belongs to another fighter.")
     newest = fighter.versions.order_by("-number").first()
-    if version.number == newest.number or version.sha256 == newest.sha256:
+    loadout = {**version.loadout, "name": name} if name else version.loadout
+    if version.number == newest.number or loadout_sha256(validate_loadout(loadout, game=fighter.game)) == newest.sha256:
         raise NotAllowed("The current version already has these skills.")
-    return save_version(fighter, version.loadout, editor=user)
+    return save_version(fighter, loadout, editor=user)
 
 
 def delete_fighter(fighter: SkillFighter, *, user) -> None:

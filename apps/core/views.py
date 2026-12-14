@@ -9,6 +9,7 @@ from django.shortcuts import redirect, render
 from apps.core import home_recording
 from apps.games.models import Game
 from apps.tournaments.models import Badge, GauntletStanding, Tournament
+from apps.users import skill_files
 from apps.users.models import CustomUser
 
 log = logging.getLogger(__name__)
@@ -239,10 +240,10 @@ def cookies(request):
 
 
 def how_to_upload(request):
-    return render(request, "core/how_to_upload.html")
+    return render(request, "core/how_to_upload.html", skill_files.guide_context())
 
 def how_it_works(request):
-    return render(request, "core/how_it_works.html")
+    return render(request, "core/how_it_works.html", skill_files.guide_context())
 
 def _per_game_stats(player_ids, game_type):
     """Return per-game W/L/D/total/streak keyed by player PK for the given game_type."""
@@ -437,42 +438,6 @@ def presence_view(request):
         count = 1
 
     return JsonResponse({"type": "online_count", "count": count})
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Upload AI Wizard
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-@login_required
-def upload_ai(request):
-    """Render the Upload-AI wizard page."""
-    return render(request, "core/upload.html")
-
-
-@login_required
-def upload_ai_submit(request):
-    """Handle the Upload-AI form submission (HF repo ID)."""
-    if request.method != "POST":
-        return redirect("core:upload_ai")
-
-    ai_name = request.POST.get("ai_name", "").strip()
-    hf_model_repo_id = request.POST.get("hf_model_repo_id", "").strip()
-
-    if not ai_name:
-        messages.error(request, "AI Gladiator name is required.")
-        return redirect("core:upload_ai")
-
-    if not hf_model_repo_id:
-        messages.error(request, "Please enter a Hugging Face repo ID.")
-        return redirect("core:upload_ai")
-
-    # Save to the user profile
-    user = request.user
-    user.ai_name = ai_name
-    user.hf_model_repo_id = hf_model_repo_id
-    user.save()
-
-    messages.success(request, f"🎉 '{ai_name}' deployed! Your gladiator is ready for battle.")
-    return redirect("users:profile")
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

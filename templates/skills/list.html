@@ -9,7 +9,7 @@
   <header class="sk-head sk-head--row">
     <div>
       <h1 class="sk-title">My fighters</h1>
-      <p class="agl-sub sk-sub">Fighters you built from skills. Edit one to save a new version.</p>
+      <p class="agl-sub sk-sub">Fighters you built from skills. Edit one to save a new version. <a href="{% url 'skills:guide' %}">How does this work?</a></p>
     </div>
     <div class="sk-row-actions">
       <a class="agl-btn agl-btn--card" href="{% url 'skills:arena' %}">Arena</a>
@@ -44,6 +44,7 @@
           <h2 class="sk-fighter-name">{{ row.fighter.name }}</h2>
           <p class="sk-hint">{{ row.game_label }}, version {{ row.version.number }}, changed {{ row.fighter.updated_at|date:"j M Y" }}</p>
           <p class="sk-hint">Challenge record: {% include "skills/_record.html" with fighter=row.fighter %}</p>
+          <ul class="sk-badges" aria-label="Competitions"><li class="sk-badge{% if row.qualification.ok %} sk-badge--on{% endif %}" title="{{ row.qualification.reason }}">{{ row.qualification.label }}</li></ul>
         </div>
         <ul class="sk-lines">
           {% for skill in row.skills %}

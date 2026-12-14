@@ -20,6 +20,10 @@ def versions_of(fighter):
 
 
 class ProfileFightersTests(ArenaTestCase):
+    def setUp(self):
+        super().setUp()
+        self.give_name(self.owner, "Gladiator Owl")     # a real account without a name is sent to choose one first
+        self.give_name(self.other, "Gladiator Fox")
     def test_only_the_owner_sees_the_section(self):
         mine_page = self.owner_client.get(PROFILE)
         self.assertContains(mine_page, 'id="tab-fighters"')
@@ -72,6 +76,7 @@ class ProfileFightersTests(ArenaTestCase):
             self.assertIn("&lt;script&gt;alert(1)", body, url)
 
     def test_actions_from_the_profile_come_back_to_the_profile_tab(self):
+        self.give_name(self.owner, "Renamed")      # a saved fighter always takes its owner's gladiator name
         pk = self.mine.pk
         publish = self.owner_client.post(f"/skills/{pk}/sharing/", {"action": "publish", "next": "profile"})
         self.assertRedirects(publish, PROFILE_TAB, fetch_redirect_response=False)
@@ -83,7 +88,7 @@ class ProfileFightersTests(ArenaTestCase):
         edit = self.owner_client.post(f"/skills/{pk}/edit/{NEXT}", form(name="Renamed"))
         self.assertRedirects(edit, PROFILE_TAB, fetch_redirect_response=False)
         self.assertEqual(SkillFighter.objects.get(pk=pk).name, "Renamed")
-        self.assertRedirects(self.owner_client.post(f"/skills/{pk}/edit/", form(name="Again")), "/skills/",
+        self.assertRedirects(self.owner_client.post(f"/skills/{pk}/edit/", form(name="Renamed")), "/skills/",
                              fetch_redirect_response=False)
 
         # Only the profile tab is a valid way back, so ?next= cannot send anyone elsewhere.
@@ -109,6 +114,7 @@ class ProfileFightersTests(ArenaTestCase):
 class VersionHistoryTests(ArenaTestCase):
     def setUp(self):
         super().setUp()
+        self.give_name(self.owner, "Queen Hunter")      # a restored version takes the owner's gladiator name
         fighters.save_version(self.mine, loadout(name="Queen Hunter Two", weight=-4), editor=self.owner)
         fighters.save_version(self.mine, loadout(name="Queen Hunter Three", weight=9), editor=self.owner)
         self.url = f"/skills/{self.mine.pk}/history/"
@@ -233,6 +239,10 @@ class OwnershipOnEveryActionTests(ArenaTestCase):
 
 
 class DeleteFromTheProfileTests(ArenaTestCase):
+    def setUp(self):
+        super().setUp()
+        self.give_name(self.owner, "Gladiator Owl")     # a real account without a name is sent to choose one first
+
     def test_delete_asks_first_and_then_the_fighter_leaves_the_list(self):
         pk = self.mine.pk
         confirm = self.owner_client.get(f"/skills/{pk}/delete/{NEXT}")

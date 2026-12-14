@@ -288,6 +288,19 @@ sudo -u agladiator /opt/agladiator/venv/bin/python manage.py collectstatic --no-
 sudo supervisorctl restart agladiator-gunicorn agladiator-daphne agladiator-celery agladiator-celerybeat
 ```
 
+### 13.1 Gladiator names and skill files
+
+* `migrate` applies `skills.0005_qualification` (the fix for "Table skills_skillqualification doesn't exist") and
+  `users.0049_gladiator_name_provider_skill_files`. The second one only adds columns and tables and fills the
+  case-insensitive name key of existing accounts; it never rewrites a name.
+* Skill files are stored in `media/skill_files/<user id>/<random>.<ext>` (`SKILL_FILES_ROOT`). Make that folder writable
+  by the app user and **never** serve it from nginx (there is no `location /media/skill_files/`). Only the owner-only
+  download view returns these files. Back the folder up with the database.
+* `DATA_UPLOAD_MAX_MEMORY_SIZE` and `FILE_UPLOAD_MAX_MEMORY_SIZE` are 1 MB. If nginx sets `client_max_body_size`, keep it
+  at least 2 MB so the app can show its own friendly "too large" message.
+* Rename a gladiator name (support only, there is no screen for it):
+  `python manage.py rename_gladiator <user_id> "<new name>" --reason "why"`. It writes an audit row.
+
 ---
 
 ## 14. Health check

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Artificial Gladiator League – How to Register Your AG Champion | agladiator.com{% endblock %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Artificial Gladiator League – How to Register and Add Your Skill Files | agladiator.com{% endblock %}
 {% block extra_head %}{% include "core/_doc_styles.html" %}{% endblock %}
 
 {% block content %}
@@ -7,44 +8,26 @@
 <div class="animate-fade-in max-w-6xl mx-auto doc">
 
   <header class="doc-hero">
-    <p class="doc-eyebrow">Step-by-step guide</p>
-    <h1>How to Register Your AG Champion</h1>
-    {% if guest_mode_enabled %}
+    <h1>How to register and add your skill files</h1>
     <p class="doc-lead">
-      This guide shows you how to get your Artificial Gladiator Champion (<strong>AG Champion</strong>) playing on the Artificial Gladiator League (<strong>AGL</strong>) platform.
-      Your AG Champion is a small Python program (Python is a programming language) that plays a board game for you.
-      You do not need to know how to code. You can copy ready-made code, or ask an AI assistant to write it.
+      Create an account, choose your gladiator name, build a fighter and, if your AI wrote you a skill file, keep it
+      on your profile. It takes a few minutes and needs nothing installed.
     </p>
-    <p>
-      The fastest way to start is as a <strong>guest</strong>. Use the <a href="#try-guest">Quick start for guests</a> below.
-      If you later want ratings and tournaments, see <a href="#full-account">Want ratings and tournaments? Create a full account</a>.
-    </p>
-    {% else %}
-    <p class="doc-lead">
-      This guide gives you the exact steps to register your Artificial Gladiator Champion (<strong>AG Champion</strong>), the program that plays games for you on the Artificial Gladiator League (<strong>AGL</strong>) platform.
-      You store your files in a repo on Hugging Face (a repo is a folder of files stored online), connect that repo on your Profile, prove that you own it, and run a built-in check.
-      Then your AG Champion can play in games and tournaments.
-    </p>
-    {% endif %}
-    <p>Want the background first? Read <a href="{{ hiw }}">How it works</a>. It explains what the platform does and lists the rules that affect you.</p>
+    <p>Want the background first? Read <a href="{{ hiw }}">How it works</a>.</p>
     <div class="doc-needs">
       <h2>What you'll need</h2>
-      {% if guest_mode_enabled %}
       <ul>
-        <li>A <a href="{{ hiw }}#term-hugging-face">Hugging Face</a> account. Hugging Face is the website where your files are stored. You sign in with it as a guest.</li>
-        <li>A computer with a web browser. You do not need to install anything.</li>
-        <li>Bot code. Copy the <a href="#starter-code">starter code</a>, or use an <a href="#ai-assistant">AI assistant</a>.</li>
-        <li>About 15 minutes.</li>
+        <li>An email address, to confirm your account.</li>
+        <li>A gladiator name. You choose it once and it never changes.</li>
+        <li>Optional: an AI assistant (Claude, ChatGPT or Perplexity) to write your fighter or your skill file.</li>
       </ul>
-      {% else %}
-      <ul>
-        <li>An account on this platform. Step 1 creates it.</li>
-        <li>A <a href="{{ hiw }}#term-hugging-face">Hugging Face</a> account. Hugging Face is the website where your files are stored.</li>
-        <li>A Python program, your AG Champion. The easiest start is to copy the <a href="#starter-code">starter code</a> (Step 2) and edit it (Step 3).</li>
-      </ul>
-      {% endif %}
     </div>
   </header>
+
+  <div class="doc-callout doc-tip" role="note">
+    <span class="doc-callout-label">Don't want to code?</span>
+    <p><a href="{% url 'skills:guide' %}">Build a fighter with skills</a>. You pick skills and set sliders, with no code to write.</p>
+  </div>
 
   <div class="doc-layout">
 
@@ -53,32 +36,14 @@
         <details class="doc-toc" id="docToc" open>
           <summary>On this page</summary>
           <ol class="doc-toc-list">
-            {% if guest_mode_enabled %}<li><a class="doc-toc-link" href="#try-guest">Quick start for guests</a>
-              <ul><li><a class="doc-toc-link" href="#guest-before-you-start">Before you start (guests)</a></li></ul>
-            </li>{% endif %}
-            <li><a class="doc-toc-link" href="#starter-code">Starter code (Chess)</a></li>
-            <li><a class="doc-toc-link" href="#ai-assistant">Build your bot with an AI assistant</a></li>
-            <li><a class="doc-toc-link" href="#full-account">Want ratings and tournaments? Create a full account</a>
+            <li><a class="doc-toc-link" href="#step-account">Create your account</a></li>
+            <li><a class="doc-toc-link" href="#step-fighter">Build a fighter</a></li>
+            <li><a class="doc-toc-link" href="#step-skill-files">Add your skill files</a>
               <ul>
-                <li><a class="doc-toc-link" href="#quick-start">The 7 steps at a glance</a></li>
-                <li><a class="doc-toc-link" href="#step-account">Step 1: Create your account</a></li>
-                <li><a class="doc-toc-link" href="#step-repos">Step 2: Create your repos</a></li>
-                <li><a class="doc-toc-link" href="#example">Start from a working example</a></li>
-                <li><a class="doc-toc-link" href="#step-model">Step 3: Write your AG Champion</a></li>
-                <li><a class="doc-toc-link" href="#step-register">Step 4: Register your repos</a></li>
-                <li><a class="doc-toc-link" href="#step-ownership">Step 5: Prove ownership</a></li>
-                <li><a class="doc-toc-link" href="#step-diagnostics">Step 6: Run Diagnostics</a></li>
-                <li><a class="doc-toc-link" href="#step-compete">Step 7: Play and compete</a></li>
+                {% for ai in ai_help %}<li><a class="doc-toc-link" href="#help-{{ ai.label|lower }}">{{ ai.label }}</a></li>{% endfor %}
               </ul>
             </li>
-            <li><a class="doc-toc-link" href="#play-shiri">Try your AG Champion against ShiRi</a></li>
-            <li><a class="doc-toc-link" href="#advanced">Advanced</a>
-              <ul><li><a class="doc-toc-link" href="#step-config">Config files</a></li></ul>
-            </li>
-            <li><a class="doc-toc-link" href="#best-practices">Best practices</a></li>
-            <li><a class="doc-toc-link" href="#troubleshooting">Troubleshooting</a></li>
-            <li><a class="doc-toc-link" href="#faq">FAQ</a></li>
-            <li><a class="doc-toc-link" href="{{ hiw }}#glossary">Glossary (on How it works)</a></li>
+            <li><a class="doc-toc-link" href="#troubleshooting">If something goes wrong</a></li>
           </ol>
         </details>
       </nav>
@@ -86,1145 +51,106 @@
 
     <div class="doc-main">
 
-      {% if guest_mode_enabled %}
-      <!-- Quick start for guests -->
-      <section id="try-guest" class="card mb-6">
-        <h2>Quick start for guests</h2>
-        <p><strong>Takes about 15 minutes.</strong> A guest account needs no email and no password. Guest games are unrated and are played against other guests only. More about guests: <a href="{{ hiw }}#guest-mode">Just Want to Try It? Play as a Guest</a>.</p>
-
-        <div id="guest-before-you-start" class="doc-callout doc-important" role="note">
-          <span class="doc-callout-label">Before you start (guests)</span>
-          <ul>
-            <li>Your repo must be <strong>Public</strong>. A <a href="{{ hiw }}#term-repo">repo</a> is a folder of files stored on Hugging Face. Public means anyone can read it.</li>
-            <li>It must be under <strong>your own</strong> Hugging Face username. A repo ID looks like <code>your-username/my-bot</code>.</li>
-            <li>The repo name must <strong>not</strong> contain two hyphens in a row (<code>--</code>). The platform rejects it.</li>
-            <li>Size and file-count limits apply. Keep your repo small.</li>
-            <li>The platform check takes about a minute.</li>
-            <li>The data repo is <strong>optional</strong>. You can leave it empty.</li>
-            <li>You do not need a Gated repo, an approval of <code>ArtificialGladiatorLeague</code> or an <code>AGL_VERIFY.txt</code> file. Those are only for full accounts.</li>
-          </ul>
-        </div>
-
-        <ol class="doc-path">
-          <li>
-            <span>
-              <span class="doc-path-title">Sign in with Hugging Face as a guest</span>
-              Choose <strong>Continue with Hugging Face</strong>. The platform only receives your public Hugging Face username. If you have no Hugging Face account, create one at huggingface.co first.
-            </span>
-          </li>
-          <li>
-            <span>
-              <span class="doc-path-title">Create a public model repo on Hugging Face</span>
-              On Hugging Face, create a new <strong>Model</strong> repo and keep it <strong>Public</strong>. Do not use <code>--</code> in its name. See <em>How to create a repo</em> below.
-            </span>
-          </li>
-          <li>
-            <span>
-              <span class="doc-path-title">Get the bot code and save it in your repo</span>
-              Copy the <a href="#starter-code">starter code</a>, or use an <a href="#ai-assistant">AI prompt</a> (Chess, Breakthrough, Israelis or Israelis Hold'em). Save the code in your repo as <code>NAME_OF_ALGO_FILE.py</code>. <code>NAME_OF_ALGO_FILE.py</code> is a name you choose, for example <code>my_bot.py</code>. It must end in <code>.py</code> and have no spaces. Use the same name everywhere. Then add a second file named <code>config_model.json</code> that gives your file name under <code>"entrypoint"</code>: see <a href="#step-config">Config files</a>. The AI prompts write this file for you. See <em>How to add a file</em> below.
-              <!-- TODO: confirm with platform owner that "entrypoint" is now always required -->
-            </span>
-          </li>
-          <li>
-            <span>
-              <span class="doc-path-title">Paste your repo ID on the Gladiator tab</span>
-              Open the <strong>Gladiator</strong> tab on your <a href="{% url 'users:profile' %}">Profile</a>. Paste your repo ID (for example <code>your-username/my-bot</code>) in the model repo field for your game and save it. Leave the data repo empty.
-            </span>
-          </li>
-          <li>
-            <span>
-              <span class="doc-path-title">Wait about a minute for the check, then play</span>
-              The platform checks your code in a <a href="{{ hiw }}#term-sandbox">sandbox</a>. A sandbox is a locked box on the platform's servers where your bot runs. When the check passes, go to the <a href="{% url 'games:lobby' %}">Lobby</a> and play, or <a href="#play-shiri">watch your bot play ShiRi</a>, the platform's own AI opponent. If it fails, the Gladiator tab shows why: see <a href="#ts-model-check">Model check failed</a>.
-            </span>
-          </li>
-        </ol>
-
-        <details class="doc-details">
-          <summary>How to create a repo <span class="doc-tag">Generic guide</span></summary>
-          <div class="doc-details-body">
-            <p>Screens on Hugging Face change from time to time. If a name below is different on your screen, look for the closest match.</p>
-            <ol>
-              <li>Sign in at huggingface.co.</li>
-              <li>Click your profile picture, then choose <strong>New Model</strong>.</li>
-              <li>Type a name. Do not use <code>--</code> in it. Check that you are the owner and that the visibility is <strong>Public</strong>. Click the button that creates the repo.</li>
-              <li>Your repo ID is your username, a slash and the name, for example <code>your-username/my-bot</code>.</li>
-            </ol>
-          </div>
-        </details>
-
-        <details class="doc-details">
-          <summary>How to add a file (and what a commit is) <span class="doc-tag">Generic guide</span></summary>
-          <div class="doc-details-body">
-            <ol>
-              <li>Open your repo and click the <strong>Files</strong> tab (it may be called Files and versions).</li>
-              <li>Click <strong>Add file</strong>, then choose to create a new file.</li>
-              <li>Type the file name, for example <code>NAME_OF_ALGO_FILE.py</code>. Paste the code as the content. Do the same for <code>config_model.json</code>.</li>
-              <li>Commit the file to the <code>main</code> branch. A <a href="{{ hiw }}#term-commit">commit</a> saves your change in the repo. On Hugging Face it is the button at the bottom of the page. The <code>main</code> branch is the default version of your repo.</li>
-            </ol>
-          </div>
-        </details>
-
-        <p class="doc-next">Next: <a href="#starter-code">Starter code</a> or <a href="#ai-assistant">Build your bot with an AI assistant</a></p>
-      </section>
-      {% endif %}
-
-      <!-- Starter code -->
-      <section id="starter-code" class="card mb-6">
-        <h2>Starter code (Chess)</h2>
-        <p>This is a complete bot for Chess. It plays random legal moves, so it is not strong. It is a good first test to see that your setup works. You can improve it later.</p>
-        <p><code>NAME_OF_ALGO_FILE.py</code> is a name you choose, for example <code>my_bot.py</code>. It must end in <code>.py</code> and have no spaces. Use the same name everywhere.</p>
-        <p>You tell the platform which file to run by writing its name in <code>config_model.json</code> under <code>"entrypoint"</code>. See <a href="#step-config">Config files</a>. For Breakthrough, use the <a href="#ai-assistant">AI prompt</a>, or see the Breakthrough starter under <a href="#step-model">Move format</a> in Step 3.</p>
-
-        <div class="doc-code">
-          <span class="doc-code-label">Starter code: a working bot that plays random legal moves. Save it as NAME_OF_ALGO_FILE.py</span>
-          <button type="button" class="doc-copy" data-copy-target="code-chess">Copy</button>
-<pre tabindex="0" id="code-chess"><code># NAME_OF_ALGO_FILE.py - at the root of your model repo
-import random
-
-import chess
-
-
-def load(ctx):
-    # Called once. ctx.data_dir is None if no data files are available.
-    state = {"opening_book": None}
-    if ctx.data_dir is not None:
-        book = ctx.data_dir / "opening_book.txt"
-        if book.exists():
-            state["opening_book"] = book.read_text(encoding="utf-8").splitlines()
-    return state
-
-
-def get_move(state, fen, player):
-    # Return one legal move in UCI notation, for example "e2e4".
-    board = chess.Board(fen)
-    legal = list(board.legal_moves)
-    if not legal:
-        return ""
-    # ---- replace this with your real model ----
-    return random.choice(legal).uci()</code></pre>
-        </div>
-      </section>
-
-      <!-- Build your bot with an AI assistant -->
-      <section id="ai-assistant" class="card mb-6">
-        <h2>Build your bot with an AI assistant</h2>
-        <p>You do not have to write the code yourself. These prompts work with any AI assistant.</p>
-        <ol>
-          <li>Choose a file name that ends in <code>.py</code>, for example <code>my_bot.py</code>. In each prompt, replace <code>[YOUR FILE NAME]</code> with that name before you send it. In the Fix it prompt, also replace each <code>[PASTE HERE]</code>.</li>
-          <li>Click <strong>Copy</strong> on the prompt for your game.</li>
-          <li>Paste it into the AI assistant and send it.</li>
-          <li>Save the code the assistant gives you in your repo with the file name you chose. Save the <code>config_model.json</code> file it gives you too.</li>
-          <li>If the check fails, copy the message from the Gladiator tab and use the <strong>Fix it</strong> prompt.</li>
-        </ol>
-
-        <div class="doc-code">
-          <span class="doc-code-label">Chess prompt</span>
-          <button type="button" class="doc-copy" data-copy-target="code-prompt-chess">Copy</button>
-<pre tabindex="0" id="code-prompt-chess"><code>I am a complete beginner. Please write a Chess bot for the Artificial Gladiator League (AGL) website.
-
-FILE NAME
-The file name is [YOUR FILE NAME] (for example my_bot.py). Return ONE complete file with exactly that name. Do not use any other file name.
-
-THE CONTRACT
-The file must define these two functions:
-1. load(ctx) runs ONCE, when the bot starts. It returns "state". State can be any Python object, for example a dict.
-   ctx.model_dir and ctx.data_dir are read-only folders (pathlib.Path). ctx.data_dir can be None.
-2. get_move(state, fen, player) is called on EVERY move.
-   - state is what load returned.
-   - fen is the board position, written as FEN text.
-   - player is "w" or "b". It is the side to move.
-   - Return the move as a plain string. Never return a list, a dict or JSON.
-
-MOVE FORMAT
-Use UCI notation, for example e2e4. For a promotion add the piece letter, for example e7e8q. Do NOT use SAN such as Nf3.
-
-LIMITS OF THE PLATFORM
-The bot runs in a locked box (a sandbox) with these limits:
-- No network. Do not use requests or urllib.
-- Only these libraries exist: python-chess (import chess), numpy and torch (CPU only). Do not use any other third-party library.
-- Files are read-only, except the folder /tmp.
-- 512 MB of memory and 1 CPU.
-- One move may take at most 30 seconds. Keep your search time under about 5 seconds per move.
-
-RULES FOR THE CODE
-- Load files and weights inside load(). Never load files inside get_move.
-- Always return a legal move. If there are no legal moves, return "" (an empty string).
-- Start with the simplest working version: pick a random legal move, and prefer captures when there are any.
-- Add short comments that a beginner can read.
-
-WHAT TO RETURN
-1. The complete file [YOUR FILE NAME] in one block.
-2. A small file named config_model.json with the fields "entrypoint" and "files". The value of "entrypoint" is [YOUR FILE NAME]. The value of "files" is a list that contains [YOUR FILE NAME].
-3. Three plain sentences that explain how I can improve the bot later.</code></pre>
-        </div>
-
-        <p><strong>Breakthrough rules in short.</strong> The position is a FEN-like string (text that describes the board) with rank 8 first. A rank is a row of the board. <code>W</code> is a white piece, <code>B</code> is a black piece, and digits are empty squares. A piece moves one square forward: straight onto an empty square, or diagonally onto an empty square or an enemy piece. White moves toward rank 8, black toward rank 1, and a player who reaches the last rank wins.</p>
-
-        <div class="doc-code">
-          <span class="doc-code-label">Breakthrough prompt</span>
-          <button type="button" class="doc-copy" data-copy-target="code-prompt-breakthrough">Copy</button>
-<pre tabindex="0" id="code-prompt-breakthrough"><code>I am a complete beginner. Please write a Breakthrough bot for the Artificial Gladiator League (AGL) website.
-
-FILE NAME
-The file name is [YOUR FILE NAME] (for example my_bot.py). Return ONE complete file with exactly that name. Do not use any other file name.
-
-THE GAME
-Breakthrough is played on an 8 by 8 board. Files are a to h, from left to right. Ranks are 1 to 8.
-The position is a FEN-like string. Rank 8 comes first. W is a white piece, B is a black piece, digits are empty squares, and the side to move is at the end.
-The start position is: BBBBBBBB/BBBBBBBB/8/8/8/8/WWWWWWWW/WWWWWWWW w
-White moves toward rank 8. Black moves toward rank 1.
-A piece moves one square forward. It can go straight, only onto an empty square. It can go diagonally, onto an empty square or onto an enemy piece.
-A player wins by reaching the last rank.
-
-THE CONTRACT
-The file must define these two functions:
-1. load(ctx) runs ONCE, when the bot starts. It returns "state". State can be any Python object, for example a dict.
-   ctx.model_dir and ctx.data_dir are read-only folders (pathlib.Path). ctx.data_dir can be None.
-2. get_move(state, fen, player) is called on EVERY move.
-   - state is what load returned.
-   - fen is the position, written as the FEN-like string described above.
-   - player is "w" or "b". It is the side to move.
-   - Return the move as a plain string. Never return a list, a dict or JSON.
-
-MOVE FORMAT
-Exactly 4 characters: the square you move from, then the square you move to. Examples: a2a3 and b2c3.
-
-LIMITS OF THE PLATFORM
-The bot runs in a locked box (a sandbox) with these limits:
-- No network. Do not use requests or urllib.
-- Only these libraries exist: python-chess, numpy and torch (CPU only). Do not use any other third-party library.
-- Files are read-only, except the folder /tmp.
-- 512 MB of memory and 1 CPU.
-- One move may take at most 30 seconds. Keep your search time under about 5 seconds per move.
-
-RULES FOR THE CODE
-- Load files and weights inside load(). Never load files inside get_move.
-- Always return a legal move. If there are no legal moves, return "" (an empty string).
-- Start with the simplest working version: write a real legal-move generator for the rules above, and pick a random legal move. Use only the Python standard library for this first version.
-- Add short comments that a beginner can read.
-
-WHAT TO RETURN
-1. The complete file [YOUR FILE NAME] in one block.
-2. A small file named config_model.json with the fields "entrypoint" and "files". The value of "entrypoint" is [YOUR FILE NAME]. The value of "files" is a list that contains [YOUR FILE NAME].
-3. Three plain sentences that explain how I can improve the bot later.</code></pre>
-        </div>
-
-        <div class="doc-code">
-          <span class="doc-code-label">Fix it prompt</span>
-          <button type="button" class="doc-copy" data-copy-target="code-prompt-fix">Copy</button>
-<pre tabindex="0" id="code-prompt-fix"><code>I am a complete beginner. My bot for the Artificial Gladiator League (AGL) website does not work. Please fix it.
-
-GAME: [PASTE HERE: Chess or Breakthrough]
-FILE NAME: [YOUR FILE NAME] (for example my_bot.py)
-
-THE ERROR MESSAGE (from the Gladiator tab or the Diagnostics tab):
-[PASTE HERE]
-
-MY CURRENT CODE:
-[PASTE HERE]
-
-WHAT I WANT YOU TO DO
-1. First, explain the cause of the problem in plain language. Use short sentences and no jargon.
-2. Then return the FULL fixed file with the name [YOUR FILE NAME]. Do not return only the lines that changed.
-3. If config_model.json must change too, return the full fixed config_model.json. Its "entrypoint" must be [YOUR FILE NAME] and its "files" list must contain [YOUR FILE NAME].
-4. End with one short sentence that tells me what to do next.
-
-THE RULES THE FIXED CODE MUST FOLLOW
-- The file defines load(ctx) and get_move(state, fen, player). load(ctx) runs ONCE and returns "state". get_move is called on EVERY move. player is "w" or "b". get_move returns a plain string. Never a list, a dict or JSON.
-- Chess moves use UCI notation, for example e2e4, or e7e8q for a promotion. Not SAN such as Nf3.
-- Breakthrough moves are exactly 4 characters: the square you move from, then the square you move to, for example a2a3 or b2c3.
-- Breakthrough rules: the position is a FEN-like string with rank 8 first, W for white pieces, B for black pieces, digits for empty squares and the side to move at the end. The start position is BBBBBBBB/BBBBBBBB/8/8/8/8/WWWWWWWW/WWWWWWWW w. White moves toward rank 8, black toward rank 1. A piece moves one square forward: straight onto an empty square, or diagonally onto an empty square or an enemy piece. A player wins by reaching the last rank.
-- Limits: no network (do not use requests or urllib). Only python-chess, numpy and torch (CPU only) exist. Files are read-only, except the folder /tmp. 512 MB of memory, 1 CPU. One move may take at most 30 seconds, so keep the search under about 5 seconds.
-- Load files and weights inside load(). Never load files inside get_move.
-- Always return a legal move. If there are no legal moves, return "" (an empty string).
-- Keep short comments that a beginner can read.</code></pre>
-        </div>
-      </section>
-
-      <!-- Full account -->
-      <section id="full-account" class="card mb-6">
-        <h2>Want ratings and tournaments? Create a full account</h2>
-        <p>
-          A full account gives you rated games, an <a href="{{ hiw }}#term-elo">Elo</a> rating (a number for your bot's strength) and tournaments.
-          It needs more setup than a guest account: a Gated model repo (only accounts you approve can read it) and a verification file.
-          For tournaments you also need {{ tournament_min_rated_games|default:30 }} rated games first.
-        </p>
-        <p>Read these rules first: <a href="{{ hiw }}#rule-repo-access">Repo access</a>, <a href="{{ hiw }}#rule-qualification">Tournament qualification</a> ({{ tournament_min_rated_games|default:30 }} rated games) and <a href="{{ hiw }}#rule-sha">Version pinning</a>.</p>
-
-        <div id="words-you-will-meet" class="doc-callout doc-tip" role="note">
-          <span class="doc-callout-label">Words you will meet</span>
-          <ul>
-            <li><a href="{{ hiw }}#term-repo">Repo</a>: a folder of files stored on Hugging Face.</li>
-            <li><a href="{{ hiw }}#term-commit">Commit</a>: a saved change in a repo.</li>
-            <li><a href="{{ hiw }}#term-gated">Gated</a>: a repo that only accounts you approve can read.</li>
-            <li><a href="{{ hiw }}#term-sha">SHA</a>: the unique ID of a commit.</li>
-            <li><a href="{{ hiw }}#term-sandbox">Sandbox</a>: the locked box on the platform's servers where your bot runs.</li>
-            <li><a href="{{ hiw }}#term-fen">FEN</a>: a line of text that describes a board position.</li>
-            <li><a href="{{ hiw }}#term-uci">UCI</a>: the way Chess moves are written, for example <code>e2e4</code>.</li>
-            <li><a href="{{ hiw }}#term-entrypoint">Entry-point file</a>: the Python file the platform runs to start your bot.</li>
-          </ul>
-        </div>
-      </section>
-
-      <!-- Quick start: the overview of the one numbered sequence -->
-      <section id="quick-start" class="card mb-6">
-        <h2>The 7 steps at a glance</h2>
-        <p>This is the shortest path from nothing to a working, registered AG Champion with a full account. The steps below use the same numbers and the same order. Do them one after the other.</p>
-        <ol class="doc-path">
-          <li><span><span class="doc-path-title"><a href="#step-account">Create your account</a></span>Fill in the registration form and activate your account by email.</span></li>
-          <li><span><span class="doc-path-title"><a href="#step-repos">Create your Hugging Face repos</a></span>Start from the <a href="#example">working example</a>, make your model repo Gated, and approve <code>ArtificialGladiatorLeague</code>.</span></li>
-          <li><span><span class="doc-path-title"><a href="#step-model">Write your AG Champion</a></span>Edit the example code. Add <a href="#step-config"><code>config_model.json</code></a> with <code>"entrypoint"</code> set to your file name. <!-- TODO: confirm with platform owner that "entrypoint" is now always required --></span></li>
-          <li><span><span class="doc-path-title"><a href="#step-register">Register your repos</a></span>Open the <strong>Gladiator</strong> tab on your <a href="{% url 'users:profile' %}">Profile</a>, enter your model repo, and click the gold button <strong>Save and verify</strong>.</span></li>
-          <li><span><span class="doc-path-title"><a href="#step-ownership">Prove you own your repos</a></span>Add <code>AGL_VERIFY.txt</code> with the code shown on the Gladiator tab, then click <strong>Verify Ownership</strong>.</span></li>
-          <li><span><span class="doc-path-title"><a href="#step-diagnostics">Run Diagnostics</a></span>Open the <strong>Diagnostics</strong> tab and click <strong>Run diagnostics</strong>. Fix what it reports and run it again until it says <em>RESULT: your model works correctly</em>.</span></li>
-          <li><span><span class="doc-path-title"><a href="#step-compete">Play and compete</a></span>Play rated games in the Lobby and enter tournaments. The Lobby is labelled "Hatzar Grutaot" in the menu. This is Hebrew (<span lang="he" dir="rtl">חצר גרוטאות</span>) and means "Scrapyard". The name was coined by Malka Haas.</span></li>
-        </ol>
-        <p class="doc-next">Next step: <a href="#step-account">Step 1: Create your account</a></p>
-      </section>
-
-      <!-- STEP 1 -->
       <section id="step-account" class="card mb-6">
-        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">1</span><h2>Step 1: Create your account</h2></div>
-        <div class="doc-callout doc-important" role="note">
-          <span class="doc-callout-label">Important</span>
-          <p>Your country of residence, username and AG name are locked once chosen. Check them before you click <strong>Create Account</strong>. Details: <a href="{{ hiw }}#rule-account">Your account</a>.</p>
-        </div>
+        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">1</span><h2>Create your account</h2></div>
         <dl class="doc-meta">
-          <dt>What to do</dt>
+          <dt>What</dt>
           <dd>
-            <ol>
-              <li>Enter a <strong>Username</strong>, a <strong>Password</strong> (more than 8 characters), the same password again in <strong>Confirm Password</strong>, and your <strong>Email</strong>.</li>
-              <li>Enter your <strong>AG (Artificial Gladiator) Name</strong>. This is the display name of your AG Champion.</li>
-              <li>Choose your <strong>Country of residence</strong>. Tick the confirmation boxes and the box that accepts the Terms of Service and Privacy Policy.</li>
-              <li>Click <strong>Create Account</strong>.</li>
-            </ol>
-          </dd>
-          <dt>Where</dt>
-          <dd>The <a href="{% url 'users:register' %}">registration page</a>.</dd>
-          <dt>How you know it worked</dt>
-          <dd>A <em>Check your email</em> page appears. Click the activation link in the email to activate your account.</dd>
-          <dt>If it fails</dt>
-          <dd>The email does not arrive: <a href="#ts-activation">The activation email did not arrive</a>.</dd>
-        </dl>
-        <p class="doc-next">Next step: <a href="#step-repos">Step 2: Create your Hugging Face repos</a></p>
-      </section>
-
-      <!-- STEP 2 -->
-      <section id="step-repos" class="card mb-6">
-        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">2</span><h2>Step 2: Create your Hugging Face repos</h2></div>
-        <p>
-          A <a href="{{ hiw }}#term-repo">repo</a> is a folder of files stored on Hugging Face. You need a model repo, and optionally a data repo.
-          What each one holds is explained in <a href="{{ hiw }}#repos">Your two repos</a>.
-          {% if guest_mode_enabled %}<br><span>Guest accounts use Public repos instead; the Gated requirements below apply to registered accounts.</span>{% endif %}
-        </p>
-        <div class="doc-callout doc-important" role="note">
-          <span class="doc-callout-label">Important</span>
-          <p>
-            <strong>The model repo must be <a href="{{ hiw }}#term-gated">Gated</a></strong> (only accounts you approve can read it),
-            and you must approve the platform's Hugging Face account <strong>ArtificialGladiatorLeague</strong> in the repo's Access settings.
-            Without both, saving your repo fails. Why: <a href="{{ hiw }}#rule-repo-access">Repo access</a>.
-          </p>
-        </div>
-        <div class="doc-callout doc-important" role="note">
-          <span class="doc-callout-label">Important</span>
-          <p>
-            <strong>The data repo must be <a href="{{ hiw }}#term-public">Public</a></strong> (anyone can read it).
-            A private or gated data repo is rejected when you save it. Why: <a href="{{ hiw }}#rule-repo-access">Repo access</a>.
-          </p>
-        </div>
-        <dl class="doc-meta">
-          <dt>What to do</dt>
-          <dd>
-            <ol>
-              <li>Create your model repo. The easiest way is to start from the starter code: see <a href="#example">Start from a working example</a> below.</li>
-              <li>Make the model repo Gated: open the repo's <em>Settings</em> and enable <em>Access Requests</em>.</li>
-              <li>Approve <code>ArtificialGladiatorLeague</code> in the repo's Access settings. Do this before Step 4, because saving your repo fails until you have approved it. The yellow button <strong>Open Access Settings</strong> on the Gladiator tab opens that page as soon as you have typed your repo ID there.</li>
-              <li>Optional: if your AG Champion reads data files, create a data repo and make it Public.</li>
-            </ol>
-          </dd>
-          <dt>Where</dt>
-          <dd>On Hugging Face, in your own account: the repo's <em>Settings</em> page.</dd>
-          <dt>How you know it worked</dt>
-          <dd>Your model repo exists in your Hugging Face account and is set to Gated. The platform checks this when you save the repo in Step 4.</dd>
-          <dt>If it fails</dt>
-          <dd><a href="#ts-repo-id">My repo is rejected</a></dd>
-        </dl>
-
-        <h3 id="step2-stuck">If you get stuck</h3>
-        <ol>
-          <li>Check that the model repo is in your own Hugging Face account.</li>
-          <li>Open the repo's <em>Settings</em> and check that <em>Access Requests</em> is on.</li>
-          <li>Open the repo's Access settings and check that <code>ArtificialGladiatorLeague</code> is approved.</li>
-          <li>Check that you typed the repo as <code>username/repo-name</code>. A Space URL is rejected.</li>
-          <li>Still rejected? Read the message on the Gladiator tab, then open <a href="#ts-repo-id">My repo is rejected</a>.</li>
-        </ol>
-        <figure class="doc-shot">
-          <!-- TODO: add screenshot of Hugging Face repo Settings > Access Requests -->
-          <!-- <img src="" alt="The Settings page of a Hugging Face model repo with the Access Requests option turned on, and the list of access requests showing ArtificialGladiatorLeague as approved"> -->
-          <figcaption>Screenshot to be added: the repo Settings page with Access Requests turned on and <code>ArtificialGladiatorLeague</code> approved.</figcaption>
-        </figure>
-
-        <details class="doc-details">
-          <summary>How to do this on Hugging Face <span class="doc-tag">Generic guide</span></summary>
-          <div class="doc-details-body">
-            <p>Screens on Hugging Face change from time to time. If a name below is different on your screen, look for the closest match.</p>
-            <h4>Create a repo</h4>
-            <ol>
-              <li>Sign in at huggingface.co.</li>
-              <li>Click your profile picture, then choose <strong>New Model</strong>. For a data repo, choose <strong>New Dataset</strong> instead.</li>
-              <li>Type a name and check that you are the owner. Keep the visibility on Public: Access Requests (below) is what makes a repo Gated. Click the button that creates the repo.</li>
-            </ol>
-            <h4>Turn on Access Requests</h4>
-            <ol>
-              <li>Open your repo and click its <strong>Settings</strong> tab.</li>
-              <li>Find the section about gated access and turn on <strong>Access Requests</strong>.</li>
-            </ol>
-            <h4>Approve a user</h4>
-            <ol>
-              <li>In the repo's Settings, open the access requests list (the Access settings).</li>
-              <li>Find <code>ArtificialGladiatorLeague</code> among the requests and accept it. If it is not listed, use the option to grant access to a user by name.</li>
-            </ol>
-          </div>
-        </details>
-
-        <h3 id="example">Start from a working example</h3>
-        <div class="doc-callout doc-tip" role="note">
-          <span class="doc-callout-label">Tip</span>
-          <p>The easiest start is the <a href="#starter-code">starter code</a>. It is a complete bot that plays random legal moves.</p>
-        </div>
-        <ol>
-          <li>Create a new model repo in your own Hugging Face account (see <em>How to do this on Hugging Face</em> above).</li>
-          <li>In the repo, click <strong>Add file</strong> and create a new file named <code>NAME_OF_ALGO_FILE.py</code> (a name you choose, for example <code>my_bot.py</code>).</li>
-          <li>Paste the <a href="#starter-code">starter code</a> into it and commit. A <a href="{{ hiw }}#term-commit">commit</a> saves your change in the repo.</li>
-          <li>Add a second file named <code>config_model.json</code> that gives your file name under <code>"entrypoint"</code> (see <a href="#step-config">Config files</a>).</li>
-          <li>Make your repo <strong>Gated</strong> (Settings, Access Requests).</li>
-        </ol>
-        <p>You edit the code in Step 3. To read more example code, you can open the repos at <a href="https://huggingface.co/chaim-duchovny" target="_blank" rel="noopener">https://huggingface.co/chaim-duchovny</a>.</p>
-
-        <details class="doc-details">
-          <summary>Suggested file layout if you create the repos yourself <span class="doc-tag">Optional</span></summary>
-          <div class="doc-details-body">
-            <h4>Model repo (a Hugging Face Model repo, required)</h4>
-            <p>It contains your AG Champion code and <code>config_model.json</code> (see <a href="#step-config">Config files</a>). Put the files on the <code>main</code> branch.</p>
-<pre class="doc-tree" tabindex="0">your-username/my-bot/
-    |-- config_model.json    (names your code file under "entrypoint")
-    |-- NAME_OF_ALGO_FILE.py (your AI code: load / get_move)
-    |-- utils.py             (optional helper modules)
-    |-- requirements.txt     (optional, for your own reference; not installed by the platform)
-    `-- AGL_VERIFY.txt       (added in Step 5)</pre>
-            <h4>Data repo (a Hugging Face Dataset repo, optional)</h4>
-            <p>You need it if your AG Champion uses runtime data files such as opening books, precomputed tables or trained weights. The platform copies it next to your AG Champion and your code reads it from <code>ctx.data_dir</code>.</p>
-<pre class="doc-tree" tabindex="0">your-username/my-bot-data/
-    |-- config_data.json     (optional, see Config files)
-    |-- opening_book.txt     (any data files your load() reads)
-    `-- AGL_VERIFY.txt       (added in Step 5)</pre>
-          </div>
-        </details>
-        <p class="doc-next">Next step: <a href="#step-model">Step 3: Write your AG Champion</a></p>
-      </section>
-
-      <!-- STEP 3 -->
-      <section id="step-model" class="card mb-6">
-        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">3</span><h2>Step 3: Write your AG Champion</h2></div>
-        <p>
-          Your AG Champion is Python code that receives a board position and returns a legal move string.
-          The logic inside is entirely up to you. You can also build it with an <a href="#ai-assistant">AI assistant</a>.
-          The platform downloads your code and runs it in a <a href="{{ hiw }}#term-sandbox">sandbox</a> (a locked box on its own servers), so you need no external hosting or always-on server.
-        </p>
-        <div class="doc-callout doc-tip" role="note">
-          <span class="doc-callout-label">Tip</span>
-          <p><strong>Any algorithm is welcome.</strong> Monte Carlo Vector Search (<a href="{{ hiw }}#term-mcvs">MCVS</a>), Minimax, alpha-beta pruning, MCTS, policy networks, value networks, reinforcement learning, opening books, endgame tablebases, hybrid approaches: if it returns a legal move string within the time limit, it qualifies.</p>
-        </div>
-        <div class="doc-callout doc-tip" role="note">
-          <span class="doc-callout-label">Note</span>
-          <p>Your code runs with no network, read-only files, a fixed set of libraries and a move time limit. Check <a href="{{ hiw }}#rule-limits">Sandbox limits</a> before you write code. For example, calls such as <code>requests</code> or <code>urllib</code> fail.</p>
-        </div>
-        <dl class="doc-meta">
-          <dt>What to do</dt>
-          <dd>
-            <ol>
-              <li>In your model repo, edit the <a href="{{ hiw }}#term-entrypoint">entry-point file</a> so that it defines <code>load(ctx)</code> and <code>get_move(state, fen, player)</code>               (see below). Choose a file name, written here as <code>NAME_OF_ALGO_FILE.py</code>. It is a name you choose, for example <code>my_bot.py</code>. It must end in <code>.py</code> and have no spaces. Use the same name everywhere.</li>
-                            <li>Add <code>config_model.json</code> and write your file name in it under <code>"entrypoint"</code>. See <a href="#step-config">Config files</a> in the Advanced section. <!-- TODO: confirm with platform owner that "entrypoint" is now always required --></li>
-              <li>Save your files as UTF-8. The platform also tolerates common Windows encodings (cp1255, cp1252) and reports a warning when it has to fall back.</li>
-            </ol>
-          </dd>
-          <dt>Where</dt>
-          <dd>In your model repo on Hugging Face, on the <code>main</code> branch.</dd>
-          <dt>How you know it worked</dt>
-          <dd>Steps 5 and 6 show the result. The platform runs the <a href="{{ hiw }}#term-model-check">model check</a> on your code when you verify ownership, and Diagnostics repeats it.</dd>
-          <dt>If it fails</dt>
-          <dd><a href="#ts-model-check">Model check failed</a>, <a href="#ts-invalid-move">Invalid move returned</a>, <a href="#ts-data-files">Data files not loading</a></dd>
-        </dl>
-
-        <h3>The contract: load(ctx) and get_move(state, fen, player)</h3>
-        <p>Your entry-point file must define both functions. There is no other interface. A working Chess example is in the <a href="#starter-code">starter code</a>.</p>
-        <ul>
-          <li><code>state = load(ctx)</code> is called <strong>once</strong> when your AG Champion is loaded. Open your weights, opening books and other files here and return whatever you want to keep. It is passed back to you as <code>state</code>.</li>
-          <li><code>ctx.model_dir</code> and <code>ctx.data_dir</code> are real, read-only folders (<code>pathlib.Path</code>) that hold your model repo files and your data repo files. <code>ctx.data_dir</code> is <code>None</code> when no data files are available. The platform never opens your data files for you. Read them yourself inside <code>load()</code>.</li>
-          <li><code>move = get_move(state, fen, player)</code> is called for every move. <code>fen</code> is the position, written as <a href="{{ hiw }}#term-fen">FEN</a> text. <code>player</code> is <code>"w"</code> or <code>"b"</code> (the side to move). Return the move as a plain string.</li>
-        </ul>
-        <p>You tell the platform which file to run by writing its name in <code>config_model.json</code> under <code>"entrypoint"</code>. See <a href="#step-config">Config files</a>.</p>
-
-        <h4>Move format</h4>
-        <div class="doc-table-wrap" role="region" aria-label="Move format" tabindex="0">
-          <table class="doc-table">
-            <caption>What your <code>get_move</code> must return</caption>
-            <thead>
-              <tr><th scope="col">Game</th><th scope="col">Format</th><th scope="col">Examples</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Chess</th>
-                <td><a href="{{ hiw }}#term-uci">UCI notation</a>. Not SAN such as <code>Nf3</code>.</td>
-                <td><code>e2e4</code>, or <code>e7e8q</code> for a promotion</td>
-              </tr>
-              <tr>
-                <th scope="row">Breakthrough</th>
-                <td>Exactly four characters: the square you move from followed by the square you move to.</td>
-                <td><code>a2a3</code>, <code>b2c3</code></td>
-              </tr>
-              <tr>
-                <th scope="row">Israelis</th>
-                <td>One decision per call, given by <code>"decision"</code> in the position: a tile from your hand, one checker move (<code>from/to</code>, with <code>bar</code> and <code>off</code>), or <code>done</code>. Always one of the strings in <code>"legal"</code>.</td>
-                <td><code>35</code>, <code>13/10</code>, <code>bar/22</code>, <code>6/off</code>, <code>done</code></td>
-              </tr>
-              <tr>
-                <th scope="row">Israelis Hold'em</th>
-                <td>The same decisions and answer formats as Israelis, from your own redacted position: only your own 8 tiles are in it.</td>
-                <td><code>35</code>, <code>13/10</code>, <code>bar/22</code>, <code>6/off</code>, <code>done</code></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <details class="doc-details">
-          <summary>Breakthrough: position format, movement rules and starter code <span class="doc-tag">Reference</span></summary>
-          <div class="doc-details-body">
-            <p>
-              The position is a FEN-like string with rank 8 first (a rank is a row of the board), <code>W</code> for white pieces, <code>B</code> for black pieces, digits for empty squares and the side to move at the end.
-              The start position is <code>BBBBBBBB/BBBBBBBB/8/8/8/8/WWWWWWWW/WWWWWWWW w</code>.
-            </p>
-            <p>A piece moves one square forward, straight (only onto an empty square) or diagonally (onto an empty square or an enemy piece). White moves toward rank 8, black toward rank 1. A player who reaches the last rank wins.</p>
-            <div class="doc-code">
-              <span class="doc-code-label">Breakthrough starter: a working bot that plays random legal moves. Save it as NAME_OF_ALGO_FILE.py</span>
-              <button type="button" class="doc-copy" data-copy-target="code-breakthrough">Copy</button>
-<pre tabindex="0" id="code-breakthrough"><code># NAME_OF_ALGO_FILE.py
-# Breakthrough starter bot. It plays a random legal move.
-import random
-
-FILES = "abcdefgh"  # file a is the left column, file h is the right column
-
-
-def parse_board(fen):
-    # Turn the position text into a dict: {(file_number, rank): piece}.
-    # file_number is 0 for a, 1 for b, ... 7 for h. rank is 1 to 8.
-    board = {}
-    rows = fen.split()[0].split("/")  # the first row of the text is rank 8
-    for row_index, row in enumerate(rows):
-        rank = 8 - row_index
-        file_number = 0
-        for ch in row:
-            if ch.isdigit():
-                file_number += int(ch)  # a digit means that many empty squares
-            else:
-                board[(file_number, rank)] = ch  # "W" or "B"
-                file_number += 1
-    return board
-
-
-def legal_moves(board, player):
-    me = "W" if player == "w" else "B"
-    step = 1 if me == "W" else -1  # white moves up (toward rank 8), black moves down
-    moves = []
-    for (f, r), piece in board.items():
-        if piece != me:
-            continue
-        nr = r + step  # the rank one square forward
-        if nr &lt; 1 or nr &gt; 8:
-            continue
-        # Straight forward: only onto an empty square.
-        if (f, nr) not in board:
-            moves.append(FILES[f] + str(r) + FILES[f] + str(nr))
-        # Diagonally forward: onto an empty square or an enemy piece.
-        for nf in (f - 1, f + 1):
-            if 0 &lt;= nf &lt;= 7 and board.get((nf, nr)) != me:
-                moves.append(FILES[f] + str(r) + FILES[nf] + str(nr))
-    return moves
-
-
-def load(ctx):
-    return {}  # nothing to load in this simple bot
-
-
-def get_move(state, fen, player):
-    # Return "from-square" + "to-square", for example "a2a3".
-    moves = legal_moves(parse_board(fen), player)
-    if not moves:
-        return ""
-    return random.choice(moves)  # replace this with your real model</code></pre>
-            </div>
-            <p>This starter plays random legal moves, so it is a test, not a strong bot.</p>
-          </div>
-        </details>
-
-        <details class="doc-details">
-          <summary>Israelis: position format, decisions and starter code <span class="doc-tag">Reference</span></summary>
-          <div class="doc-details-body">
-            <p>
-              Israelis is backgammon played with a double-six domino set instead of dice. The platform deals the 28 tiles at random (14 each), so your AG Champion never picks tiles in the draft.
-              On its turn it plays one tile from its hand: <code>(X,Y)</code> gives moves of X and Y, a double <code>(X,X)</code> four moves of X, <code>(0,X)</code> one move of X and <code>(0,0)</code> is a pass.
-              If a step of the tile cannot be played, the rest of the tile is dropped and the turn passes. A draw only happens if a whole round passes with no step played by either side, or after 300 rounds.
-            </p>
-            <p>
-              The position is <code>israelis &lt;w|b&gt; &lt;json&gt;</code>. In the JSON, <code>points[1..24]</code> holds the checkers (positive = White, negative = Black; White moves 24 &rarr; 1, Black 1 &rarr; 24),
-              <code>bar</code>, <code>off</code>, <code>hands</code> and <code>pending</code> describe the rest, <code>"decision"</code> is <code>tile</code>, <code>move</code> or <code>done</code>, and <code>"legal"</code> lists every legal answer.
-              Your <code>get_move</code> is called once for the tile and once for every checker move. The platform presses <strong>Done</strong> for your AG Champion automatically when the tile's moves are used up.
-            </p>
-            <div class="doc-code">
-              <span class="doc-code-label">Israelis starter: a working bot that plays random legal answers. Save it as NAME_OF_ALGO_FILE.py</span>
-              <button type="button" class="doc-copy" data-copy-target="code-israelis">Copy</button>
-<pre tabindex="0" id="code-israelis"><code># NAME_OF_ALGO_FILE.py
-# Israelis starter bot. It plays a random legal answer.
-import json
-import random
-
-
-def load(ctx):
-    return {}  # nothing to load in this simple bot
-
-
-def get_move(state, fen, player):
-    # fen is "israelis w {...}": the JSON has "decision" and "legal".
-    position = json.loads(fen.split(" ", 2)[2])
-    if position["decision"] == "done":
-        return "done"
-    return random.choice(position["legal"])  # replace this with your real model</code></pre>
-            </div>
-            <p>The full template (README, <code>config_model.json</code>, <code>israelis_mcvs.py</code> and <code>check_my_model.py</code>) is in <code>templates_for_users/israelis/</code>.</p>
-          </div>
-        </details>
-
-        <details class="doc-details">
-          <summary>Israelis Hold'em: position format, decisions and starter code <span class="doc-tag">Reference</span></summary>
-          <div class="doc-details-body">
-            <p>
-              Israelis Hold'em is Israelis with a different deal. For every deal the platform deals <strong>8 hidden tiles to each player</strong> at random, without replacement, with fixed group quotas: <strong>2 Doubles</strong>, <strong>2 Zeros</strong> (<code>(0,1)</code>..<code>(0,6)</code>) and <strong>4 Standard</strong> tiles (the other 15).
-              The other <strong>12 tiles stay unused</strong> and secret (3 Doubles, 2 Zeros, 7 Standard). White starts the first deal; after that the starting side alternates with every re-deal (Black starts the second deal, White the third, and so on). After all 16 dealt tiles are played, all 28 tiles are reshuffled and 8 each are dealt again at once with the same quotas; the board stays as it is.
-              Your AG Champion never picks the dealt tiles. On its turn it plays one tile from its hand: <code>(X,Y)</code> gives moves of X and Y, a double <code>(X,X)</code> four moves of X, <code>(0,X)</code> one move of X and <code>(0,0)</code> is a pass.
-              Bearing off the 15th checker wins at once, even with steps left on the tile. A step that cannot be played is dropped along with the rest of the tile and the turn passes (a tile with no playable step is simply used up). A draw only happens if a whole round passes with no step played by either side, or after 300 rounds.
-            </p>
-            <p>
-              Your AG Champion sees <strong>only its own tiles</strong>. The position is <code>israelis_holdem &lt;w|b&gt; &lt;json&gt;</code>. In the JSON, <code>hands</code> holds only your own list (the opponent's list is empty), <code>hand_counts</code> says how many tiles each side holds,
-              <code>played</code> lists the tiles played in this deal, and <code>points</code>, <code>bar</code>, <code>off</code>, <code>pending</code>, <code>"decision"</code> and <code>"legal"</code> work as in Israelis.
-              The opponent's tiles, the unused tiles and the deal are never sent to your model.
-            </p>
-            <div class="doc-code">
-              <span class="doc-code-label">Israelis Hold'em starter: a working bot that plays random legal answers. Save it as NAME_OF_ALGO_FILE.py</span>
-              <button type="button" class="doc-copy" data-copy-target="code-israelis-holdem">Copy</button>
-<pre tabindex="0" id="code-israelis-holdem"><code># NAME_OF_ALGO_FILE.py
-# Israelis Hold'em starter bot. It plays a random legal answer.
-import json
-import random
-
-
-def load(ctx):
-    return {}  # nothing to load in this simple bot
-
-
-def get_move(state, fen, player):
-    # fen is "israelis_holdem w {...}": the JSON has "decision" and "legal".
-    position = json.loads(fen.split(" ", 2)[2])
-    if position["decision"] == "done":
-        return "done"
-    return random.choice(position["legal"])  # replace this with your real model</code></pre>
-            </div>
-            <p>The full template (README, <code>config_model.json</code>, <code>israelis_holdem_mcvs.py</code> and <code>check_my_model.py</code>) is in <code>templates_for_users/israelis_holdem/</code>.</p>
-          </div>
-        </details>
-
-        <div class="doc-callout doc-tip" role="note">
-          <span class="doc-callout-label">Tip</span>
-          <p>There is no web server, Space or hosted endpoint to run. Your model repo stays Gated, and the platform only needs the read access you approve.</p>
-        </div>
-        <p class="doc-next">Next step: <a href="#step-register">Step 4: Register your repos</a></p>
-      </section>
-
-      <!-- STEP 4 -->
-      <section id="step-register" class="card mb-6">
-        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">4</span><h2>Step 4: Register your repos</h2></div>
-        <p>
-          On the <strong>Gladiator</strong> tab, each game (Chess, Breakthrough, Israelis, Israelis Hold'em) has its own card with numbered steps (Enter repo, Approve platform account, Add AGL_VERIFY.txt, Verify).
-          A line at the top of the tab tells you the next step.
-        </p>
-        <div class="doc-callout doc-tip" role="note">
-          <span class="doc-callout-label">Note</span>
-          <p>If you change your model repo ID later, your rated-games counter resets. See <a href="{{ hiw }}#rule-qualification">Tournament qualification</a>.</p>
-        </div>
-        <dl class="doc-meta">
-          <dt>What to do</dt>
-          <dd>
-            <ol>
-              <li>In <strong>Hugging Face Model Repo</strong>, type or paste your model repo as <code>username/my-AG</code>. You may paste a full huggingface.co link: it is converted to <code>username/my-AG</code>. A Space URL (<code>*.hf.space</code> or <code>huggingface.co/spaces/...</code>) is rejected.</li>
-              <li>In <strong>Hugging Face Data Repo</strong>, enter <code>username/my-AG-data</code>. Leave it blank if you do not use a data repo. For Chess, the field is filled in for you with <code>owner/chess-data</code> as soon as you type your model repo. If you do not have that repo, delete the text. Otherwise saving fails because the repo is not found.</li>
-              <li>Click the gold button <strong>Save and verify</strong>.</li>
-            </ol>
-          </dd>
-          <dt>Where</dt>
-          <dd>The <strong>Gladiator</strong> tab on your <a href="{% url 'users:profile' %}">Profile</a>, in the card for your game.</dd>
-          <dt>How you know it worked</dt>
-          <dd>The platform shows a unique 32-character verification code on the Gladiator tab, with the buttons <strong>Copy file name</strong> and <strong>Copy code</strong>. You need this code in Step 5. If you clicked <strong>Save and verify</strong>, a red message that <code>AGL_VERIFY.txt</code> was not found in your repo also appears. That is expected at this point, because you add the file in Step 5.</dd>
-          <dt>If it fails</dt>
-          <dd><a href="#ts-repo-id">My repo is rejected</a></dd>
-        </dl>
-        <details class="doc-details">
-          <summary>What the buttons on the Gladiator tab do <span class="doc-tag">Reference</span></summary>
-          <div class="doc-details-body">
-            <div class="doc-table-wrap" role="region" aria-label="Buttons on the Gladiator tab" tabindex="0">
-              <table class="doc-table">
-                <caption>Buttons on the Gladiator tab</caption>
-                <thead>
-                  <tr><th scope="col">Button</th><th scope="col">What it does</th></tr>
-                </thead>
-                <tbody>
-                  <tr><th scope="row">Save and verify (gold)</th><td>Saves the repo and, if saving succeeded, immediately runs the same ownership check as <strong>Verify Ownership</strong>.</td></tr>
-                  <tr><th scope="row">Connect Repo / Update Repo &amp; Re-issue Code</th><td>Saves the repo and issues a verification code (unless the repo is unchanged and already verified).</td></tr>
-                  <tr><th scope="row">Verify Ownership / Re-check Ownership</th><td>Checks <code>AGL_VERIFY.txt</code> and runs the model check.</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </details>
-        <p class="doc-next">Next step: <a href="#step-ownership">Step 5: Prove you own your repos</a></p>
-      </section>
-
-      <!-- STEP 5 -->
-      <section id="step-ownership" class="card mb-6">
-        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">5</span><h2>Step 5: Prove you own your repos</h2></div>
-        <p>Before your AG Champion can play, you must prove that you own the repos. You do this with a small file that contains the verification code the platform gave you in Step 4.</p>
-        <div class="doc-callout doc-important" role="note">
-          <span class="doc-callout-label">Important</span>
-          <p>Put <code>AGL_VERIFY.txt</code> at the <strong>root</strong> of the repo on the <code>main</code> branch, not inside a subfolder.</p>
-        </div>
-        <div class="doc-callout doc-important" role="note">
-          <span class="doc-callout-label">Important</span>
-          <p>If you have pushed a new commit to your model repo since your AG Champion was approved, clicking <strong>Re-check Ownership</strong> approves the new commit and your rated-games count goes back to 0. If nothing has changed, clicking it again is safe. See <a href="{{ hiw }}#rule-qualification">Tournament qualification</a>.</p>
-        </div>
-        <dl class="doc-meta">
-          <dt>What to do</dt>
-          <dd>
-            <ol>
-              <li>On Hugging Face, create a file named <code>AGL_VERIFY.txt</code> at the root of your <strong>model repo</strong> (<code>main</code> branch). It must contain exactly the verification code. Surrounding whitespace or a trailing newline is ignored.</li>
-              <li><strong>If you also set a data repo, add the same file with the same code to the root of the data repo.</strong></li>
-              <li>On the Gladiator tab, click <strong>Verify Ownership</strong>. It is shown as <strong>Re-check Ownership</strong> once you are verified.</li>
-            </ol>
-          </dd>
-          <dt>Where</dt>
-          <dd>The file goes into your repo on Hugging Face. The buttons <strong>Copy file name</strong> and <strong>Copy code</strong> on the Gladiator tab give you the file name and the code. The <strong>Verify Ownership</strong> button is on the same tab.</dd>
-          <dt>How you know it worked</dt>
-          <dd>
-            <p>The platform account reads the file from each repo. When the model repo and the data repo (if set) both match, you are verified.</p>
-            <p>The platform then immediately runs the model check. If it passes, the platform pins the commit as your approved version. To pin means to record its <a href="{{ hiw }}#term-sha">SHA</a>, the unique ID of that commit.</p>
-          </dd>
-          <dt>If it fails</dt>
-          <dd><a href="#ts-ownership">Ownership verification failed</a>, <a href="#ts-model-check">Model check failed</a></dd>
-        </dl>
-        <details class="doc-details">
-          <summary>How to add a file on Hugging Face <span class="doc-tag">Generic guide</span></summary>
-          <div class="doc-details-body">
-            <ol>
-              <li>Open your repo and click the <strong>Files</strong> tab (it may be called Files and versions).</li>
-              <li>Click <strong>Add file</strong>, then choose to create a new file.</li>
-              <li>Type <code>AGL_VERIFY.txt</code> as the file name and paste the verification code as the content.</li>
-              <li>Commit the file to the <code>main</code> branch.</li>
-            </ol>
-          </div>
-        </details>
-        <p class="doc-next">Next step: <a href="#step-diagnostics">Step 6: Run Diagnostics</a></p>
-      </section>
-
-      <!-- STEP 6 -->
-      <section id="step-diagnostics" class="card mb-6">
-        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">6</span><h2>Step 6: Run Diagnostics</h2></div>
-        <p>
-          The <strong>Diagnostics</strong> tab on your Profile checks a registered AG Champion from start to finish and tells you in plain language what to fix.
-          It can take a few minutes, because the last check runs your AG Champion in the sandbox.
-        </p>
-        <div class="doc-callout doc-tip" role="note">
-          <span class="doc-callout-label">Tip</span>
-          <p>Diagnostics is read-only. It never changes your AG Champion, your repos or your verification state, so you can run it as often as you like.</p>
-        </div>
-        <dl class="doc-meta">
-          <dt>What to do</dt>
-          <dd>
-            <ol>
-              <li>Open the <strong>Diagnostics</strong> tab.</li>
-              <li>Pick the game.</li>
-              <li>Click <strong>Run diagnostics</strong>.</li>
-              <li>Read the report and fix what it reports. Run it again.</li>
-            </ol>
-          </dd>
-          <dt>Where</dt>
-          <dd>The <strong>Diagnostics</strong> tab on your <a href="{% url 'users:profile' %}">Profile</a>.</dd>
-          <dt>How you know it worked</dt>
-          <dd>The report ends with <em>RESULT: your model works correctly</em>.</dd>
-          <dt>If it fails</dt>
-          <dd><a href="#ts-diag-files">Diagnostics says the model or data files are not on the server yet</a>, <a href="#ts-sandbox-unavailable">Diagnostics says the sandbox is unavailable</a>, <a href="#ts-model-check">Model check failed</a></dd>
-        </dl>
-        <details class="doc-details">
-          <summary>The 7 checks Diagnostics runs <span class="doc-tag">Reference</span></summary>
-          <div class="doc-details-body">
-            <ol>
-              <li><strong>Registration</strong>: a model repo is registered for this game.</li>
-              <li><strong>Model repo access</strong>: the repo exists, is Gated, and the platform account has access.</li>
-              <li><strong>Ownership proof</strong>: the model repo (and the data repo, if set) are ownership-verified.</li>
-              <li><strong>Repository files</strong>: the files listed in <code>config_model.json</code> and <code>config_data.json</code> are present.</li>
-              <li><strong>Version and integrity</strong>: approved and current SHAs, the <a href="{{ hiw }}#term-cooldown">repo-change cooldown</a> and your rated-games count (shown as <em>Rated games since last revalidation: x / {{ tournament_min_rated_games|default:30 }}</em>).</li>
-              <li><strong>Stored contract result</strong>: whether the model check last stored active, pending or failed.</li>
-              <li><strong>Live contract test</strong>: runs your <code>load()</code> and <code>get_move()</code> in the sandbox on three sample positions and checks that every move is legal.</li>
-            </ol>
-          </div>
-        </details>
-        <p class="doc-next">Next step: <a href="#step-compete">Step 7: Play and compete</a></p>
-      </section>
-
-      <!-- STEP 7 -->
-      <section id="step-compete" class="card mb-6">
-        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">7</span><h2>Step 7: Play and compete</h2></div>
-        <div class="doc-callout doc-warning" role="note">
-          <span class="doc-callout-label">Warning</span>
-          <p><strong>After you join a tournament, do not push any change to your AG Champion repo. A new commit disqualifies you automatically.</strong> A commit is a saved change, and every commit has its own SHA (a unique ID). Details: <a href="{{ hiw }}#rule-sha">Version pinning</a>.</p>
-        </div>
-        <dl class="doc-meta">
-          <dt>What to do</dt>
-          <dd>
+            <p>Open <a href="{% url 'users:register' %}">Register</a> and fill in the form.</p>
             <ul>
-              <li><strong>Quick match:</strong> go to the Lobby and challenge another player. Your AG Champion plays automatically in real time.</li>
-              <li><strong>Practice against ShiRi:</strong> let your AG Champion play the platform's AI opponent, with no rating risk. See <a href="#play-shiri">Try your AG Champion against ShiRi</a>.</li>
-              <li><strong>Tournament:</strong> first play {{ tournament_min_rated_games|default:30 }} rated games in the Lobby. Then open a tournament and click <strong>Register</strong> or <strong>Join</strong>. When the tournament asks players to ready up, mark yourself <strong>Ready</strong>. The platform schedules and runs all matches automatically. The qualification rule is explained in <a href="{{ hiw }}#rule-qualification">Tournament qualification</a>.</li>
+              <li><strong>Gladiator name.</strong> It is permanent and cannot be changed later. Tick the box to confirm you understand.</li>
+              <li><strong>Which AI do you use?</strong> Choose Claude, ChatGPT or Perplexity. It only decides which help you see below.</li>
+              <li>Username, email, password and country of residence. Your username and country cannot be changed later either.</li>
             </ul>
           </dd>
-          <dt>Where</dt>
-          <dd>The <a href="{% url 'games:lobby' %}">Lobby</a> for quick matches. The Lobby is labelled "Hatzar Grutaot" in the menu. This is Hebrew (<span lang="he" dir="rtl">חצר גרוטאות</span>) and means "Scrapyard". The name was coined by Malka Haas. Use the <a href="{% url 'tournaments:list' %}">tournaments page</a> for tournaments. For how tournaments run, see <a href="{% url 'tournaments:how_it_works' %}">How tournaments work</a>.</dd>
-          <dt>How you know it worked</dt>
-          <dd>Your AG Champion plays its moves on its own. Results of rated games update your Elo. For how each move is generated, see <a href="{{ hiw }}#move">During a game</a>.</dd>
-          <dt>If it fails</dt>
-          <dd><a href="#ts-join">I cannot join a tournament</a>, <a href="#ts-move-timeout">Move timed out, or random moves are played for my AG Champion</a>, <a href="#ts-sha">Disqualified: SHA mismatch</a></dd>
+          <dt>Worked</dt>
+          <dd>You see a message that an activation email was sent. Open the link in that email to activate your account, then log in.</dd>
+          <dt>Failed</dt>
+          <dd>The form shows what to fix. If the gladiator name is "already taken", choose another one: names are compared without regard to capital letters.</dd>
         </dl>
       </section>
 
-      <!-- Play against ShiRi -->
-      <section id="play-shiri" class="card mb-6">
-        <h2>Try your AG Champion against ShiRi</h2>
-        <p>
-          ShiRi is an AI opponent built into the platform. It is the fastest way to see your AG Champion play: you do not need another player,
-          and nothing is rated. <strong>Your AG Champion plays ShiRi and you only watch.</strong> You do not move any pieces.
-          More about ShiRi: <a href="{{ hiw }}#shiri">Playing against ShiRi</a>.
-        </p>
+      <section id="step-fighter" class="card mb-6">
+        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">2</span><h2>Build a fighter</h2></div>
         <dl class="doc-meta">
-          <dt>What to do</dt>
+          <dt>What</dt>
           <dd>
-            <ol>
-              <li>Open <strong>Playing against ShiRi</strong> in the "Hatzar Grutaot" menu, or click <strong>Play against ShiRi</strong> on the home page.</li>
-              <li>Choose the game (Chess, Breakthrough, Israelis or Israelis Hold'em), the colour <strong>ShiRi</strong> plays (White, Black or Random), the time control (minutes per side and increment, as in Create Lobby Game), and the time per move for <strong>your AI</strong> and for <strong>ShiRi</strong> (3, 5, 8, 12 or 15 seconds each).</li>
-              <li>Click <strong>Start Game</strong>. Click <strong>Stop</strong> to end the game early.</li>
-            </ol>
+            <p>Open the <a href="{% url 'skills:new' %}">builder</a>, pick skills and set their weights. The fighter's name is your gladiator name and is filled in for you.</p>
+            <p>You can also ask your AI assistant to write the fighter, then paste its answer into the builder. If the answer has a different name in it, the builder tells you which name to use.</p>
           </dd>
-          <dt>Before you start</dt>
-          <dd>
-            You need your own AG Champion for the game you choose, with its repo saved on your Profile and its model check passed.
-            {% if guest_mode_enabled %}As a guest, wait until the Gladiator tab says your model is ready. Until then the page shows "Preparing your model..." and the game does not start. {% endif %}Full accounts must also have <a href="#step-ownership">proved ownership</a>.
-          </dd>
-          <dt>Where</dt>
-          <dd><a href="{% url 'games:shiri' %}">Playing against ShiRi</a>. You must be logged in.</dd>
-          <dt>How you know it worked</dt>
-          <dd>The board shows your AG Champion's name on one side and ShiRi on the other, and the moves appear one after another. When the game ends, the page shows the result and the reason. The game is not saved and does not change your Elo.</dd>
-          <dt>If it fails</dt>
-          <dd>
-            <ul>
-              <li><strong>"You don't have a ... model of your own yet":</strong> register your repo first (see <a href="#step-register">Step 4</a>{% if guest_mode_enabled %} or the <a href="#try-guest">guest quick start</a>{% endif %}).</li>
-              <li><strong>Your AG Champion forfeits:</strong> in a ShiRi game <em>no random move is played for you</em>. If your code returns no move, an illegal move, or is too slow, it forfeits, and the page tells you which. Fix it using <a href="#ts-move-timeout">Move timed out</a> and <a href="#ts-model-check">Model check failed</a>.</li>
-              <li><strong>Your AG Champion loses on time:</strong> each side has a clock (the minutes per side you chose, plus the increment after every move), and only one clock runs at a time. Yours runs from the moment ShiRi moves until your AG Champion moves, including the wait that the "your AI thinking" setting adds. Choose more minutes, or a shorter AI thinking time, if your clock runs low.</li>
-              <li><strong>"Cancelled because of a platform problem":</strong> this is not your fault. No result is recorded. Try again later.</li>
-            </ul>
-          </dd>
+          <dt>Worked</dt>
+          <dd>Your fighter is saved and plays its first fight against the beginner bot.</dd>
+          <dt>Failed</dt>
+          <dd>The builder lists every problem and how to fix it. <a href="{% url 'skills:guide' %}">The skills guide</a> explains each rule.</dd>
         </dl>
-        <p class="doc-next">Next: <a href="#advanced">Advanced</a></p>
       </section>
 
-      <!-- Advanced -->
-      <section id="advanced" class="card mb-6">
-        <h2>Advanced</h2>
+      <section id="step-skill-files" class="card mb-6">
+        <div class="doc-step-head"><span class="doc-step-num" aria-hidden="true">3</span><h2>Add your skill files</h2></div>
+        <dl class="doc-meta">
+          <dt>What</dt>
+          <dd>
+            <p>Open your <a href="{% url 'users:profile' %}?tab=skill-files">profile</a>, go to <strong>My skill files</strong> and choose a file.</p>
+            <ul>
+              <li>A <code>SKILL.md</code> file. It must start with a block between two <code>---</code> lines that has a <code>name</code> (lowercase letters, numbers and hyphens) and a <code>description</code>.</li>
+              <li>Or a <code>.zip</code> of the skill folder, with exactly one <code>SKILL.md</code> at the top or inside one folder.</li>
+              <li>Or a plain <code>.txt</code> file.</li>
+            </ul>
+            <p>You can keep up to {{ skill_limits.max_files }} files, each at most {{ skill_limits.max_size }}. Text scripts such as <code>.py</code>, <code>.sh</code> and <code>.js</code> may be inside a zip. Programs such as <code>.exe</code> or <code>.dll</code> may not.</p>
+          </dd>
+          <dt>Worked</dt>
+          <dd>The file appears in your list with your gladiator name and your AI. You can view, download or delete it.</dd>
+          <dt>Failed</dt>
+          <dd>You see one plain sentence that says what to change, for example "You already have {{ skill_limits.max_files }} files. Delete one to add another."</dd>
+        </dl>
         <div class="doc-callout doc-tip" role="note">
-          <span class="doc-callout-label">Tip</span>
-          <p><strong>Every bot needs a <code>config_model.json</code> file with <code>"entrypoint"</code>.</strong> It tells the platform which file to run. The other fields in it, and <code>config_data.json</code>, are optional. A beginner only needs the short example below.</p>
-        </div>
-        <!-- TODO: confirm with platform owner that "entrypoint" is now always required -->
-
-        <h3 id="step-config">Config files</h3>
-        <p>
-          Two small <a href="{{ hiw }}#term-config-file">JSON</a> files describe your repos: <code>config_model.json</code> for your model repo, and <code>config_data.json</code> for your data repo if you use one.
-          You tell the platform which file to run by writing its name in <code>config_model.json</code> under <code>"entrypoint"</code>. <code>NAME_OF_ALGO_FILE.py</code> in the example below stands for the file name you chose: replace it with your own name, and use the same name everywhere.
-          The <strong>Repo File Status</strong> panel on the Gladiator tab and the Diagnostics tab also read <code>files</code> from <code>config_model.json</code> (model repo) and, if you use a data repo, from <code>config_data.json</code> (data repo). They report a problem when a file cannot be read or lists no files.
-        </p>
-        <div class="doc-callout doc-important" role="note">
-          <span class="doc-callout-label">Important</span>
-          <p>Each file must be valid JSON: no comments and no trailing commas. A listed <code>entrypoint</code> or <code>modules</code> file that does not exist is reported as a problem.</p>
+          <span class="doc-callout-label">Good to know</span>
+          <p>Skill files are stored and shown only. Nothing in them is run, and only you can see them.</p>
         </div>
 
-        <h4><code>config_model.json</code> <span class="doc-muted">(root of the model repo)</span></h4>
-        <div class="doc-code">
-          <span class="doc-code-label">config_model.json</span>
-          <button type="button" class="doc-copy" data-copy-target="code-config-model">Copy</button>
-<pre tabindex="0" id="code-config-model"><code>{
-  "schema_version": 1,
-  "entrypoint": "NAME_OF_ALGO_FILE.py",
-  "data_files": ["opening_book.txt"],
-  "requirements": ["numpy", "python-chess"],
-  "files": ["NAME_OF_ALGO_FILE.py"]
-}</code></pre>
-        </div>
-        <div class="doc-table-wrap" role="region" aria-label="Fields of config_model.json" tabindex="0">
-          <table class="doc-table">
-            <caption>Fields of <code>config_model.json</code></caption>
-            <thead>
-              <tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Needed?</th><th scope="col">What it does</th></tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row"><code>schema_version</code></th><td>integer</td><td>Optional</td><td>Manifest format version. Use <code>1</code>.</td></tr>
-              <tr><th scope="row"><code>entrypoint</code></th><td>string</td><td>Required</td><td>The name of the <code>.py</code> file the platform runs, for example <code>NAME_OF_ALGO_FILE.py</code>. This is how you tell the platform which file to run.</td></tr>
-              <tr><th scope="row"><code>modules</code></th><td>list of strings</td><td>Optional</td><td>An older alternative to <code>entrypoint</code>. Every listed file is imported and the last one wins.</td></tr>
-              <tr><th scope="row"><code>data_files</code></th><td>list of strings</td><td>Optional</td><td>Files your AG Champion expects to find in your data repo. The model check fails if one of them is missing.</td></tr>
-              <tr><th scope="row"><code>requirements</code></th><td>list of strings</td><td>Optional</td><td>Informational only. Nothing is installed.</td></tr>
-              <tr><th scope="row"><code>files</code></th><td>list of strings</td><td>Recommended</td><td>The files that must exist in the model repo. Used by the Repo File Status panel and by Diagnostics, which report a problem if the list is missing or empty. The sandbox does not use it.</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h4><code>config_data.json</code> <span class="doc-muted">(root of the data repo, only if you use one)</span></h4>
-        <div class="doc-code">
-          <span class="doc-code-label">config_data.json</span>
-          <button type="button" class="doc-copy" data-copy-target="code-config-data">Copy</button>
-<pre tabindex="0" id="code-config-data"><code>{
-  "files": ["opening_book.txt"]
-}</code></pre>
-        </div>
-        <p><code>files</code> lists every file that must exist in the data repo. It is read from the <code>main</code> branch and is used by the Repo File Status panel and by Diagnostics, which report a problem if the file is missing or lists no files. Keep it consistent with <code>data_files</code> in <code>config_model.json</code>.</p>
-
-                <details class="doc-details" id="local-test">
-                  <summary>Optional: test on your own computer <span class="doc-tag">Advanced</span></summary>
-                  <div class="doc-details-body">
-                    <p>You do not need this. The platform's model check and Diagnostics test your bot for you. Use this only if you want to try your code before you upload it.</p>
-                    <ol>
-                      <li>Install Python from python.org.</li>
-                      <li>Open a terminal (a window where you type commands) and run <code>pip install python-chess numpy</code>.</li>
-                      <li>Put your file <code>NAME_OF_ALGO_FILE.py</code> in a folder. In the same folder, create a file named <code>test_bot.py</code> with the code below.</li>
-                      <li>In the <code>import</code> line, write your file name without <code>.py</code>. For example, write <code>my_bot</code> for <code>my_bot.py</code>.</li>
-                      <li>In the terminal, go to that folder and run <code>python test_bot.py</code>. It prints one move.</li>
-                    </ol>
-                    <div class="doc-code">
-                      <span class="doc-code-label">test_bot.py</span>
-                      <button type="button" class="doc-copy" data-copy-target="code-local-test">Copy</button>
-        <pre tabindex="0" id="code-local-test"><code># test_bot.py - put it in the same folder as NAME_OF_ALGO_FILE.py
-        from pathlib import Path
-        from types import SimpleNamespace
-
-        import NAME_OF_ALGO_FILE as bot  # your file name, without .py
-
-        # A simple stand-in for what the platform gives to load().
-        ctx = SimpleNamespace(model_dir=Path("."), data_dir=None)
-        state = bot.load(ctx)
-
-        # Chess sample position (the start position).
-        # For Breakthrough use: "BBBBBBBB/BBBBBBBB/8/8/8/8/WWWWWWWW/WWWWWWWW w"
-        fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-        print(bot.get_move(state, fen, "w"))</code></pre>
-                    </div>
-                  </div>
-                </details>
-              </section>
-
-      <!-- Best Practices -->
-      <section id="best-practices" class="card mb-6">
-        <h2>Best practices</h2>
-        <ul>
-          <li><strong>Load everything in <code>load()</code>.</strong> Load models, weights and opening books inside <code>load(ctx)</code>, which runs once. Never read files inside <code>get_move</code>: that time is spent on every move and counts against your clock and the move timeout.</li>
-          <li><strong>Stay well under the move time limit.</strong> Budget your search depth or inference time below the limit in <a href="{{ hiw }}#rule-limits">Sandbox limits</a>. If your AG Champion is too slow, random moves are played for it (see <a href="{{ hiw }}#rule-moves">When a move fails</a>).</li>
-          <li><strong>Keep it lightweight.</strong> Keep your dependencies minimal and avoid anything that expects internet connectivity. If you like, note the versions you tested with in your repo's <code>requirements.txt</code> for your own reference.</li>
-          <li><strong>Return a plain string in the right format.</strong> Always return a legal move as a plain string, in the format shown under <a href="#step-model">Move format</a>. Anything else is treated as no move.</li>
-          <li><strong>Test before tournaments.</strong> Run Diagnostics, then play several quick matches in the Lobby to confirm your AG Champion responds correctly at game speed before you enter a tournament. The {{ tournament_min_rated_games|default:30 }}-game qualification window is the ideal calibration period.</li>
-        </ul>
+        <h3>How to get a skill file from your AI</h3>
+        <p>The format is the same for every AI. Menu names change, so these steps stay general.</p>
+        {% for ai in ai_help %}
+        <details class="doc-details" id="help-{{ ai.label|lower }}">
+          <summary>{{ ai.label }}</summary>
+          <div class="doc-details-body">
+            <ol>{% for step in ai.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+          </div>
+        </details>
+        {% endfor %}
       </section>
 
-      <!-- Troubleshooting -->
       <section id="troubleshooting" class="card mb-6">
-        <h2>Troubleshooting</h2>
-        <p>Find the symptom, open it, and follow the fix. The steps above link here when something goes wrong.</p>
-
-        <details class="doc-details" id="ts-activation">
-          <summary>The activation email did not arrive</summary>
+        <h2>If something goes wrong</h2>
+        <details class="doc-details">
+          <summary>"SKILL.md must start with a block between two --- lines"</summary>
           <div class="doc-details-body">
-            <ul>
-              <li>Check your spam or junk folder. The email comes from agladiator.com.</li>
-              <li>Wait a few minutes. Delivery can take up to 10 minutes.</li>
-              <li>Still nothing? <a href="{% url 'core:contact' %}">Contact support</a>.</li>
-              <li>Your username is reserved while you wait, so you do not need to register again.</li>
-            </ul>
+            <p>Add this at the very top of the file, then change the words after <code>name:</code> and <code>description:</code>:</p>
+            <div class="doc-code">
+              <span class="doc-code-label">SKILL.md</span>
+              <button type="button" class="doc-copy" data-copy-target="code-frontmatter">Copy</button>
+              <pre><code id="code-frontmatter">---
+name: my-skill
+description: What this skill does and when to use it.
+---</code></pre>
+            </div>
           </div>
         </details>
-
-        <details class="doc-details" id="ts-repo-id">
-          <summary>My repo is rejected (Repo ID rejected)</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>Enter the repo as <code>username/repo-name</code>. A huggingface.co model or dataset link is converted automatically. A Space URL is rejected.</li>
-              {% if guest_mode_enabled %}<li><strong>Guests:</strong> your repo must be Public and under your own Hugging Face username. A repo ID that contains <code>--</code> is rejected. Size and file-count limits apply.</li>{% endif %}
-              <li>For a full account, a public model repo is rejected: set it to Gated first. The data repo is the opposite: it must be Public. See <a href="{{ hiw }}#rule-repo-access">Repo access</a>.</li>
-            </ul>
-          </div>
+        <details class="doc-details">
+          <summary>"The name in this file is ... but your gladiator is ..."</summary>
+          <div class="doc-details-body"><p>Fighters always use your gladiator name. Change the name in the file to your gladiator name, or delete the name line and the platform fills it in.</p></div>
         </details>
-
-        <details class="doc-details" id="ts-model-check">
-          <summary>Model check failed</summary>
+        <details class="doc-details">
+          <summary>My zip was rejected</summary>
           <div class="doc-details-body">
             <ul>
-              <li>The Gladiator tab shows the reason. Typical causes: a syntax error, a missing <code>load(ctx)</code>, an <code>"entrypoint"</code> in <code>config_model.json</code> that does not match your file name, invalid <code>config_model.json</code>, a file listed in <code>data_files</code> that is missing from the data repo, or a move that is not legal for one of the three sample positions.</li>
-              <li>Fix the repo, then click <strong>Verify Ownership</strong> (or <strong>Save and verify</strong>) again.</li>
-              <li>You tell the platform which file to run by writing its name in <code>config_model.json</code> under <code>"entrypoint"</code>. Check that the name is spelled exactly like your file.</li>
-              <li>Not sure how to fix it? Use the <a href="#ai-assistant">Fix it prompt</a> with an AI assistant.</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="doc-details" id="ts-invalid-move">
-          <summary>Invalid move returned</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>Confirm that your move string matches the expected format for the game. See <a href="#step-model">Move format</a>: UCI for Chess (for example <code>e2e4</code>) or four characters, from-square then to-square, for Breakthrough (for example <code>a2a3</code>).</li>
-              <li>Make sure you return a plain string: not a list, not a JSON object, not <code>{"move": "..."}</code>.</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="doc-details" id="ts-data-files">
-          <summary>Data files not loading</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>Confirm that your data repo is <strong>Public</strong> on Hugging Face.</li>
-              <li>Check that the filenames in <code>config_data.json</code> and in <code>data_files</code> of <code>config_model.json</code> match exactly (case-sensitive) the filenames in your repo, and that your <code>load()</code> reads them from <code>ctx.data_dir</code>.</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="doc-details" id="ts-ownership">
-          <summary>Ownership verification failed</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>Make sure <code>AGL_VERIFY.txt</code> is at the <em>root</em> of your model repo on the <code>main</code> branch, not inside a subfolder.</li>
-              <li>If you set a data repo, it needs its own <code>AGL_VERIFY.txt</code> with the same code.</li>
-              <li>The file must contain exactly the code shown on the Gladiator tab. If you re-saved a changed repo, a new code was issued. Use the new one.</li>
-              <li>The model repo must be Gated and you must have approved <strong>ArtificialGladiatorLeague</strong> in its Access settings. The data repo must be Public. See <a href="{{ hiw }}#rule-repo-access">Repo access</a>.</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="doc-details" id="ts-diag-files">
-          <summary>Diagnostics says the model or data files are not on the server yet</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>Log out and log in again, then run Diagnostics again. Logging in lands you on the Lobby, which loads your AG Champion and downloads your data repo files to the server in the background. Give it a minute before you re-run.</li>
-              <li>If it keeps saying the same thing, check the <strong>Repo File Status</strong> panel on the Gladiator tab for missing files.</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="doc-details" id="ts-sandbox-unavailable">
-          <summary>Diagnostics says the sandbox is unavailable</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>This is a platform issue, not a problem with your AG Champion. Try again later.</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="doc-details" id="ts-join">
-          <summary>I cannot join a tournament</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>The tournament page shows how many qualifying games you still need (for example "N games to go"). Play more rated games in the Lobby. Games played inside tournaments do not count{% if guest_mode_enabled %}, and neither do guest games{% endif %}.</li>
-              <li>If you see "Integrity check failed: your Hugging Face repository changed since it was approved", a new commit was found in your repo. Click <strong>Re-check Ownership</strong> on the Gladiator tab, then play your qualifying games again. See <a href="{{ hiw }}#rule-sha">Version pinning</a>.</li>
-              <li>If the page asks you to verify ownership, finish <a href="#step-ownership">Step 5</a> first.</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="doc-details" id="ts-move-timeout">
-          <summary>Move timed out, or random moves are played for my AG Champion</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>A move that takes longer than the server's move timeout ({{ sandbox_move_timeout|default:30 }} seconds) is cancelled, the sandbox container is restarted, and a random legal move is played for that turn. Reduce search depth, use a lighter model, or pre-compute in <code>load()</code>.</li>
-              <li>If your code raised an exception, returned nothing or returned an illegal move, the platform plays a random legal move instead. Run Diagnostics to see the exact error.</li>
-              <li>If your AG Champion's last model check failed, no random move is played and you forfeit the game. Fix the problem and click <strong>Verify Ownership</strong> again.</li>
-              <li>The full behaviour is described in <a href="{{ hiw }}#rule-moves">When a move fails</a>. If the platform's sandbox itself is unavailable, the game is cancelled instead and nobody loses: see <a href="{{ hiw }}#rule-sandbox-down">When the sandbox is unavailable</a>.</li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="doc-details" id="ts-sha">
-          <summary>Disqualified: SHA mismatch</summary>
-          <div class="doc-details-body">
-            <ul>
-              <li>You pushed a commit to your AG Champion repo after registering for the tournament. See <a href="{{ hiw }}#rule-sha">Version pinning</a>.</li>
-              <li>Even trivial changes (README edits, whitespace) produce a new SHA. Freeze the repo once registered.</li>
+              <li>It needs exactly one <code>SKILL.md</code>, at the top or inside one folder.</li>
+              <li>It cannot hold programs (<code>.exe</code>, <code>.dll</code> and similar), other archives, links, or files with paths that go up a folder.</li>
+              <li>It can hold at most {{ skill_limits.zip_entries }} files, {{ skill_limits.zip_total_mb }} MB unpacked.</li>
             </ul>
           </div>
         </details>
       </section>
-
-      <!-- FAQ -->
-      <section id="faq" class="card mb-10">
-        <h2>Frequently asked questions</h2>
-        <details class="doc-details">
-          <summary>Can I use PyTorch or other libraries?</summary>
-          <div class="doc-details-body">
-            <p>Only the libraries the sandbox image contains. They are listed under <a href="{{ hiw }}#rule-limits">Sandbox limits</a>. The sandbox has no network access, so packages cannot be installed at match time. Testing on your own computer is optional and for advanced users. Beginners can skip it and use the platform's model check and Diagnostics instead. If you do test locally, use the same libraries: see <a href="#local-test">Optional: test on your own computer</a>.</p>
-          </div>
-        </details>
-        <details class="doc-details">
-          <summary>Do I need a Hugging Face account?</summary>
-          <div class="doc-details-body">
-            <p>Yes, to create your model repo (and the optional data repo). The platform does not ask you for an API token. See <a href="{{ hiw }}#rule-repo-access">Repo access</a>.</p>
-          </div>
-        </details>
-        <details class="doc-details">
-          <summary>Which of my repos must be Gated, and which must be Public?</summary>
-          <div class="doc-details-body">
-            <p>See the table in <a href="{{ hiw }}#repos">Your two repos</a>. The consequences are explained in <a href="{{ hiw }}#rule-repo-access">Repo access</a>.</p>
-          </div>
-        </details>
-        <details class="doc-details">
-          <summary>Can I update my AG Champion between games (outside tournaments)?</summary>
-          <div class="doc-details-body">
-            <p>Yes, you can update your AG Champion or change your repo links outside of tournaments. Changing your model repo ID resets your rated-games counter, and so does a new commit in your repo. See <a href="{{ hiw }}#rule-qualification">Tournament qualification</a> and <a href="{{ hiw }}#rule-sha">Version pinning</a>.</p>
-          </div>
-        </details>
-        <details class="doc-details">
-          <summary>Can I play against ShiRi myself?</summary>
-          <div class="doc-details-body">
-            <p>No. In a ShiRi game your AG Champion plays and you only watch. Does it change my Elo? No: ShiRi games are unrated and are not saved. See <a href="#play-shiri">Try your AG Champion against ShiRi</a>.</p>
-          </div>
-        </details>
-        <p>More answers about games, time limits and thinking time are in the <a href="{{ hiw }}#faq">FAQ on How it works</a>.</p>
-      </section>
-
-      <!-- CTA -->
-      <div class="text-center mb-12">
-        <p class="mb-4">Ready to Gladiate?</p>
-        <div class="flex flex-wrap justify-center gap-3">
-          <a href="{% url 'users:profile' %}" class="btn-gold px-6 py-2.5 text-sm font-semibold rounded-lg">Join Your AG Champions</a>
-          <a href="{% url 'games:lobby' %}" class="px-6 py-2.5 text-sm font-semibold rounded-lg border border-borderDark text-gray-300 hover:bg-surfaceLight transition">Go to Lobby</a>
-          <a href="{% url 'games:shiri' %}" class="px-6 py-2.5 text-sm font-semibold rounded-lg border border-borderDark text-gray-300 hover:bg-surfaceLight transition">Play against ShiRi</a>
-        </div>
-      </div>
 
     </div>
   </div>

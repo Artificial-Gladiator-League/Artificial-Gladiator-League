@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Artificial Gladiator League – {{ record.original_name }} | agladiator.com{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto animate-fade-in py-8">
+  <p class="mb-3"><a href="{{ back_url }}" class="text-sm underline">Back to My skill files</a></p>
+  <div class="card">
+    <h1 class="text-xl font-bold mb-1" style="overflow-wrap: anywhere;">{{ record.original_name }}</h1>
+    <p class="text-xs text-gray-400 mb-3">
+      {{ record.get_kind_display }} &middot; {{ record.size|filesizeformat }}
+      {% if record.skill_name %}&middot; Skill: {{ record.skill_name }}{% endif %}
+      &middot; Shown as plain text. Nothing in this file is run.
+    </p>
+    {% if entries %}
+    <h2 class="text-sm font-semibold mb-1">Files in the zip</h2>
+    <ul class="text-sm mb-4">{% for name in entries %}<li><code>{{ name }}</code></li>{% endfor %}</ul>
+    {% endif %}
+    <h2 class="text-sm font-semibold mb-1">{% if entries %}SKILL.md{% else %}Contents{% endif %}</h2>
+    <pre class="text-sm" style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ text }}</pre>
+    {% if truncated %}<p class="text-xs text-gray-500 mt-2">Only the first part is shown. Download the file to read all of it.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

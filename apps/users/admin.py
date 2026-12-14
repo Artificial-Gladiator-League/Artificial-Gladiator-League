@@ -4,7 +4,7 @@ from django import forms
 from django.template.response import TemplateResponse
 
 from .countries import country_choices, is_valid_country
-from .models import CountryChangeLog, CustomUser, GDPRRequest, UserGameModel
+from .models import CountryChangeLog, CustomUser, GDPRRequest, GladiatorNameChange, UserGameModel, UserSkillFile
 
 
 class ChangeCountryForm(forms.Form):
@@ -32,9 +32,10 @@ class UserGameModelForm(forms.ModelForm):
         model = UserGameModel
         fields = "__all__"
 
-# Fields permanently locked after registration.
+# Fields permanently locked after registration. The gladiator name is read-only for everyone: the only way to
+# change one is the `rename_gladiator` management command, which writes an audit row.
 _ADMIN_LOCKED_FIELDS = (
-    "username", "ai_name",
+    "username", "ai_name", "gladiator_name_key",
 )
 
 
@@ -59,6 +60,18 @@ class CountryChangeLogInline(admin.TabularInline):
         return False
 
 
+class GladiatorNameChangeInline(admin.TabularInline):
+    model = GladiatorNameChange
+    extra = 0
+    fk_name = "user"
+    can_delete = False
+    readonly_fields = ("changed_at", "changed_by_label", "old_name", "new_name", "reason")
+    fields = readonly_fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(CustomUser)
 class CustomUserAdmin(UserAdmin):
     list_display = (
@@ -73,7 +86,8 @@ class CustomUserAdmin(UserAdmin):
     # Extend the default UserAdmin fieldsets
     fieldsets = UserAdmin.fieldsets + (
         ("AI Bot", {
-            "fields": ("ai_name", "hf_model_repo_id"),
+            "fields": ("ai_name", "gladiator_name_key", "ai_provider", "hf_model_repo_id"),
+            "description": "The gladiator name is permanent and read-only. Use the rename_gladiator command to change it.",
         }),
         ("Stats", {
             "fields": ("elo", "wins", "losses", "draws", "total_games", "current_streak"),
@@ -87,7 +101,7 @@ class CustomUserAdmin(UserAdmin):
         }),
     )
     add_fieldsets = UserAdmin.add_fieldsets
-    inlines = [UserGameModelInline, CountryChangeLogInline]
+    inlines = [UserGameModelInline, CountryChangeLogInline, GladiatorNameChangeInline]
 
     _COUNTRY_READONLY = ("country", "country_set_at", "country_locked", "show_flag")
 
@@ -96,10 +110,9 @@ class CustomUserAdmin(UserAdmin):
         for fname in self._COUNTRY_READONLY:
             if fname not in readonly:
                 readonly.append(fname)
-        if obj and obj.pk:
-            for fname in _ADMIN_LOCKED_FIELDS:
-                if fname not in readonly:
-                    readonly.append(fname)
+        for fname in (_ADMIN_LOCKED_FIELDS if obj and obj.pk else ("ai_name", "gladiator_name_key")):
+            if fname not in readonly:
+                readonly.append(fname)
         return readonly
 
     @admin.action(description="Change locked country (reason required, logged)", permissions=["change"])
@@ -136,6 +149,32 @@ class CountryChangeLogAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(GladiatorNameChange)
+class GladiatorNameChangeAdmin(admin.ModelAdmin):
+    list_display = ("user", "old_name", "new_name", "changed_by_label", "changed_at")
+    search_fields = ("user__username", "old_name", "new_name", "reason")
+    readonly_fields = ("user", "changed_by_label", "changed_at", "old_name", "new_name", "reason")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(UserSkillFile)
+class UserSkillFileAdmin(admin.ModelAdmin):
+    """Metadata only. Staff see that a file exists, not its contents."""
+    list_display = ("original_name", "user", "kind", "size", "ai_provider", "created_at")
+    search_fields = ("user__username", "original_name", "skill_name")
+    exclude = ("file",)
+    readonly_fields = ("user", "original_name", "kind", "size", "sha256", "skill_name", "description", "warnings",
+                       "ai_provider", "created_at")
+
+    def has_add_permission(self, request):
         return False
 
 

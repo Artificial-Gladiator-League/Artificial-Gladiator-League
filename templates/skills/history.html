@@ -9,7 +9,7 @@
 <div class="sk-wrap sk-wrap--narrow">
   <header class="sk-head">
     <h1 class="sk-title">{{ fighter.name }}</h1>
-    <p class="agl-sub sk-sub">Every version of this {{ game_label }} fighter, newest first. Old versions are never changed. Restoring one saves a new version with the same skills.</p>
+    <p class="agl-sub sk-sub">Every version of this {{ game_label }} fighter, newest first. Old versions are never changed. Restoring one saves a new version with the same skills. Counted fights are finished challenges against other players' fighters. Versions with the same skills have one count.</p>
     <div class="sk-row-actions sk-head-actions">
       <a class="agl-btn agl-btn--ghost" href="{{ back_url }}">Back to My fighters</a>
       <a class="agl-btn agl-btn--card" href="{% url 'skills:edit' fighter.pk %}{{ nxt }}">Edit</a>
@@ -23,6 +23,7 @@
         <div class="sk-version-top">
           <h2 class="sk-h2">Version {{ row.version.number }}{% if row.version.number == current %} <span class="sk-badge sk-badge--on">Current</span>{% endif %}</h2>
           <p class="sk-hint">{{ row.version.created_at|date:"j M Y, H:i" }}{% if row.name != fighter.name %}, named {{ row.name }}{% endif %}</p>
+          <p class="sk-hint">Counted fights: {{ row.qualification.done }} of {{ row.qualification.needed }}. {% if row.qualification.ok %}Qualified for competitions.{% elif row.qualification.done >= row.qualification.needed %}{{ row.qualification.reason }}{% else %}Not qualified yet.{% endif %}</p>
         </div>
         <ul class="sk-lines">
           {% for skill in row.summary.lines %}

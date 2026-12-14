@@ -1,8 +1,10 @@
+from django import forms
 from django.contrib import admin, messages
 from django.db.models import Count
 
-from apps.skills import fighters
-from apps.skills.models import SkillFighter, SkillReport
+from apps.skills import fighters, qualify
+from apps.skills.models import (SkillFighter, SkillQualification, SkillQualificationReset, SkillQualifiedFight,
+                                SkillReport)
 
 
 @admin.register(SkillFighter)
@@ -55,3 +57,67 @@ class SkillReportAdmin(admin.ModelAdmin):
     @admin.action(description="Mark selected reports as handled")
     def mark_handled(self, request, queryset):
         self.message_user(request, f"{queryset.update(handled=True)} report(s) marked as handled.", messages.SUCCESS)
+
+
+class ResetForm(forms.ModelForm):
+    reset = forms.BooleanField(required=False, label="Reset this count to zero",
+                               help_text="Starts this set of skills over. The reason below is then required.")
+    reason = forms.CharField(required=False, max_length=300, label="Reason for the reset",
+                             widget=forms.Textarea(attrs={"rows": 2}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("reset") and not (data.get("reason") or "").strip():
+            self.add_error("reason", "Give a reason to reset this count.")
+        return data
+
+
+class ResetInline(admin.TabularInline):
+    model = SkillQualificationReset
+    extra = 0
+    can_delete = False
+    fields = readonly_fields = ("created_at", "staff_name", "fights_before", "reason")
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class QualifiedFightInline(admin.TabularInline):
+    model = SkillQualifiedFight
+    extra = 0
+    can_delete = False
+    fields = readonly_fields = ("match", "opponent_owner_id", "counted_at", "voided")
+    ordering = ("-counted_at",)
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SkillQualification)
+class SkillQualificationAdmin(admin.ModelAdmin):
+    """Counted fights per fighter and set of skills. Only the server changes the numbers; staff can reset one."""
+
+    form = ResetForm
+    list_display = ("fighter", "fighter_owner", "fights", "updated_at")
+    search_fields = ("fighter__name", "fighter__owner__username")
+    readonly_fields = ("fighter", "skills_key", "fights", "created_at", "updated_at")
+    fields = ("fighter", "fights", "skills_key", "created_at", "updated_at", "reset", "reason")
+    inlines = (ResetInline, QualifiedFightInline)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("fighter", "fighter__owner")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="Owner")
+    def fighter_owner(self, obj):
+        return obj.fighter.owner
+
+    def save_model(self, request, obj, form, change):
+        if form.cleaned_data.get("reset"):
+            qualify.reset(obj, staff=request.user, reason=form.cleaned_data["reason"])
+            self.message_user(request, "The count was reset and the reset was logged.", messages.SUCCESS)

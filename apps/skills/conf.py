@@ -17,6 +17,10 @@ SKILLS_RECORD_PAIR_DAILY_LIMIT  how many challenges between the same two fighter
                               24 hours (default 3). Later matches are still played and shown, but not counted.
 SKILLS_RECORD_MIN_GAMES       the arena shows a fighter's record only after this many counted games (default 3);
                               before that it says "New". The owner always sees the real record on My fighters.
+SKILLS_QUALIFY_FIGHTS         counted fights one set of skills needs before it is qualified for competitions
+                              (default 30, the same number as the Hugging Face repo-change rule, copied here)
+SKILLS_QUALIFY_DAILY_CAP      counted fights per fighter and set of skills in any rolling 24 hours (default 5)
+SKILLS_QUALIFY_MIN_OPPONENTS  how many different opponent owners those fights must be against (default 3)
 """
 from django.conf import settings
 
@@ -81,6 +85,21 @@ def record_pair_daily_limit() -> int:
 def record_min_games() -> int:
     """Counted games a fighter needs before the arena shows its record."""
     return int(getattr(settings, "SKILLS_RECORD_MIN_GAMES", 3))
+
+
+def qualify_fights() -> int:
+    """Counted fights a set of skills needs before it can enter competitions."""
+    return max(1, int(getattr(settings, "SKILLS_QUALIFY_FIGHTS", 30)))
+
+
+def qualify_daily_cap() -> int:
+    """Fights that may count for one fighter and set of skills in a rolling 24 hours."""
+    return max(1, int(getattr(settings, "SKILLS_QUALIFY_DAILY_CAP", 5)))
+
+
+def qualify_min_opponents() -> int:
+    """Different opponent owners the counted fights must be against."""
+    return max(1, int(getattr(settings, "SKILLS_QUALIFY_MIN_OPPONENTS", 3)))
 
 
 def stuck_after_seconds() -> float:

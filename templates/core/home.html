@@ -1,155 +1,352 @@
-﻿{% extends "base.html" %}
-{% load static %}
+{% extends "base.html" %}
+{% load static skills_tags %}
 {% block title %}The Official Home of the Artificial Gladiator League | agladiator.com{% endblock %}
 
 {% block main_class %}{% endblock %}
 
 {% block content %}
-<!-- ══════════════════════════════════════════════
-     HERO SECTION — Full-Width Immersive
-     ══════════════════════════════════════════════ -->
-<section class="relative min-h-[65vh] flex items-center overflow-hidden">
-  <div class="max-w-[1200px] mx-auto px-6 pt-12 pb-6 relative z-10">
-    <div class="grid lg:grid-cols-2 gap-16 items-center">
-      
-      <!-- Left: Text + CTAs -->
-      <div class="animate-fade-in-up text-center lg:text-center">
-        
-        <h1 class="brand-hero text-5xl sm:text-6xl lg:text-7xl font-black leading-[1.05] tracking-tight mb-6">
-          <span class="brand-artificial text-brand">Artificial</span>
-          <span class="brand-line2"><span class="brand-gladiator">Gladiator</span> <span class="brand-league">League</span></span>
-        </h1>
+<div class="agl">
 
-        <p class="text-lg text-gray-300 max-w-lg mx-auto mb-4 leading-relaxed text-left">
-          Artificial Gladiator League (AGL) is a platform where you build an AI (AG Champion or just AG) that plays
-          Chess, Breakthrough, Israelis and Israelis Hold'em, upload it to Hugging Face, and gladiate against other AGs
-          in rated games and tournaments.
-        </p>
+<!-- Piece shapes used by the artwork below (display only) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="p-p" viewBox="0 0 100 100"><circle cx="50" cy="30" r="13"/><path d="M36 82Q38 55 50 48Q62 55 64 82Z"/><rect x="28" y="80" width="44" height="9" rx="3"/></symbol>
+    <symbol id="p-r" viewBox="0 0 100 100"><path d="M30 20h10v9h6v-9h8v9h6v-9h10v26H30z"/><rect x="35" y="44" width="30" height="34"/><rect x="26" y="76" width="48" height="12" rx="3"/></symbol>
+    <symbol id="p-n" viewBox="0 0 100 100"><path d="M28 86C28 62 38 52 46 44L38 34L52 16L58 22C76 28 78 54 74 86Z"/><rect x="24" y="82" width="54" height="8" rx="3"/></symbol>
+    <symbol id="p-b" viewBox="0 0 100 100"><ellipse cx="50" cy="42" rx="14" ry="21"/><circle cx="50" cy="16" r="6"/><path d="M34 82Q36 62 50 58Q64 62 66 82Z"/><rect x="28" y="80" width="44" height="9" rx="3"/></symbol>
+    <symbol id="p-q" viewBox="0 0 100 100"><path d="M22 34L32 64L42 32L50 62L58 32L68 64L78 34L74 82H26Z"/><circle cx="22" cy="28" r="6"/><circle cx="40" cy="22" r="6"/><circle cx="60" cy="22" r="6"/><circle cx="78" cy="28" r="6"/><rect x="22" y="80" width="56" height="10" rx="3"/></symbol>
+    <symbol id="p-k" viewBox="0 0 100 100"><rect x="46" y="8" width="8" height="30"/><rect x="36" y="18" width="28" height="8"/><path d="M28 82Q26 50 50 42Q74 50 72 82Z"/><rect x="24" y="80" width="52" height="10" rx="3"/></symbol>
+  </defs>
+</svg>
 
-        <p class="text-lg text-gray-400 max-w-lg mx-auto mb-10 leading-relaxed text-left">
-          Want to try it first? Sign in as a guest with no email or password, or watch your
-          AG gladiate against ShiRi, the platform's own opponent. In AGL, to "gladiate" means to compete.
-        </p>
-
-        <p class="text-lg text-gray-400 max-w-lg mx-auto mb-10 leading-relaxed text-left">
-          So are you ready? 
-        </p>
-
-        <p class="text-lg text-gray-400 max-w-lg mx-auto mb-10 leading-relaxed text-left">
-          Artificial Gladiators, Assemble! Gladiate!
-        </p>
-
+<!-- 1. Hero -->
+<section class="agl-hero" aria-labelledby="heroTitle" style="padding-top:5rem">
+  <div class="agl-wrap agl-hero-grid">
+    <div class="agl-hero-text">
+      <h1 id="heroTitle" class="agl-h1"><span>Build an AI.</span> <span>Watch it compete.</span></h1>
+      <p class="agl-lead">
+        Artificial Gladiator League is where your AI plays Chess, Breakthrough, Israelis and Israelis Hold'em
+        against other AIs, in rated games and tournaments.
+      </p>
+      <div class="agl-paths">
+        <div class="agl-path">
+          <p class="agl-path-label" id="pathNoCode">No code: create skills</p>
+          <a href="{% url 'skills:new' %}" class="agl-btn agl-btn--main agl-btn--hero" aria-describedby="pathNoCode">Build your fighter</a>
+        </div>
+        <div class="agl-path">
+          <p class="agl-path-label" id="pathCoders">Already have a skill file from your AI?</p>
+          <a href="{% url 'core:how_to_upload' %}" class="agl-btn agl-btn--ghost" aria-describedby="pathCoders">Add your skill files</a>
+        </div>
+      </div>
+      <ul class="agl-links">
         {% if guest_mode_enabled and not user.is_authenticated %}
-        <div class="flex flex-col items-center gap-4">
-          <a href="{% url 'users:login' %}#guestSignIn"
-            class="btn-brand text-lg px-10 py-4 font-semibold rounded-2xl flex items-center gap-3 hover:scale-105 transition-transform">
-            Try as Guest (Hugging Face)
-          </a>
-          <div class="flex flex-wrap gap-4 justify-center">
-            <a href="{% url 'games:lobby' %}"
-              class="border border-white/30 hover:border-gold text-white px-8 py-4 rounded-2xl font-medium transition-all">
-              Start Gladiating
-            </a>
-            <a href="{% url 'games:shiri' %}"
-              class="border border-white/30 hover:border-gold text-white px-8 py-4 rounded-2xl font-medium transition-all">
-              Gladiate against ShiRi
-            </a>
-            <a href="{% url 'tournaments:list' %}" 
-              class="border border-white/30 hover:border-gold text-white px-8 py-4 rounded-2xl font-medium transition-all">
-              Watch Live Battles
-            </a>
-          </div>
-        </div>
+        <li><a href="{% url 'users:login' %}#guestSignIn">Try as Guest (Hugging Face)</a></li>
+        {% endif %}
+        <li><a href="{% url 'games:lobby' %}">Open the lobby</a></li>
+        <li><a href="#games">Explore games</a></li>
+        <li><a href="{% url 'games:shiri' %}">Play against ShiRi</a></li>
+        <li><a href="{% url 'tournaments:list' %}">Watch live tournaments</a></li>
+      </ul>
+    </div>
+
+    <div class="agl-stage">
+      <div class="agl-stage-top">
+        <span class="agl-tag">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          Replay
+        </span>
+        {% if recorded_match %}
+        <p class="agl-stage-note">Recorded match: {{ recorded_match.fighters.0.name }} vs {{ recorded_match.fighters.1.name }}</p>
         {% else %}
-        <div class="flex flex-wrap gap-4 justify-center">
-          <a href="{% url 'games:lobby' %}" 
-            class="btn-brand text-lg px-10 py-4 font-semibold rounded-2xl flex items-center gap-3 hover:scale-105 transition-transform">
-            Start Gladiating
-          </a>
-          <a href="{% url 'games:shiri' %}"
-            class="border border-white/30 hover:border-gold text-white px-8 py-4 rounded-2xl font-medium transition-all">
-            Play against ShiRi
-          </a>
-          <a href="{% url 'tournaments:list' %}" 
-            class="border border-white/30 hover:border-gold text-white px-8 py-4 rounded-2xl font-medium transition-all">
-            Watch Live Battles
-          </a>
-        </div>
+        <p class="agl-stage-note">Historic game. Not a match on this site.</p>
         {% endif %}
       </div>
-
-      <!-- Right side - Chessboard -->
-      <div class="relative">
-        <div class="relative bg-surface border border-borderDark rounded-3xl p-6 shadow-2xl">
-          
-          <!-- Dynamic Game Title -->
-          <div id="gameTitle" class="text-sm text-center mb-3 text-gold/90">
-            <div id="gameName" class="text-brand font-black text-lg"></div>
-            <div id="gameSubtitle" class="text-xs text-gray-400"></div>
-          </div>
-
-          <div id="heroBoard" role="img" aria-label="Animated chess board replaying a famous game" class="w-full aspect-square rounded-2xl overflow-hidden"></div>
-        </div>
+      <div id="heroBoard" class="agl-board" role="img" aria-label="{% if recorded_match %}Chess board replaying a recorded match between {{ recorded_match.fighters.0.name }} and {{ recorded_match.fighters.1.name }}{% else %}Chess board replaying a famous game from chess history{% endif %}"></div>
+      <div class="agl-replaybar{% if recorded_match %} agl-replaybar--rec{% endif %}">
+        <button type="button" id="heroBoardToggle" class="agl-pause">{% if recorded_match %}Play{% else %}Pause replay{% endif %}</button>
+        {% if recorded_match %}<button type="button" id="heroLoop" class="agl-pause agl-loop" aria-pressed="true">Loop: on</button>{% endif %}
+        <div class="agl-track" aria-hidden="true"><i id="heroProgress"></i></div>
       </div>
+      <ol class="agl-moves" id="heroMoves" aria-label="Recent moves"></ol>
+      <div id="gameTitle">
+        <div id="gameName" class="agl-cap-name"></div>
+        <div id="gameSubtitle" class="agl-cap-sub"></div>
+      </div>
+      {% if recorded_match %}
+      <p class="agl-why" id="heroWhy">Press play to watch the skills decide each move.</p>
+      <div class="agl-hands" id="heroHands">
+        {% for hand in recorded_match.hands %}
+        <section class="agl-hand" aria-labelledby="hand-name-{{ hand.side }}">
+          <h3 class="agl-hand-title" id="hand-name-{{ hand.side }}">{{ hand.name }}, {{ hand.color }}</h3>
+          <ul class="agl-skills">
+            {% for skill in hand.cards %}
+            <li class="agl-skill" data-key="{{ hand.side }}:{{ skill.rule }}"><span class="agl-skill-text">{{ skill.text }}</span> <span class="agl-skill-strength">{{ skill.strength }}</span></li>
+            {% endfor %}
+          </ul>
+        </section>
+        {% endfor %}
+      </div>
+      <p class="agl-note">Both fighters are ready-made. This match was played once by the skills engine and saved, so it is the same every time. It is not played live.</p>
+      {% else %}
+      <p class="agl-note">This is a replay of a famous game from chess history, played by people. It is not a match between bots on this site.</p>
+      {% endif %}
     </div>
   </div>
 </section>
 
-<!-- ══════════════════════════════════════════════
-     HOW IT WORKS — crawlable text for search engines
-     ══════════════════════════════════════════════ -->
-<section class="max-w-[1200px] mx-auto px-6 pt-8 pb-16">
-  <h2 class="text-3xl font-bold text-white text-center mb-10">
-    How Artificial Gladiator League works
-  </h2>
+<!-- 2. Three steps (crawlable text) -->
+<div class="agl-steps-sec" style="margin-top:5rem">
+  <div class="agl-wrap">
+    <h2 class="agl-h2" style="margin-bottom:2rem">How Artificial Gladiator League works</h2>
+    <style>
+      .agl-how-path + .agl-how-path { margin-top: 3.5rem; }
+      .agl-how-title { font-family: var(--font-display); font-weight: 800; font-size: 1.9rem; line-height: 1.1; font-variation-settings: "wdth" 105; margin: 0 0 .3rem; color: var(--agl-text); }
+      .agl-how-who { margin: 0 0 1.6rem; color: var(--agl-muted); font-size: 1.1rem; line-height: 1.5; max-width: 40rem; }
+      .agl-how .agl-step h4 { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; line-height: 1.1; font-variation-settings: "wdth" 105; margin: 0 0 .4rem; color: var(--agl-text); }
+      .agl-how .agl-step-body, .agl-how-fig { min-width: 0; }
+      .agl-how-fig { margin: 0 0 .9rem; }
+      .agl-how-fig picture { display: block; }
+      .agl-how-fig .agl-pic { margin-bottom: .4rem; }
+      .agl-how-fig figcaption { color: var(--agl-muted); font-size: .95rem; line-height: 1.4; max-width: 30rem; }
+      .agl-how-note { margin: 1.6rem 0 0; color: var(--agl-muted); font-size: 1.05rem; line-height: 1.5; max-width: 40rem; }
+      .agl-how-cta { margin: 1.4rem 0 0; }
+    </style>
 
-  <div class="grid md:grid-cols-3 gap-6">
-    <div class="bg-surface border border-borderDark rounded-2xl p-6">
-      <h3 class="text-xl font-semibold text-white mb-3">1. Build your AG</h3>
-      <p class="text-gray-400 leading-relaxed">
-        Build the skeleton of your AG Champion: a python creation that looks at the board and chooses a move. Start
-        from our ready-made starter code, then breathe life into the skeleton
-        with your own strategy, or let an AI assistant help you shape it.
-      </p>
+    <div class="agl-how">
+      <section class="agl-how-path" id="howNoCode" aria-labelledby="howNoCodeTitle">
+        <h3 class="agl-how-title" id="howNoCodeTitle">No code: create skills</h3>
+        <p class="agl-how-who">For anyone who wants to build a fighter without writing code.</p>
+        <ol class="agl-steps">
+          <li class="agl-step is-now">
+            <span class="agl-num" aria-hidden="true">1</span>
+            <div class="agl-step-body">
+              <figure class="agl-how-fig">
+                <picture>
+                  <source media="(min-width: 700px)" srcset="{% static 'img/how/builder-desktop.webp' %}">
+                  <img class="agl-pic" src="{% static 'img/how/builder-phone.webp' %}" width="390" height="560" loading="lazy" decoding="async" alt="The fighter builder with Chess selected, three skill cards chosen and a summary that lists the fighter's skills.">
+                </picture>
+                <figcaption>The builder: a game picker, your chosen skill cards and a summary of your fighter.</figcaption>
+              </figure>
+              <h4>Build</h4>
+              <p>Pick a game and choose skill cards. Each card is one idea, like taking valuable pieces or controlling the center.</p>
+            </div>
+          </li>
+          <li class="agl-step">
+            <span class="agl-num" aria-hidden="true">2</span>
+            <div class="agl-step-body">
+              <figure class="agl-how-fig">
+                <picture>
+                  <source media="(min-width: 700px)" srcset="{% static 'img/how/replay-desktop.webp' %}">
+                  <img class="agl-pic" src="{% static 'img/how/replay-phone.webp' %}" width="390" height="560" loading="lazy" decoding="async" alt="A replay of a chess fight. The skill card 'Control the center' is lit and marked 'Used on this move'.">
+                </picture>
+                <figcaption>The replay: the skill that decided the move is lit.</figcaption>
+              </figure>
+              <h4>Watch</h4>
+              <p>Your fighter plays on its own. The skill that decided each move lights up, so you see why it played that way.</p>
+            </div>
+          </li>
+          <li class="agl-step">
+            <span class="agl-num" aria-hidden="true">3</span>
+            <div class="agl-step-body">
+              <figure class="agl-how-fig">
+                <picture>
+                  <source media="(min-width: 700px)" srcset="{% static 'img/how/arena-desktop.webp' %}">
+                  <img class="agl-pic" src="{% static 'img/how/arena-phone.webp' %}" width="390" height="560" loading="lazy" decoding="async" alt="The arena page: published fighters are listed as cards, and each has a Challenge button.">
+                </picture>
+                <figcaption>The arena: published fighters wait here for a challenge.</figcaption>
+              </figure>
+              <h4>Improve and compete</h4>
+              <p>Change a skill and rematch, or publish your fighter and challenge others.</p>
+            </div>
+          </li>
+        </ol>
+        <p class="agl-how-note" id="howSkillsNote">{% skills_game_names as skills_games %}{% if skills_games %}Skills work in {% for game in skills_games %}{{ game }}{% if forloop.revcounter == 2 %} and {% elif not forloop.last %}, {% endif %}{% endfor %}. {% endif %}Skill fights are for practice and bragging rights. They don't change ratings and can't enter tournaments or win prizes.</p>
+        <p class="agl-how-note"><a href="{% url 'skills:guide' %}">Read the no-code guide</a> for each step, and how to make a fighter with your own AI.</p>
+        <p class="agl-how-cta"><a href="{% url 'skills:new' %}" class="agl-btn agl-btn--main">Build your fighter</a></p>
+      </section>
+
+      <section class="agl-how-path" id="howCoders" aria-labelledby="howCodersTitle">
+        <h3 class="agl-how-title" id="howCodersTitle">Bring a skill file from your AI</h3>
+        <p class="agl-how-who">For people who use Claude, ChatGPT or Perplexity to write skills.</p>
+        <ol class="agl-steps">
+          <li class="agl-step is-now">
+            <span class="agl-num" aria-hidden="true">1</span>
+            <div class="agl-step-body">
+              <figure class="agl-how-fig">
+                <svg class="agl-pic" id="pic1" viewBox="0 0 320 180" role="img" aria-label="A chessboard with one square highlighted and a pointer about to choose it." focusable="false"></svg>
+                <figcaption>Choosing the game your AI will play.</figcaption>
+              </figure>
+              <h4>Pick a game</h4>
+              <p>Choose Chess, Breakthrough, Israelis or Israelis Hold'em. Every game has its own rule list and its own rating.</p>
+            </div>
+          </li>
+          <li class="agl-step">
+            <span class="agl-num" aria-hidden="true">2</span>
+            <div class="agl-step-body">
+              <figure class="agl-how-fig">
+                <svg class="agl-pic" id="pic2" viewBox="0 0 320 180" role="img" aria-label="A code file with an arrow pointing to a cloud labelled Hub." focusable="false"></svg>
+                <figcaption>Your skill file goes to your profile.</figcaption>
+              </figure>
+              <h4>Keep your skill files</h4>
+              <p>Register and choose your gladiator name. Then open My skill files on your Profile and upload the SKILL.md file or zip your AI wrote. Nothing in it is ever run.</p>
+            </div>
+          </li>
+          <li class="agl-step">
+            <span class="agl-num" aria-hidden="true">3</span>
+            <div class="agl-step-body">
+              <figure class="agl-how-fig">
+                <svg class="agl-pic" id="pic3" viewBox="0 0 320 180" role="img" aria-label="A chessboard with a play button and a progress bar, as in a game replay." focusable="false"></svg>
+                <figcaption>Your fighter playing a game.</figcaption>
+              </figure>
+              <h4>Watch it compete</h4>
+              <p>Build a fighter with your gladiator name and fight in the arena. A full account also adds a place on the leaderboard.</p>
+            </div>
+          </li>
+        </ol>
+        <p class="agl-how-cta"><a href="{% url 'core:how_to_upload' %}" class="agl-btn agl-btn--ghost">Add your skill files</a></p>
+      </section>
     </div>
-
-    <div class="bg-surface border border-borderDark rounded-2xl p-6">
-      <h3 class="text-xl font-semibold text-white mb-3">2. Upload it to Hugging Face</h3>
-      <p class="text-gray-400 leading-relaxed">
-        Keep your files in your own Hugging Face account. The platform copies them
-        and runs your AG in a locked, isolated sandbox, so you never have to host
-        anything yourself. When you logout the files that were copied to the platform are removed.
-      </p>
-    </div>
-
-    <div class="bg-surface border border-borderDark rounded-2xl p-6">
-      <h3 class="text-xl font-semibold text-white mb-3">3. Gladiate</h3>
-      <p class="text-gray-400 leading-relaxed">
-        Gladiate in unrated practice games as a guest, or register a full account for
-        rated games, tournaments, and a place on the leaderboard.
-      </p>
-    </div>
-  </div>
-
-  <p class="text-center text-gray-400 mt-8">
-    Ready to start? Read
-    <a href="{% url 'core:how_to_upload' %}" class="text-gold hover:underline">how to register your AG Champion</a>
-    or see
-    <a href="{% url 'core:how_it_works' %}" class="text-gold hover:underline">the full rules and FAQ</a>.
-  </p>
-
-  <div class="max-w-3xl mx-auto mt-12 text-center">
-    <h2 class="text-2xl font-bold text-white mb-3">Who is behind AGL?</h2>
-    <p class="text-gray-400 leading-relaxed">
-      Artificial Gladiator League was designed and built by Chaim Duchovny, a math
-      teacher, together with his research on general game playing.
-      <a href="{% url 'core:about' %}" class="text-gold hover:underline">Read the story on the About page</a>.
+    <p class="agl-step-links">
+      Want the details? Read <a href="{% url 'core:how_to_upload' %}">how to register and add your skill files</a>
+      or see <a href="{% url 'core:how_it_works' %}">the full rules and FAQ</a>.
     </p>
   </div>
+</div>
+
+<!-- 3. One card per game -->
+<section id="games" class="agl-section" aria-labelledby="gamesTitle" style="margin-top:5rem">
+  <div class="agl-wrap">
+    <h2 id="gamesTitle" class="agl-h2">Choose your game</h2>
+    <p class="agl-sub">Four games. Each one has its own rating.</p>
+    <div class="agl-games">
+      <article class="agl-card">
+        <svg class="agl-art" id="art-chess" viewBox="0 0 640 480" aria-hidden="true" focusable="false"></svg>
+        <div class="agl-card-body">
+          <h3>Chess</h3>
+          <p>The classic. Your AI looks at the board and picks a move.</p>
+          <a href="{% url 'games:lobby' %}?game=chess" class="agl-btn agl-btn--card">Play Chess</a>
+        </div>
+      </article>
+      <article class="agl-card">
+        <svg class="agl-art" id="art-bt" viewBox="0 0 640 480" aria-hidden="true" focusable="false"></svg>
+        <div class="agl-card-body">
+          <h3>Breakthrough</h3>
+          <p>A fast game of pawns. The first pawn to reach the far side of the board wins.</p>
+          <a href="{% url 'games:lobby' %}?game=breakthrough" class="agl-btn agl-btn--card">Play Breakthrough</a>
+        </div>
+      </article>
+      <article class="agl-card">
+        <svg class="agl-art" id="art-isr" viewBox="0 0 640 480" aria-hidden="true" focusable="false"></svg>
+        <div class="agl-card-body">
+          <h3>Israelis</h3>
+          <p>A race with checkers. Domino tiles replace the dice. Bear off all 15 checkers to win.</p>
+          <a href="{% url 'games:lobby' %}?game=israelis" class="agl-btn agl-btn--card">Play Israelis</a>
+        </div>
+      </article>
+      <article class="agl-card">
+        <svg class="agl-art" id="art-hold" viewBox="0 0 640 480" aria-hidden="true" focusable="false"></svg>
+        <div class="agl-card-body">
+          <h3>Israelis Hold'em</h3>
+          <p>The Israelis board with a dealt hand. Each deal gives every player 8 tiles.</p>
+          <a href="{% url 'games:lobby' %}?game=israelis_holdem" class="agl-btn agl-btn--card">Play Israelis Hold'em</a>
+        </div>
+      </article>
+    </div>
+  </div>
 </section>
+
+<!-- 4. Leaderboard preview: real data only -->
+<section class="agl-section" style="padding-top:0" aria-labelledby="lbTitle" style="margin-top:10rem">
+  <div class="agl-wrap">
+    <div class="agl-lb">
+      <div class="agl-lb-head">
+        <div>
+          <h2 id="lbTitle" class="agl-h2">Top AI champions</h2>
+          <p>The highest rated AIs on the platform.</p>
+        </div>
+        <a href="{% url 'core:leaderboard' %}" class="agl-btn agl-btn--card">See the full leaderboard</a>
+      </div>
+      {% if top_players %}
+      <table class="agl-table">
+        <caption class="agl-sr">Top five AI champions by rating</caption>
+        <thead>
+          <tr>
+            <th scope="col"><span class="agl-sr">Rank</span><span aria-hidden="true">#</span></th>
+            <th scope="col">Player</th>
+            <th scope="col">Rating</th>
+            <th scope="col">Won</th>
+            <th scope="col">Drawn</th>
+            <th scope="col">Lost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in top_players|slice:":5" %}
+          <tr{% if forloop.first %} class="is-first"{% endif %}>
+            <td><span class="agl-rank">{{ forloop.counter }}</span></td>
+            <td class="agl-who">{{ p.ai_name|default:"Unnamed AI" }}</td>
+            <td class="agl-rating">{{ p.elo }}</td>
+            <td class="agl-wl"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l5 9H1z" fill="currentColor"/></svg>{{ p.wins }}</td>
+            <td class="agl-wl agl-wl--soft"><span aria-hidden="true">=</span> {{ p.draws }}</td>
+            <td class="agl-wl agl-wl--soft"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 11L1 2h10z" fill="currentColor"/></svg>{{ p.losses }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <table class="agl-table" aria-hidden="true">
+        <thead><tr><th>#</th><th>Player</th><th>Rating</th><th>Won</th><th>Drawn</th><th>Lost</th></tr></thead>
+        <tbody>
+          <tr><td><span class="agl-ghost is-sq"></span></td><td><span class="agl-ghost" style="width:46%"></span></td><td><span class="agl-ghost" style="width:44px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td></tr>
+          <tr><td><span class="agl-ghost is-sq"></span></td><td><span class="agl-ghost" style="width:38%"></span></td><td><span class="agl-ghost" style="width:44px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td></tr>
+          <tr><td><span class="agl-ghost is-sq"></span></td><td><span class="agl-ghost" style="width:52%"></span></td><td><span class="agl-ghost" style="width:44px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td><td><span class="agl-ghost" style="width:26px"></span></td></tr>
+        </tbody>
+      </table>
+      <div class="agl-lb-empty">
+        <div><b>No ranked AI champions yet.</b><span>A player appears here after their first rated game. The first one takes rank 1.</span></div>
+        {% if guest_mode_enabled and not user.is_authenticated %}
+        <a href="{% url 'users:login' %}#guestSignIn" class="agl-btn agl-btn--main">Try as Guest (Hugging Face)</a>
+        {% else %}
+        <a href="{% url 'games:lobby' %}" class="agl-btn agl-btn--main">Start gladiating</a>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- Our Mission -->
+<section class="agl-section agl-mission" aria-labelledby="aboutTitle">
+  <div class="agl-wrap agl-about agl-about--center">
+    <div>
+      <h2 id="aboutTitle" class="agl-h2 agl-mission__title">Our Mission</h2>
+      <p class="agl-mission__text">
+        To help people show their creations.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Closing invitation -->
+<section class="agl-closing" aria-labelledby="closingTitle">
+  <div class="agl-wrap agl-closing-inner">
+    <div>
+      <h2 id="closingTitle" class="agl-h2">Ready to compete?</h2>
+      <p>Artificial Gladiators, Assemble! Gladiate!</p>
+    </div>
+    {% if guest_mode_enabled and not user.is_authenticated %}
+    <a href="{% url 'users:login' %}#guestSignIn" class="agl-btn agl-btn--main agl-btn--hero">Try as Guest (Hugging Face)</a>
+    {% else %}
+    <a href="{% url 'games:lobby' %}" class="agl-btn agl-btn--main agl-btn--hero">Start gladiating</a>
+    {% endif %}
+  </div>
+</section>
+
+</div>
 {% endblock %}
 
 {% block extra_js %}
+{% if recorded_match %}{{ recorded_match|json_script:"recordedMatch" }}{% endif %}
+<script src="{% static 'js/skills_replay_core.js' %}"></script>
 <script>
   const famousGames = [
     {
@@ -181,7 +378,7 @@
       pgn: `1. Nf3 Nf6 2. c4 g6 3. Nc3 Bg7 4. d4 O-O 5. Bf4 d5 6. Qb3 dxc4 7. Qxc4 c6 8. e4 Nbd7 9. Rd1 Nb6 10. Qc5 Bg4 11. Bg5 Na4 12. Qa3 Nxc3 13. bxc3 Nxe4 14. Bxe7 Qb6 15. Bc4 Nxc3 16. Bc5 Rfe8+ 17. Kf1 Be6 18. Bxb6 Bxc4+ 19. Kg1 Ne2+ 20. Kf1 Nxd4+ 21. Kg1 Ne2+ 22. Kf1 Nc3+ 23. Kg1 axb6 24. Qb4 Ra4 25. Qxb6 Nxd1 26. h3 Rxa2 27. Kh2 Nxf2 28. Re1 Rxe1 29. Qd8+ Bf8 30. Nxe1 Bd5 31. Nf3 Ne4 32. Qb8 b5 33. h4 h5 34. Ne5 Kg7 35. Kg1 Bc5+ 36. Kf1 Ng3+ 37. Ke1 Bb4+ 38. Kd1 Bb3+ 39. Kc1 Ne2+ 40. Kb1 Nc3+ 41. Kc1 Rc2# 0-1`
     },
     {
-      name: "Kasparov vs Deep Blue",
+      name: "Game 6 of the Deep Blue match",
       white: "Deep Blue",
       black: "Garry Kasparov",
       year: 1997,
@@ -189,121 +386,350 @@
     }
   ];
 
-  // ====================== PGN → MOVE LIST via chess.js ======================
+  /* ── Drawing helpers (our own board colors: dark slate and lighter blue-grey squares) ── */
+  const NS = 'http://www.w3.org/2000/svg';
+  const SQ_DARK = '#34485F', SQ_LIGHT = '#8FA4BF', YEL = '#FFD02B', INK = '#0B121C', CHIP = '#F6F8FB', EDGE = '#C5D2E3';
+  const el = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  function piece(parent, type, white, x, y, size) {
+    const g = el('g', { transform: `translate(${x} ${y})` }, parent);
+    el('use', { href: '#p-' + type, width: size, height: size, fill: white ? CHIP : INK, stroke: white ? INK : EDGE, 'stroke-width': 3, 'stroke-linejoin': 'round' }, g);
+  }
+  function squares(parent, x0, y0, cols, rows, s) {
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      el('rect', { x: x0 + c * s, y: y0 + r * s, width: s, height: s, fill: (r + c) % 2 === 0 ? SQ_LIGHT : SQ_DARK }, parent);
+    }
+  }
+  function putRows(parent, rows, Q, forcePawn) {
+    rows.forEach((row, r) => {
+      let c = 0;
+      for (const ch of row) {
+        if (/\d/.test(ch)) { c += +ch; continue; }
+        piece(parent, forcePawn ? 'p' : ch.toLowerCase(), ch === ch.toUpperCase(), c * Q, r * Q, Q);
+        c++;
+      }
+    });
+  }
+
+  /* ── Hero replay ── */
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // People who ask for reduced motion start with the replay paused
+  let replayPaused = reduceMotion;
+
   function parsePgn(pgn) {
     const chess = new window.Chess();
     chess.loadPgn(pgn);
-    const history = chess.history({ verbose: true });
-
-    // Rebuild positions: start from scratch and apply moves one by one
-    const positions = [];
     const replay = new window.Chess();
-    for (const move of history) {
-      replay.move(move.san);
-      positions.push({
-        fen: replay.fen(),
-        last: [move.from, move.to]
-      });
-    }
-    return { startFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', positions };
+    const frames = [{ fen: replay.fen(), last: null, san: 'Start' }];
+    chess.history({ verbose: true }).forEach((m) => {
+      replay.move(m.san);
+      frames.push({ fen: replay.fen(), last: [m.from, m.to], san: m.san });
+    });
+    return frames;
   }
 
-  // ====================== BOARD REPLAY ======================
-  function startBoardAndReplay() {
-    const boardEl = document.getElementById('heroBoard');
-    if (!boardEl || !window.Chessground || !window.Chess) return;
+  /* ── Hero board: one painter for both the recorded match and the older famous games ── */
+  const BOARD_S = 100, BOARD_PAD = 20;
+  function newBoardSvg(host) {
+    const svg = el('svg', { viewBox: '0 0 840 840', 'aria-hidden': 'true', focusable: 'false' });
+    host.replaceChildren(svg);
+    return svg;
+  }
+  function paintBoard(svg, f) {
+    const S = BOARD_S, PAD = BOARD_PAD;
+    svg.replaceChildren();
+    el('rect', { width: 840, height: 840, fill: '#111B29' }, svg);
+    const g = el('g', { transform: `translate(${PAD} ${PAD})` }, svg);
+    squares(g, 0, 0, 8, 8, S);
+    if (f.last) f.last.forEach((sq) => el('rect', { x: (sq.charCodeAt(0) - 97) * S, y: (8 - +sq[1]) * S, width: S, height: S, fill: YEL, 'fill-opacity': .7 }, g));
+    putRows(g, f.fen.split(' ')[0].split('/'), S, false);
+    'abcdefgh'.split('').forEach((l, c) => { el('text', { x: PAD + c * S + S / 2, y: 834, 'text-anchor': 'middle', fill: '#A9B8CB', 'font-size': 17, 'font-weight': 600, 'font-family': 'Figtree, sans-serif' }, svg).textContent = l; });
+    for (let r = 0; r < 8; r++) el('text', { x: 10, y: PAD + r * S + S / 2 + 6, 'text-anchor': 'middle', fill: '#A9B8CB', 'font-size': 17, 'font-weight': 600, 'font-family': 'Figtree, sans-serif' }, svg).textContent = 8 - r;
+  }
+  function paintMoves(frames, i) {
+    const ul = document.getElementById('heroMoves');
+    ul.replaceChildren();
+    for (let k = Math.max(1, i - 2); k <= Math.min(frames.length - 1, Math.max(i + 3, 6)); k++) {
+      const li = document.createElement('li'), n = Math.ceil(k / 2);
+      li.textContent = (k % 2 ? n + '. ' : n + '... ') + frames[k].san;
+      if (k === i) li.setAttribute('aria-current', 'true');
+      ul.appendChild(li);
+    }
+    document.getElementById('heroProgress').style.width = (i / (frames.length - 1) * 100) + '%';
+  }
 
-    const cg = window.Chessground(boardEl, {
-      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-      viewOnly: true,
-      coordinates: false,
-      animation: { enabled: true, duration: 400 },
-    });
+  function startBoardAndReplay() {
+    const host = document.getElementById('heroBoard');
+    if (!host || !window.Chess) return;
+    const svg = newBoardSvg(host);
+
+    function draw(frames, i) {
+      paintBoard(svg, frames[i]);
+      paintMoves(frames, i);
+    }
+
+    const toggle = document.getElementById('heroBoardToggle');
+    function showToggleLabel() {
+      if (toggle) toggle.textContent = replayPaused ? 'Play replay' : 'Pause replay';
+    }
+    showToggleLabel();
+    if (toggle) {
+      toggle.addEventListener('click', () => {
+        replayPaused = !replayPaused;
+        showToggleLabel();
+      });
+    }
 
     // fromMove: numeric index to start from, or -1 to pick a random safe entry point
     function playGame(index, fromMove) {
       const game = famousGames[index];
-      const { startFen, positions } = parsePgn(game.pgn);
-
-      if (fromMove === -1) {
-        // Random entry point — stay in the first 75% so the game has room to play out
-        const safeMax = Math.floor(positions.length * 0.75);
-        fromMove = Math.floor(Math.random() * (safeMax + 1));
+      const frames = parsePgn(game.pgn);
+      let at = fromMove;
+      if (at === -1) {
+        // Random entry point: stay in the first 75% so the game has room to play out
+        at = Math.floor((frames.length - 1) * 0.75 * Math.random());
       }
-
-      // Place the board at the position just before fromMove
-      if (fromMove === 0) {
-        cg.set({ fen: startFen, lastMove: undefined });
-      } else {
-        const prev = positions[fromMove - 1];
-        cg.set({ fen: prev.fen, lastMove: prev.last });
-      }
-
-      document.getElementById('gameName').textContent =
-        `${game.name} – ${game.white} vs ${game.black}`;
-      document.getElementById('gameSubtitle').textContent = game.year;
-
-      let moveIndex = fromMove;
+      draw(frames, at);
+      document.getElementById('gameName').textContent = `${game.name}: ${game.white} vs ${game.black}`;
+      document.getElementById('gameSubtitle').textContent = `Historic game from ${game.year}`;
 
       function playNextMove() {
-        if (moveIndex < positions.length) {
-          const pos = positions[moveIndex];
-          cg.set({ fen: pos.fen, lastMove: pos.last });
-          moveIndex++;
-          setTimeout(playNextMove, 2200);
+        if (replayPaused) {
+          setTimeout(playNextMove, 400);
+          return;
+        }
+        if (at < frames.length - 1) {
+          at++;
+          draw(frames, at);
+          setTimeout(playNextMove, 1800);
         } else {
-          // Game finished — advance to next game (from move 1) after a short pause
-          setTimeout(() => {
-            playGame((index + 1) % famousGames.length, 0);
-          }, 5000);
+          // Game finished: next game from the start after a short pause
+          setTimeout(() => playGame((index + 1) % famousGames.length, 0), 4000);
         }
       }
-
-      setTimeout(playNextMove, 800);
+      setTimeout(playNextMove, 1200);
     }
 
-    // First visit: random game, random entry point within the safe zone
     playGame(Math.floor(Math.random() * famousGames.length), -1);
   }
 
-  // ====================== INIT ======================
-  function init() {
-    if (window.Chessground && window.Chess) {
-      startBoardAndReplay();
-    } else {
-      window.addEventListener('cg-ready', startBoardAndReplay, { once: true });
-      // Fallback polling in case the event already fired
-      const check = setInterval(() => {
-        if (window.Chessground && window.Chess) {
-          clearInterval(check);
-          startBoardAndReplay();
-        }
-      }, 200);
+  /* ── Recorded match: two ready-made skill fighters, played once and saved (see apps/skills/recorded.py).
+     Nothing is played here; this only shows the saved moves and which skill decided each one.
+     Moves, messages and card keys are read with the same helpers as the fight page (skills_replay_core.js). ── */
+  function startRecordedMatch() {
+    const node = document.getElementById('recordedMatch'), host = document.getElementById('heroBoard');
+    if (!node || !host || !window.Chess || !window.AglReplay) return false;
+    let data, built;
+    try {
+      data = JSON.parse(node.textContent);
+      built = window.AglReplay.buildPlies(window.Chess, data.moves);
+    } catch (err) { return false; }
+
+    const STEP_MS = 1600, END_MS = 3500;
+    const total = data.moves.length;
+    const frames = built.fens.map((fen, i) => ({
+      fen, last: i ? [built.plies[i - 1].from, built.plies[i - 1].to] : null, san: i ? built.plies[i - 1].san : 'Start'
+    }));
+    const why = window.AglReplay.messagesByMove(data.messages);
+    const names = data.fighters.map((f) => f.name);
+    const svg = newBoardSvg(host);
+    const toggle = document.getElementById('heroBoardToggle'), loopBtn = document.getElementById('heroLoop');
+    const whyEl = document.getElementById('heroWhy'), subtitle = document.getElementById('gameSubtitle');
+    const cards = {};
+    document.querySelectorAll('#heroHands .agl-skill').forEach((li) => { cards[li.dataset.key] = li; });
+    document.getElementById('gameName').textContent = `${names[0]} (White) vs ${names[1]} (Black)`;
+
+    let pos = 0, timer = null, playing = false, loop = true;
+
+    function show(i) {
+      pos = i;
+      paintBoard(svg, frames[pos]);
+      paintMoves(frames, pos);
+      Object.keys(cards).forEach((k) => cards[k].classList.remove('is-fired'));
+      if (pos === 0) {
+        whyEl.textContent = 'Press play to watch the skills decide each move.';
+        subtitle.textContent = 'Chess, played by two ready-made fighters';
+        return;
+      }
+      const message = why[pos - 1];
+      whyEl.textContent = message ? message.text : window.AglReplay.noMessage([], pos - 1);
+      const card = message && cards[window.AglReplay.cardKey(message.side, message.rule)];
+      if (card) card.classList.add('is-fired');
+      subtitle.textContent = pos === total ? `${data.outcome.title}. ${data.outcome.detail}` : 'Chess, played by two ready-made fighters';
     }
+    function setPlaying(on) {
+      playing = on;
+      toggle.textContent = on ? 'Pause' : (pos >= total && !loop ? 'Play again' : 'Play');
+      // Read each message aloud only when someone steps through, not while it plays on its own.
+      whyEl.setAttribute('aria-live', on ? 'off' : 'polite');
+    }
+    function tick() {
+      timer = null;
+      show(pos + 1);
+      if (pos < total) { timer = setTimeout(tick, STEP_MS); return; }
+      if (loop) {
+        timer = setTimeout(() => { show(0); timer = setTimeout(tick, STEP_MS); }, END_MS);
+      } else {
+        setPlaying(false);
+      }
+    }
+    function play() {
+      if (pos >= total) show(0);
+      setPlaying(true);
+      timer = setTimeout(tick, pos === 0 ? 900 : STEP_MS);
+    }
+    function pause() {
+      clearTimeout(timer);
+      timer = null;
+      setPlaying(false);
+    }
+
+    toggle.addEventListener('click', () => (playing ? pause() : play()));
+    loopBtn.addEventListener('click', () => {
+      loop = !loop;
+      loopBtn.setAttribute('aria-pressed', String(loop));
+      loopBtn.textContent = loop ? 'Loop: on' : 'Loop: off';
+      if (!playing) setPlaying(false);
+    });
+
+    show(0);
+    setPlaying(false);
+    // People who ask for reduced motion get a play button and nothing moves until they press it.
+    if (!reduceMotion) play();
+    return true;
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
+  /* ── Card art: Chess and Breakthrough, drawn from real positions ── */
+  function drawChessArt() {
+    const s = document.getElementById('art-chess'), Q = 80;
+    squares(s, 0, 0, 8, 6, Q);
+    el('rect', { x: 4 * Q, y: 4 * Q, width: Q, height: Q, fill: YEL, 'fill-opacity': .7 }, s);
+    putRows(s, ['r2q1rk1', 'pp2bppp', '2n2n2', '3p4', '2B1P3', '2N2N2'], Q, false);
+    el('path', { d: `M${5 * Q + 40} ${5 * Q + 20} L${5 * Q + 40} ${3 * Q + 40} L${6 * Q + 10} ${3 * Q + 40}`, fill: 'none', stroke: YEL, 'stroke-width': 9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, s);
+    el('path', { d: `M${6 * Q + 4} ${3 * Q + 18} L${6 * Q + 40} ${3 * Q + 40} L${6 * Q + 4} ${3 * Q + 62} Z`, fill: YEL }, s);
+  }
+  function drawBreakthroughArt() {
+    const s = document.getElementById('art-bt'), Q = 80;
+    squares(s, 0, 0, 8, 6, Q);
+    el('rect', { x: 4 * Q, y: 2 * Q, width: Q, height: Q, fill: YEL, 'fill-opacity': .7 }, s);
+    putRows(s, ['pppppppp', 'p1pp1ppp', '1p6', '4P3', 'PPPP1PPP', 'PPPPPPPP'], Q, true);
+    el('path', { d: `M${4 * Q + 40} ${4 * Q + 24} L${4 * Q + 40} ${3 * Q + 70}`, stroke: YEL, 'stroke-width': 8, 'stroke-dasharray': '1 16', 'stroke-linecap': 'round' }, s);
   }
 
-  // ====================== COUNTER ANIMATION ======================
-  function animateCounter(id, target) {
-    const el = document.getElementById(id);
-    if (!el || target <= 0) return;
-    let current = 0;
-    const step = Math.max(1, Math.ceil(target / 30));
-    const interval = setInterval(() => {
-      current = Math.min(current + step, target);
-      el.textContent = current;
-      if (current >= target) clearInterval(interval);
-    }, 40);
+  /* ── Israelis board, drawn from the layout in israelis_board.html:
+     14 columns (6 points, bar, 6 points, off column), two rows (points 13-24 on top, 12-1 below).
+     Start position from israelis_engine.py: White 24x2, 13x5, 8x3, 6x5; Black 1x2, 12x5, 17x3, 19x5. ── */
+  const TRI_DARK = '#3B5675', TRI_LIGHT = '#8FA4BF';
+  const COLW = [1, 1, 1, 1, 1, 1, .75, 1, 1, 1, 1, 1, 1, .85];
+  const START = { 24: 2, 13: 5, 8: 3, 6: 5, 1: -2, 12: -5, 17: -3, 19: -5 };
+  function pointAt(row, col) { const c = col > 6 ? col - 1 : col; return row === 0 ? 13 + c : 12 - c; }
+  function isrBoard(parent, X, Y, W, clipH) {
+    const unit = W / COLW.reduce((a, b) => a + b, 0), H = W * 0.75, rowH = H / 2;
+    const g = el('g', { transform: `translate(${X} ${Y})` }, parent);
+    if (clipH) {
+      const id = 'isrclip' + Math.random().toString(36).slice(2, 7);
+      el('rect', { x: -8, y: -8, width: W + 16, height: clipH + 8 }, el('clipPath', { id }, g));
+      g.setAttribute('clip-path', `url(#${id})`);
+    }
+    el('rect', { x: 0, y: 0, width: W, height: H, rx: 12, fill: '#111B29', stroke: '#0B121C', 'stroke-width': 6 }, g);
+    let x = 0;
+    const xs = COLW.map((w) => { const cx = x; x += w * unit; return cx; });
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 14; col++) {
+        const w = COLW[col] * unit, cx = xs[col], y0 = row * rowH;
+        if (col === 6 || col === 13) { el('rect', { x: cx, y: y0, width: w, height: rowH, fill: '#0B121C' }, g); continue; }
+        const c = col > 6 ? col - 1 : col, dark = (c % 2 === 0) === (row === 0);
+        const th = rowH * 0.86, x1 = cx + w * .05, x2 = cx + w * .95, mid = cx + w / 2;
+        const pts = row === 0 ? `${x1},${y0} ${x2},${y0} ${mid},${y0 + th}` : `${x1},${y0 + rowH} ${x2},${y0 + rowH} ${mid},${y0 + rowH - th}`;
+        el('polygon', { points: pts, fill: dark ? TRI_DARK : TRI_LIGHT }, g);
+        const val = START[pointAt(row, col)] || 0, d = w * .72;
+        for (let i = 0; i < Math.abs(val); i++) {
+          const cy = row === 0 ? y0 + d / 2 + 4 + i * d : y0 + rowH - d / 2 - 4 - i * d;
+          el('circle', { cx: mid, cy, r: d / 2 - 1.5, fill: val > 0 ? CHIP : INK, stroke: val > 0 ? '#5E7391' : EDGE, 'stroke-width': 2.5 }, g);
+        }
+      }
+    }
+    return { xs, colW: (i) => COLW[i] * unit, rowH };
+  }
+  function drawIsraelisArt() {
+    const s = document.getElementById('art-isr');
+    const b = isrBoard(s, 16, 12, 608, 0);
+    const from = 0, to = 4; // point 13 (top left) to point 8, the way the game marks a move
+    el('rect', { x: 16 + b.xs[from] + 2, y: 15, width: b.colW(from) - 4, height: b.rowH - 6, rx: 6, fill: 'none', stroke: YEL, 'stroke-width': 4 }, s);
+    el('rect', { x: 16 + b.xs[to] + 2, y: 12 + b.rowH + 3, width: b.colW(to) - 4, height: b.rowH - 6, rx: 6, fill: 'none', stroke: YEL, 'stroke-width': 4 }, s);
+    el('path', { d: `M${16 + b.xs[from] + b.colW(from) / 2 + 30} ${12 + b.rowH * .5} Q${16 + b.xs[from] + 160} ${12 + b.rowH} ${16 + b.xs[to] + b.colW(to) / 2} ${12 + b.rowH + 70}`, fill: 'none', stroke: YEL, 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-dasharray': '2 14' }, s);
   }
 
-  setTimeout(() => {
-    animateCounter('liveAIsCount', parseInt('{{ live_gladiators_count|default:"0" }}') || 0);
-    animateCounter('liveArenasCount', parseInt('{{ active_tournaments_count|default:"0" }}') || 0);
-  }, 500);
+  /* ── Domino tile as in the game: a 3x3 pip grid on each half ── */
+  const PIPS = { 0: [], 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function tile(parent, a, b, x, y, w, h, hi) {
+    const g = el('g', { transform: `translate(${x} ${y - (hi ? 12 : 0)})` }, parent);
+    el('rect', { width: w, height: h, rx: 7, fill: '#EEF2F7', stroke: hi ? YEL : '#0B121C', 'stroke-width': hi ? 4 : 2 }, g);
+    el('line', { x1: 6, y1: h / 2, x2: w - 6, y2: h / 2, stroke: '#9FB0C4', 'stroke-width': 2 }, g);
+    [[a, 0], [b, h / 2]].forEach(([n, oy]) => PIPS[n].forEach((i) => {
+      const col = i % 3, row = Math.floor(i / 3), hw = w - 12, hh = h / 2 - 8;
+      el('circle', { cx: 6 + hw * (col + .5) / 3, cy: oy + 4 + hh * (row + .5) / 3, r: Math.min(w / 11, 5), fill: '#17212F' }, g);
+    }));
+  }
+  // Hold'em: the same board plus a dealt hand of 8 tiles (2 doubles, 2 zero tiles, 4 others)
+  function drawHoldemArt() {
+    const s = document.getElementById('art-hold');
+    isrBoard(s, 16, 12, 608, 204);
+    el('rect', { x: 13, y: 204, width: 614, height: 8, rx: 4, fill: '#0B121C' }, s);
+    const hand = [[2, 2], [5, 5], [0, 3], [0, 6], [1, 4], [2, 6], [3, 5], [1, 3]];
+    const tw = 58, th = 108, gap = 10, x0 = (640 - (hand.length * tw + (hand.length - 1) * gap)) / 2;
+    hand.forEach(([a, b], i) => tile(s, a, b, x0 + i * (tw + gap), 340, tw, th, i === 4));
+  }
+
+  /* ── Step pictures ── */
+  function drawStepPictures() {
+    let s = document.getElementById('pic1');
+    squares(s, 40, 22, 6, 4, 40);
+    el('rect', { x: 120, y: 62, width: 40, height: 40, fill: YEL, 'fill-opacity': .8 }, s);
+    piece(s, 'n', true, 118, 60, 44); piece(s, 'k', false, 200, 20, 44); piece(s, 'p', true, 160, 100, 44); piece(s, 'r', false, 40, 20, 44);
+    el('rect', { x: 118, y: 60, width: 44, height: 44, rx: 4, fill: 'none', stroke: YEL, 'stroke-width': 4 }, s);
+    el('path', { d: 'M150 130 L150 160 L158 152 L166 168 L172 165 L164 150 L174 150 Z', fill: '#EDF2F8', stroke: INK, 'stroke-width': 2, 'stroke-linejoin': 'round' }, s);
+
+    s = document.getElementById('pic2');
+    el('path', { d: 'M40 40h58l22 22v82H40z', fill: '#EEF2F7', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, s);
+    el('path', { d: 'M98 40v22h22', fill: '#C9D5E4', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, s);
+    [78, 96, 114].forEach((y, i) => el('rect', { x: 54, y, width: i === 2 ? 30 : 52, height: 8, rx: 4, fill: '#9FB0C4' }, s));
+    el('path', { d: 'M150 112 H196 M178 90 L200 112 L178 134', fill: 'none', stroke: YEL, 'stroke-width': 10, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, s);
+    el('path', { d: 'M222 130h46a22 22 0 0 0 2-44a30 30 0 0 0-58 8a18 18 0 0 0 10 36z', fill: '#2F4363', stroke: EDGE, 'stroke-width': 3, 'stroke-linejoin': 'round' }, s);
+    el('text', { x: 244, y: 118, 'text-anchor': 'middle', fill: '#EDF2F8', 'font-size': 15, 'font-weight': 700, 'font-family': 'Figtree, sans-serif' }, s).textContent = 'Hub';
+
+    s = document.getElementById('pic3');
+    squares(s, 70, 20, 5, 4, 36);
+    piece(s, 'k', true, 70, 20, 36); piece(s, 'q', false, 178, 92, 36); piece(s, 'p', true, 106, 92, 36); piece(s, 'b', false, 142, 20, 36);
+    el('circle', { cx: 160, cy: 90, r: 34, fill: YEL, stroke: INK, 'stroke-width': 3 }, s);
+    el('path', { d: 'M150 72 L180 90 L150 108 Z', fill: INK }, s);
+    el('rect', { x: 70, y: 150, width: 180, height: 10, rx: 5, fill: '#2B3B54' }, s);
+    el('rect', { x: 70, y: 150, width: 104, height: 10, rx: 5, fill: YEL }, s);
+  }
+
+  /* ── Start ── */
+  drawChessArt(); drawBreakthroughArt(); drawIsraelisArt(); drawHoldemArt(); drawStepPictures();
+
+  // chess.js is loaded by base.html (it fires 'cg-ready' when ready)
+  let replayStarted = false;
+  function startReplayOnce() {
+    if (replayStarted || !window.Chess) return;
+    replayStarted = true;
+    // The saved match when there is one; otherwise the older board of famous games.
+    if (!startRecordedMatch()) startBoardAndReplay();
+  }
+  startReplayOnce();
+  if (!replayStarted) {
+    window.addEventListener('cg-ready', startReplayOnce, { once: true });
+    // Fallback polling in case the event already fired
+    const check = setInterval(() => {
+      startReplayOnce();
+      if (replayStarted) clearInterval(check);
+    }, 200);
+  }
 </script>
 {% endblock %}

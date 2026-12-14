@@ -33,8 +33,12 @@ def _find_fighter_text(text: str) -> str | None:
     return text[first:last + 1] if first != -1 and last > first else None
 
 
-def read_pasted_answer(text) -> dict:
-    """Return the validated fighter from a pasted answer. Raises SkillValidationError."""
+def read_pasted_answer(text, *, validate: bool = True) -> dict:
+    """Return the fighter from a pasted answer, validated unless ``validate`` is False.
+
+    Raises SkillValidationError. ``validate=False`` lets the caller fix up the name (the gladiator name) first and
+    then call ``validate_loadout`` itself.
+    """
     if not isinstance(text, str) or not text.strip():
         raise SkillValidationError("Nothing was pasted. Paste your AI assistant's whole answer into the box.")
     if len(text.encode("utf-8")) > conf.max_file_bytes() * PASTE_SIZE_FACTOR:
@@ -45,4 +49,4 @@ def read_pasted_answer(text) -> dict:
         raise SkillValidationError(
             "We could not find a fighter in that text. Ask your assistant to answer with only the "
             "fighter, using the instructions you copied, then paste its whole answer again.")
-    return parse_loadout_text(candidate)
+    return parse_loadout_text(candidate, validate=validate)

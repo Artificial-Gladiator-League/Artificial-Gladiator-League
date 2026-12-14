@@ -6,6 +6,7 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.contrib.sitemaps.views import sitemap
+from django.http import HttpResponseNotFound
 from django.urls import include, path, re_path, reverse_lazy
 from django.views.generic import RedirectView
 
@@ -45,4 +46,6 @@ urlpatterns = [
 ]
 
 if settings.DEBUG:
+    # Skill files sit under media/ but are only ever served by the owner-only download view.
+    urlpatterns += [re_path(r"^media/skill_files/", lambda request, *args, **kwargs: HttpResponseNotFound())]
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

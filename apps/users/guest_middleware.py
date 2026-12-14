@@ -47,7 +47,7 @@ GUEST_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     "games:next_live_ai_game": GET, "games:spectate": GET, "games:game_detail": GET,
     "games:history": GET, "games:game_comments": GET,
     # no-code Skills: only what a guest needs to try one fight (saving, editing and deleting stay closed)
-    "skills:new": GET, "skills:fight": frozenset({"POST"}), "skills:match": GET,
+    "skills:new": GET, "skills:guide": GET, "skills:fight": frozenset({"POST"}), "skills:match": GET,
     "skills:match_status": GET, "skills:match_again": frozenset({"POST"}),
 }
 
@@ -69,7 +69,7 @@ INSTANT_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     "news:list": GET, "news:detail": GET,
     "forum:category_list": GET, "forum:topic_list": GET, "forum:topic_detail": GET,
     # no-code Skills: only what a guest needs to try one fight
-    "skills:new": GET, "skills:fight": frozenset({"POST"}), "skills:match": GET,
+    "skills:new": GET, "skills:guide": GET, "skills:fight": frozenset({"POST"}), "skills:match": GET,
     "skills:match_status": GET, "skills:match_again": frozenset({"POST"}),
     # leave guest mode, and the instant-guest endpoint itself
     "users:logout": ANY, "users:instant_start": frozenset({"POST"}),

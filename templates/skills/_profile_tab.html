@@ -3,6 +3,7 @@
   <p class="text-sm text-gray-400">
     Your fighters. Edit, publish and fight from here. Each page brings you back to this tab.
     <a href="{% url 'skills:arena' %}">Arena</a> and <a href="{% url 'skills:challenges' %}">My challenges</a> are separate pages.
+    <a href="{% url 'skills:guide' %}">How does this work?</a>
   </p>
 
   {% for group in skill_groups %}
@@ -29,6 +30,7 @@
           {% endif %}
           <li class="sk-badge{% if row.fighter.accepts_challenges %} sk-badge--on{% endif %}">{% if row.fighter.accepts_challenges %}Accepts challenges{% else %}No challenges{% endif %}</li>
           <li class="sk-badge{% if row.fighter.share_skills %} sk-badge--on{% endif %}">{% if row.fighter.share_skills %}Skills shared{% else %}Skills private{% endif %}</li>
+          <li class="sk-badge{% if row.qualification.ok %} sk-badge--on{% endif %}" title="{{ row.qualification.reason }}">{{ row.qualification.label }}</li>
         </ul>
       </div>
       <p class="sk-hint">Record: {% include "skills/_record.html" with fighter=row.fighter %}</p>

@@ -6,6 +6,7 @@ app_name = "skills"
 
 urlpatterns = [
     path("", views.my_fighters, name="list"),
+    path("guide/", views.guide, name="guide"),
     path("new/", views.new_fighter, name="new"),
     path("ai/", views.read_ai_answer, name="ai"),
     path("upload/", views.read_upload, name="upload"),

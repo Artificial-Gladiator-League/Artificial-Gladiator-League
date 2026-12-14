@@ -2,10 +2,13 @@
 import json
 import re
 import tempfile
+from html import unescape
 from pathlib import Path
 from unittest import mock
 
 import chess
+from django.conf import settings
+from django.contrib.staticfiles import finders
 from django.core.cache import cache
 from django.core.management import call_command
 from django.test import Client, SimpleTestCase, TestCase, override_settings
@@ -39,10 +42,10 @@ class HomeButtonsTests(TestCase):
     def test_two_paths_with_a_clear_label_and_the_right_link(self):
         hero = self.hero()
         self.assertRegex(hero, r'id="pathNoCode">No code: create skills<')
-        self.assertRegex(hero, r'id="pathCoders">For coders: upload a model<')
+        self.assertRegex(hero, r'id="pathCoders">Already have a skill file from your AI\?<')
         self.assertRegex(hero, r'href="/skills/new/"[^>]*>Build your fighter</a>')
-        self.assertRegex(hero, rf'href="{reverse("core:how_to_upload")}"[^>]*>Upload a Hugging Face model</a>')
-        self.assertLess(hero.index("Build your fighter"), hero.index("Upload a Hugging Face model"))
+        self.assertRegex(hero, rf'href="{reverse("core:how_to_upload")}"[^>]*>Add your skill files</a>')
+        self.assertLess(hero.index("Build your fighter"), hero.index("Add your skill files"))
         self.assertIn("agl-btn--main", re.search(r'<a[^>]*>Build your fighter', hero).group(0))
 
     @override_settings(GUEST_MODE_ENABLED=True)
@@ -189,6 +192,7 @@ class NoCodePagesWordsTests(ArenaTestCase):
             self.assertIsNone(BANNED.search(text), f"{url}: {BANNED.search(text)}")
 
     def test_the_my_fighters_tab_is_free_of_banned_words(self):
+        self.give_name(self.owner, "Gladiator Owl")     # a real account without a name is sent to choose one first
         html = self.owner_client.get("/users/profile/?tab=fighters").content.decode()
         start = html.index('id="tab-fighters"')
         panel = html[start:html.index('id="tab-', start + 10)]
@@ -200,3 +204,74 @@ class NoCodePagesWordsTests(ArenaTestCase):
         html = self.owner_client.get("/skills/new/?tab=upload").content.decode()
         zone = re.search(r'<label class="sk-drop".*?</label>', html, flags=re.S).group(0)
         self.assertIn("a small text file that ends in .json", zone)
+
+
+class HowItWorksSectionTests(TestCase):
+    """The "How Artificial Gladiator League works" section: two paths with three steps each."""
+
+    def setUp(self):
+        cache.clear()
+
+    def section(self, **settings_changes):
+        with override_settings(**settings_changes):
+            html = self.client.get(reverse("core:home")).content.decode()
+        return html[html.index("How Artificial Gladiator League works"):html.index("<!-- 3. One card per game")]
+
+    def path(self, section, name):
+        start = section.index(f'id="{name}"')
+        end = section.index("</section>", start)
+        return section[start:end]
+
+    def text(self, html):
+        html = re.sub(r"<(script|style).*?</\1>", " ", html, flags=re.S)
+        return unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)))
+
+    def test_both_paths_exist_with_three_steps_each(self):
+        section = self.section()
+        for name, title in (("howNoCode", "No code: create skills"), ("howCoders", "Bring a skill file from your AI")):
+            path = self.path(section, name)
+            self.assertIn(title, path)
+            self.assertEqual(len(re.findall(r'<li class="agl-step', path)), 3, name)
+        no_code = self.text(self.path(section, "howNoCode"))
+        for step in ("Build", "Watch", "Improve and compete"):
+            self.assertIn(step, no_code)
+
+    def test_each_path_ends_with_a_button_to_the_right_place(self):
+        section = self.section()
+        self.assertRegex(self.path(section, "howNoCode"), r'href="/skills/new/"[^>]*>Build your fighter</a>\s*</p>\s*$')
+        self.assertRegex(self.path(section, "howCoders"),
+                         rf'href="{reverse("core:how_to_upload")}"[^>]*>Add your skill files</a>\s*</p>\s*$')
+
+    def test_the_games_sentence_follows_the_setting(self):
+        sentence = lambda **kw: re.search(r"Skills work in [^.]*\.", self.text(self.section(**kw))).group(0)
+        self.assertEqual(sentence(), "Skills work in Chess, Breakthrough, Israelis and Israelis Hold'em.")
+        self.assertEqual(sentence(SKILLS_ENABLED_GAMES=["chess", "breakthrough"]), "Skills work in Chess and Breakthrough.")
+        self.assertEqual(sentence(SKILLS_ENABLED_GAMES=["israelis_holdem"]), "Skills work in Israelis Hold'em.")
+        self.assertNotIn("Skills work in", self.text(self.section(SKILLS_ENABLED_GAMES=[])))
+
+    def test_practice_only_is_said_once_in_plain_words(self):
+        text = self.text(self.section())
+        self.assertEqual(text.count("bragging rights"), 1)
+        self.assertIn("Skill fights are for practice and bragging rights. They don't change ratings and can't enter "
+                      "tournaments or win prizes.", text)
+
+    def test_the_no_code_path_uses_no_banned_words(self):
+        text = self.text(self.path(self.section(), "howNoCode"))
+        self.assertIsNone(BANNED.search(text), BANNED.search(text))
+
+    def test_every_picture_exists_and_has_alt_text(self):
+        section = self.section()
+        files = re.findall(r'(?:src|srcset)="([^"]+\.webp)"', section)
+        self.assertEqual(len(files), 6)   # per step: a desktop file (source) and a phone file (img)
+        for url in files:
+            found = finders.find(url.replace(settings.STATIC_URL, "", 1))
+            self.assertTrue(found, url)
+            self.assertLessEqual(Path(found).stat().st_size, 100 * 1024, url)
+        for tag in re.findall(r"<img [^>]*>", section):
+            self.assertRegex(tag, r'alt="[^"]{20,}"')
+        svgs = re.findall(r"<svg [^>]*>", section)
+        self.assertEqual(len(svgs), 3)
+        for tag in svgs:
+            self.assertIn('role="img"', tag)
+            self.assertRegex(tag, r'aria-label="[^"]{20,}"')
+        self.assertEqual(section.count("<figcaption>"), 6)
