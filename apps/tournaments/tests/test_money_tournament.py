@@ -57,21 +57,10 @@ def _money_tournament(**kw):
 
 
 def _game_model(user, game_type="chess"):
-    sha = "a" * 40
-    return UserGameModel.objects.create(
-        user=user,
-        game_type=game_type,
-        hf_model_repo_id=f"repo/{user.username}",
-        approved_full_sha=sha,
-        last_known_commit_id=sha,
-        original_model_commit_sha=sha,
-        submitted_ref="main",
-        submission_repo_type="model",
-        is_verified=True,
-        model_integrity_ok=True,
-        rated_games_played=30,
-        rated_games_since_revalidation=30,
-    )
+    """Give the user a fighter for the game (the old name is kept: every join test calls it)."""
+    from apps.skills.testing import give_fighter
+
+    return give_fighter(user, game_type)
 
 
 # ── Model tests ───────────────────────────────────────────────────────

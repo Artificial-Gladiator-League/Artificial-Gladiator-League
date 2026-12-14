@@ -11,6 +11,7 @@ urlpatterns = [
     path("experimental/", views.experimental_games, name="experimental"),
     path("create/", views.create_game, name="create_game"),
     path("create-lobby/", views.create_lobby_game, name="create_lobby_game"),
+    path("fighters/", views.my_fighter_choices, name="fighter_choices"),
     path("<int:game_id>/join/", views.join_game, name="join_game"),
     path("<int:game_id>/cancel/", views.cancel_game, name="cancel_game"),
     path("<int:game_id>/leave/", views.leave_game, name="leave_game"),

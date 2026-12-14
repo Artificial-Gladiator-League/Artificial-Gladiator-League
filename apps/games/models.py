@@ -163,8 +163,23 @@ class Game(models.Model):
     # Instant games (two instant guests, Human vs Human) always have is_guest_game=True too.
     is_instant_game = models.BooleanField(default=False, db_index=True)
 
+    # ── Which fighter version plays each side ───
+    # Set when a side joins and never changed, so changing a fighter later does not touch a game in progress.
+    white_fighter = models.ForeignKey(
+        "skills.SkillFighterVersion", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+        help_text="The saved fighter version that plays White.",
+    )
+    black_fighter = models.ForeignKey(
+        "skills.SkillFighterVersion", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+        help_text="The saved fighter version that plays Black.",
+    )
+
     class Meta:
         ordering = ["-timestamp"]
+
+    def fighter_for(self, color: str):
+        """The fighter version pinned to ``"white"`` or ``"black"``, or None (e.g. a human table or an old game)."""
+        return self.white_fighter if color == "white" else self.black_fighter
 
     @classmethod
     def from_db(cls, db, field_names, values):

@@ -22,26 +22,15 @@ ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done", "u
 ISRAELIS_FAMILY = ("israelis", "israelis_holdem")
 
 
-# ── Repo validation ────────────────────────────────────────────────────────
-def has_repo_for_game_type(user, game_type: str) -> bool:
-    """Return True if *user* has a non-empty HF model repo for *game_type*.
+# ── Fighter validation ─────────────────────────────────────────────────────
+def has_fighter_for_game_type(user, game_type: str) -> bool:
+    """True if *user* has a built fighter or a skill file for *game_type*.
 
-    Uses ``UserGameModel.hf_model_repo_id`` (the canonical per-game field)
-    plus the legacy ``CustomUser.hf_model_repo_id`` fallback for chess.
-    Chess, breakthrough and israelis require a submitted repo to create or join AI games.
-    Israelis human tables (Human vs Human) need none — callers skip this check for them.
+    Chess, Breakthrough, Israelis and Israelis Hold'em AI games are played by fighters. Israelis human
+    tables (Human vs Human) need none: callers skip this check for them.
     """
-    try:
-        from apps.users.models import UserGameModel
-        gm = UserGameModel.objects.get(user=user, game_type=game_type)
-        return bool(gm.hf_model_repo_id and gm.hf_model_repo_id.strip())
-    except Exception:
-        pass
-    # Legacy fallback: chess repo on the user object itself
-    if game_type == "chess":
-        legacy = getattr(user, "hf_model_repo_id", "") or ""
-        return bool(legacy.strip())
-    return False
+    from apps.skills import choice
+    return bool(choice.options(user, game_type))
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -63,29 +52,6 @@ _spectator_counts: dict[int, int] = {}
 _game_ready_players: dict[int, set] = {}
 
 VALID_TIME_CONTROLS = {"1+0", "1+1", "2+0", "2+1", "3+0", "3+1"}
-
-
-def _prewarm_user_models_sync(user_pk) -> None:
-    """Load this user's sandbox worker(s) so their first move is never a cold start.
-
-    Runs in a plain worker thread. Never raises.
-    """
-    from django.db import connection
-    try:
-        from apps.users.models import UserGameModel
-        from .local_inference import prewarm_local
-        for gm in UserGameModel.objects.filter(user_id=user_pk):
-            repo = (getattr(gm, "hf_model_repo_id", "") or "").strip()
-            if not repo:
-                continue
-            t0 = time.monotonic()
-            ok = prewarm_local(user_pk, gm.game_type, repo_id=repo)
-            log.info("[prewarm] user=%s game_type=%s repo=%s ok=%s in %.2fs (lobby/page warm-up)",
-                     user_pk, gm.game_type, repo, ok, time.monotonic() - t0)
-    except Exception:
-        log.warning("[prewarm] user=%s warm-up failed", user_pk, exc_info=True)
-    finally:
-        connection.close()
 
 
 class LobbyConsumer(AsyncWebsocketConsumer):
@@ -115,11 +81,6 @@ class LobbyConsumer(AsyncWebsocketConsumer):
             "type": "tournament_counts",
             "counts": counts,
         }))
-        # Load the player's model while they browse the lobby, long before any game.
-        if self.user and not self.user.is_anonymous:
-            asyncio.ensure_future(database_sync_to_async(
-                _prewarm_user_models_sync, thread_sensitive=False,
-            )(self.user.pk))
 
     async def disconnect(self, close_code):
         username = getattr(self.user, "username", "anonymous") if hasattr(self, "user") else "unknown"
@@ -155,55 +116,26 @@ class LobbyConsumer(AsyncWebsocketConsumer):
             }))
             return
 
-        # ── Rated-game model-lock check ────────────
-        # The client sends their HF token so we can verify the model
-        # commit hasn't changed since they were locked at 30 games.
-        hf_token = data.get("hf_token", "")
         game_type = data.get("game_type", "chess")
         if game_type in ("israelis", "israelis_holdem"):
             tc = "10+0"  # Israelis games are always 10 minutes, no increment
         guest = bool(getattr(self.user, "is_guest", False))
-        if guest:
-            # Guests play unrated: no rating-lock check, no HF token, own queue.
-            if game_type not in ("chess", "breakthrough", "israelis", "israelis_holdem"):
-                game_type = "chess"
-            allowed, reason = True, ""
-        else:
-            allowed, reason = await self._check_rated_permission(hf_token, game_type=game_type)
-        if not allowed:
+        if guest and game_type not in ("chess", "breakthrough", "israelis", "israelis_holdem"):
+            game_type = "chess"
+        if game_type not in ("chess", "breakthrough", "israelis", "israelis_holdem"):
+            game_type = "chess"
+
+        # ── Fighter gate: the player needs a fighter, and picks one when they have two ──
+        from apps.skills.choice import ChoiceError
+        try:
+            fighter_id = await database_sync_to_async(self._pick_fighter)(game_type, data.get("fighter"))
+        except ChoiceError as exc:
             await self.send(text_data=json.dumps({
-                "type": "error", "message": reason,
+                "type": "error", "code": exc.code, "message": exc.message, "game_type": game_type,
             }))
             return
 
-        # ── Repo gate: block users without a model for this game type ──────
-        repo_ok = await database_sync_to_async(has_repo_for_game_type)(self.user, game_type)
-        if not repo_ok:
-            log.warning(
-                "BLOCKED no repo: user=%s game_type=%s — refusing queue entry",
-                self.user.username, game_type,
-            )
-            await self.send(text_data=json.dumps({
-                "type": "error",
-                "message": (
-                    f"Missing {game_type} repo. "
-                    "Upload your Artificial Gladiator to Hugging Face first."
-                ),
-            }))
-            return
-
-        # Snapshot the latest commit so we can lock it at game 30
-        if hf_token and not guest:
-            await self._snapshot_commit(hf_token, game_type=game_type)
-
-        if guest:
-            from apps.users.guests import guest_snapshot_block
-            wait = await database_sync_to_async(guest_snapshot_block)(self.user, game_type)
-            if wait:
-                await self.send(text_data=json.dumps({"type": "error", "message": wait}))
-                return
-
-        qkey = f"guest:{game_type}:{tc}" if guest else tc
+        qkey = f"guest:{game_type}:{tc}" if guest else (tc if game_type == "chess" else f"{game_type}:{tc}")
         queue = _queues.setdefault(qkey, [])
 
         # Don't double‑queue
@@ -223,6 +155,8 @@ class LobbyConsumer(AsyncWebsocketConsumer):
             "username": self.user.username,
             "guest": guest,
             "game_type": game_type,
+            "fighter_id": fighter_id,
+            "fighter_source": (data.get("fighter") or "").strip(),
         }
 
         # Try to match with someone waiting
@@ -288,40 +222,18 @@ class LobbyConsumer(AsyncWebsocketConsumer):
             ]
 
     # ── DB helpers ─────────────────────────────
-    @database_sync_to_async
-    def _check_rated_permission(self, hf_token: str, game_type: str = "chess") -> tuple[bool, str]:
-        """Check whether this user may enter a rated queue."""
-        from apps.users.rating_lock import can_play_rated_game
+    def _pick_fighter(self, game_type: str, requested) -> int:
+        """The id of the fighter version that will play for this user, checked on the server."""
+        from apps.skills import choice
 
-        self.user.refresh_from_db()
-        return can_play_rated_game(self.user, hf_token, game_type=game_type)
-
-    @database_sync_to_async
-    def _snapshot_commit(self, hf_token: str, game_type: str = "chess") -> None:
-        """Save the latest commit SHA as last_known_commit_id for future locking."""
-        from apps.users.rating_lock import get_latest_commit_id
-        from apps.users.models import UserGameModel
-
-        self.user.refresh_from_db()
-        try:
-            gm = UserGameModel.objects.get(user=self.user, game_type=game_type)
-            repo_id = gm.hf_model_repo_id
-        except UserGameModel.DoesNotExist:
-            gm = None
-            repo_id = self.user.hf_model_repo_id
-
-        commit = get_latest_commit_id(repo_id, hf_token)
-        if gm:
-            if commit and commit != gm.last_known_commit_id:
-                gm.last_known_commit_id = commit
-                gm.save(update_fields=["last_known_commit_id"])
-        else:
-            if commit and commit != self.user.last_known_commit_id:
-                self.user.last_known_commit_id = commit
-                self.user.save(update_fields=["last_known_commit_id"])
+        return choice.pick(self.user, game_type, requested).pk
 
     @database_sync_to_async
     def _create_game(self, entry, opponent, tc):
+        from apps.skills import choice
+        from . import breakthrough_engine as bt
+        from . import israelis_engine as isr
+        from . import israelis_holdem_engine as holdem
         from .models import Game
 
         if random.random() < 0.5:
@@ -336,19 +248,27 @@ class LobbyConsumer(AsyncWebsocketConsumer):
         base_sec = int(parts[0]) * 60 if parts else 180
         inc = int(parts[1]) if len(parts) > 1 else 0
 
-        guest_fields = {}
+        game_type = entry.get("game_type", "chess")
+        starting = {"breakthrough": bt.STARTING_FEN, "israelis": isr.AI_STARTING_FEN,
+                    "israelis_holdem": holdem.AI_STARTING_FEN}
+        fields = {"game_type": game_type, "current_fen": starting.get(game_type, chess.STARTING_FEN)}
         if entry.get("guest"):
-            from . import breakthrough_engine as bt
-            from . import israelis_engine as isr
-            from . import israelis_holdem_engine as holdem
-            game_type = entry.get("game_type", "chess")
-            starting = {"breakthrough": bt.STARTING_FEN, "israelis": isr.AI_STARTING_FEN,
-                        "israelis_holdem": holdem.AI_STARTING_FEN}
-            guest_fields = {
-                "is_guest_game": True,
-                "game_type": game_type,
-                "current_fen": starting.get(game_type, chess.STARTING_FEN),
-            }
+            fields["is_guest_game"] = True
+
+        # Each side plays with the newest version of the fighter its player chose. If that fighter was
+        # removed while the player waited, the version picked when they queued plays instead.
+        def pinned(side):
+            from django.contrib.auth import get_user_model
+
+            user = get_user_model().objects.filter(pk=side["user_id"]).first()
+            try:
+                return choice.pick(user, game_type, side.get("fighter_source"))
+            except choice.ChoiceError:
+                return choice.version_by_id(side.get("fighter_id"))
+
+        white_side, black_side = (entry, opponent) if white_id == entry["user_id"] else (opponent, entry)
+        fields["white_fighter"] = pinned(white_side)
+        fields["black_fighter"] = pinned(black_side)
 
         game = Game.objects.create(
             white_id=white_id,
@@ -359,7 +279,7 @@ class LobbyConsumer(AsyncWebsocketConsumer):
             increment=inc,
             status=Game.Status.WAITING,
             ai_thinking_seconds=1.0,
-            **guest_fields,
+            **fields,
         )
         return {
             "id": game.pk,
@@ -499,40 +419,6 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
 
-        # ── Repo gate: block players who lack a model for this game type ───
-        # We read game_type from the DB here (cheap single-field query).
-        # Spectators are always allowed through — only block if the
-        # connecting user is an actual player in this game.
-        if self.user and not self.user.is_anonymous:
-            game_type_for_check = await self._get_game_type()
-            is_player = await self._user_is_player()
-            if is_player and await self._needs_model():
-                repo_ok = await database_sync_to_async(has_repo_for_game_type)(
-                    self.user, game_type_for_check
-                )
-                if not repo_ok:
-                    log.warning(
-                        "BLOCKED no repo: user=%s game=%s game_type=%s — closing WS",
-                        self.user.username, self.game_id, game_type_for_check,
-                    )
-                    await self.send(text_data=json.dumps({
-                        "type": "error",
-                        "message": (
-                            f"Missing {game_type_for_check} repo. "
-                            "Upload your Artificial Gladiator to Hugging Face first."
-                        ),
-                    }))
-                    await self.close(code=4003)
-                    return
-
-        # Log model cache status for this user
-        await self._log_model_cache_status()
-
-        # Warm this player's sandbox worker in the background (fire-and-forget) so the
-        # model is already loaded by the time both players click Start.
-        if self.user and not self.user.is_anonymous:
-            self._prewarm_task = asyncio.ensure_future(self._prewarm_workers_both_if_waiting())
-
         # Push full game state on connect: this user's own view to this user only; the group
         # only ever gets the public view (a Hold'em hand never goes through the channel layer).
         state = await self._get_game_state()
@@ -579,40 +465,6 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             await self._instant_on_leave()
 
     @database_sync_to_async
-    def _log_model_cache_status(self):
-        """Log whether this user's model is cached and ready to play."""
-        if not self.user or self.user.is_anonymous:
-            return
-        try:
-            from apps.users.models import UserGameModel
-            import os
-            game_models = UserGameModel.objects.filter(user=self.user)
-            if not game_models.exists():
-                log.warning(
-                    "[WARN] CONNECT game=%s user=%s — no UserGameModel found (no AI model configured)",
-                    self.game_id, self.user.username,
-                )
-                return
-            for gm in game_models:
-                if gm.cached_path and os.path.exists(gm.cached_path):
-                    log.info(
-                        "[OK] CONNECT game=%s user=%s game_type=%s — model ready at %s",
-                        self.game_id, self.user.username, gm.game_type, gm.cached_path,
-                    )
-                elif gm.cached_path:
-                    log.warning(
-                        "[WARN] CONNECT game=%s user=%s game_type=%s — cached_path set but file MISSING: %s",
-                        self.game_id, self.user.username, gm.game_type, gm.cached_path,
-                    )
-                else:
-                    log.warning(
-                        "[WARN] CONNECT game=%s user=%s game_type=%s — no cached model (status=%s)",
-                        self.game_id, self.user.username, gm.game_type, gm.verification_status,
-                    )
-        except Exception:
-            log.exception("[ERROR] _log_model_cache_status failed for user=%s", self.user.username)
-
-    @database_sync_to_async
     def _maybe_revert_joiner_slot(self):
         """Revert the joiner's DB slot if the game is still WAITING and they are not the host."""
         from .models import Game
@@ -630,10 +482,12 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         update_fields = None
         if game.white_id == self.user.pk:
             game.white = None
-            update_fields = ["white"]
+            game.white_fighter = None
+            update_fields = ["white", "white_fighter"]
         elif game.black_id == self.user.pk:
             game.black = None
-            update_fields = ["black"]
+            game.black_fighter = None
+            update_fields = ["black", "black_fighter"]
         if update_fields:
             game.save(update_fields=update_fields)
             log.info(
@@ -712,33 +566,17 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             await self.send(text_data=json.dumps({"type": "error", "message": "Authentication required."}))
             return
 
-        # ── Repo gate (not for Israelis human tables: no model plays there) ──
+        # ── Fighter gate (not for Israelis human tables: no fighter plays there) ──
         game_type_for_check = await self._get_game_type()
         needs_model = await self._needs_model()
-        repo_ok = not needs_model or await database_sync_to_async(has_repo_for_game_type)(
-            self.user, game_type_for_check
-        )
-        if not repo_ok:
-            log.warning(
-                "BLOCKED no repo at start: user=%s game=%s game_type=%s",
-                self.user.username, self.game_id, game_type_for_check,
-            )
-            await self.send(text_data=json.dumps({
-                "type": "error",
-                "message": (
-                    f"Missing {game_type_for_check} repo. "
-                    "Upload your Artificial Gladiator to Hugging Face first."
-                ),
-            }))
-            return
-
-        # ── Guests start only once their pinned snapshot is ready ────────────
-        from apps.users.guests import guest_snapshot_block
-        wait = needs_model and await database_sync_to_async(guest_snapshot_block)(self.user, game_type_for_check)
-        if wait:
-            await self.send(text_data=json.dumps({"type": "error", "message": wait}))
-            return
-
+        if needs_model:
+            missing = await database_sync_to_async(self._sides_without_fighter)()
+            if missing:
+                await self.send(text_data=json.dumps({
+                    "type": "error",
+                    "message": f"{' and '.join(missing)} has no fighter in this game. Cancel it and start a new one.",
+                }))
+                return
         # ── Verify user is actually a player in this game ────────────────────
         white_id, black_id = await self._get_player_ids()
         if white_id is None or black_id is None:
@@ -758,9 +596,6 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             "type": "broadcast_player_ready",
             "color": my_color,
         })
-        # Start loading this player's model now, while we wait for the opponent.
-        asyncio.ensure_future(self._prewarm_workers(only_user_pk=self.user.pk))
-
         # ── If both players are ready, start the game ────────────────────────
         if white_id not in ready_set or black_id not in ready_set:
             # Still waiting for the other player
@@ -1151,115 +986,31 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                 f"match_{payload['match_id']}", {"type": "game_aborted", "data": payload},
             )
 
-    def _cancel_for_sandbox_fault(self):
-        """Sync part of the cancel: runs inside the database_sync_to_async move functions."""
-        from .platform_fault import handle_sandbox_unavailable
-        payload = handle_sandbox_unavailable(self.game_id)
-        return {"cancelled": payload} if payload else {"already_finished": True}
+    def _sides_without_fighter(self) -> list[str]:
+        """Usernames of seated players whose side has no fighter pinned to this game."""
+        from .models import Game
+
+        game = Game.objects.select_related("white", "black").filter(pk=self.game_id).first()
+        if game is None:
+            return []
+        return [player.username for color, player in (("white", game.white), ("black", game.black))
+                if player is not None and game.fighter_for(color) is None]
 
     # ── AI Bot game loop ───────────────────────
     @database_sync_to_async
     def _load_bots(self):
-        """Create bot handles for both players using Docker sandbox inference."""
+        """Create bot handles for both players from the fighter versions pinned to the game."""
         from .models import Game
         from .bot_runner import load_bot
 
         try:
-            game = Game.objects.select_related("white", "black").get(pk=self.game_id)
+            game = Game.objects.select_related("white_fighter", "black_fighter").get(pk=self.game_id)
         except Game.DoesNotExist:
             return None, None
 
         game_type = game.game_type or "chess"
-
-        white_repo = game.white.get_repo_for_game(game_type) if game.white else ""
-        black_repo = game.black.get_repo_for_game(game_type) if game.black else ""
-
-        white_bot = load_bot(white_repo, game_type=game_type) if game.white else None
-        black_bot = load_bot(black_repo, game_type=game_type) if game.black else None
-        return white_bot, black_bot
-
-    async def _prewarm_workers_both_if_waiting(self):
-        """Page-open warm-up for BOTH players' models (colours are random, so either
-        one may have to move first). Only while the game has not started yet."""
-        try:
-            if not await self._user_is_player():
-                return
-            from .models import Game
-            status = await database_sync_to_async(
-                lambda: Game.objects.values_list("status", flat=True).get(pk=self.game_id)
-            )()
-            if status != Game.Status.WAITING:
-                return
-            await self._prewarm_workers(only_color="white")
-            await self._prewarm_workers(only_color="black")
-        except Exception:
-            log.warning("[prewarm] game=%s page warm-up failed", self.game_id, exc_info=True)
-
-    async def _prewarm_workers(self, only_user_pk=None, only_color=None):
-        """Warm the sandbox worker(s) for this game. Never raises."""
-        try:
-            await database_sync_to_async(
-                self._prewarm_workers_sync, thread_sensitive=False,
-            )(only_user_pk, only_color)
-        except Exception:
-            log.warning("[prewarm] game=%s failed", self.game_id, exc_info=True)
-
-    def _prewarm_workers_sync(self, only_user_pk=None, only_color=None):
-        """Blocking part of the pre-warm (runs in a worker thread, not the event loop).
-
-        ``only_user_pk`` -> warm just that player's model, and only while the
-        game is still WAITING (page-open warm-up). ``None`` -> warm every
-        player's model in parallel (game start).
-        """
-        from concurrent.futures import ThreadPoolExecutor
-        from django.db import connection
-        from .models import Game
-        from .local_inference import prewarm_local
-
-        try:
-            game = Game.objects.select_related("white", "black").get(pk=self.game_id)
-        except Game.DoesNotExist:
-            return
-        if game.is_finished:
-            return
-        if only_user_pk is not None and only_color is None and game.status != Game.Status.WAITING:
-            return
-
-        game_type = game.game_type or "chess"
-        repos = []
-        for color, player in (("white", game.white), ("black", game.black)):
-            if player is None:
-                continue
-            if only_user_pk is not None and player.pk != only_user_pk:
-                continue
-            if only_color is not None and color != only_color:
-                continue
-            repo = player.get_repo_for_game(game_type)
-            if repo and repo not in repos:
-                repos.append(repo)
-        if not repos:
-            return
-
-        def _one(repo):
-            try:
-                from apps.users.models import UserGameModel
-                gm = UserGameModel.objects.filter(
-                    hf_model_repo_id=repo, game_type=game_type,
-                ).first()
-                if gm is None:
-                    return False
-                t0 = time.monotonic()
-                ok = prewarm_local(gm.user_id, game_type, repo_id=repo)
-                log.info(
-                    "[prewarm] game=%s repo=%s ok=%s in %.2fs",
-                    self.game_id, repo, ok, time.monotonic() - t0,
-                )
-                return ok
-            finally:
-                connection.close()  # this thread owns its own DB connection
-
-        with ThreadPoolExecutor(max_workers=len(repos)) as pool:
-            list(pool.map(_one, repos))
+        return (load_bot(game.fighter_for("white"), game_type=game_type),
+                load_bot(game.fighter_for("black"), game_type=game_type))
 
     async def _run_bot_game_loop(self):
         """Run the AI-vs-AI game loop after the match has been started."""
@@ -1269,23 +1020,6 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         # toward the time the player chose (e.g. 3s) instead of being added on top.
         if getattr(self, "_first_turn_started", None) is None:
             self._first_turn_started = time.monotonic()
-        log.info("[first-move] game=%s budget already used before bot loop: %.2fs",
-                 self.game_id, time.monotonic() - self._first_turn_started)
-        # Wait only for the side that moves first; warm the other side in the
-        # background so it is ready by the time it has to answer.
-        _w0 = time.monotonic()
-        try:
-            await asyncio.wait_for(self._prewarm_workers(only_color="white", only_user_pk=None), timeout=120)
-            _w = time.monotonic() - _w0
-            if _w > 0.5:
-                log.warning(
-                    "[first-move] game=%s COLD START: first mover's model was not loaded and "
-                    "needed %.2fs - first move cannot fit the chosen thinking time",
-                    self.game_id, _w,
-                )
-        except Exception:
-            log.warning("[prewarm] game=%s did not finish - continuing anyway", self.game_id, exc_info=True)
-        self._second_side_warm = asyncio.ensure_future(self._prewarm_workers(only_color="black"))
         if game_type == 'breakthrough':
             await self._run_bt_bot_loop()
             return
@@ -1437,42 +1171,9 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             opp_time = game.white_time
             forfeit_color = "black"
 
-        # ── Mid-game HF SHA check (deterministic, once per player per game) ──
-        # For tournament games we run exactly ONE anti-cheat SHA check per
-        # participant per game, before that participant's first move. The
-        # check is delegated to the unified pipeline
-        # (apps.tournaments.sha_audit.perform_sha_check) which compares
-        # against the immutable round-pinned baseline, prints the loud
-        # terminal banner, flips disqualified_for_sha_mismatch, calls the
-        # disqualification service (admin email + WS broadcast +
-        # disqualified.html redirect), and returns FAIL on a mismatch.
-        moving_user = game.white if moving_color == chess.WHITE else game.black
-        if moving_user is not None and game.is_tournament_game:
-            sha_failed = self._tournament_sha_check_for_move(
-                user=moving_user, game=game,
-            )
-            if sha_failed:
-                log.warning(
-                    "Mid-game repo change detected for user %s (username=%s) "
-                    "in tournament game %s — forfeiting %s",
-                    moving_user.pk, moving_user.username,
-                    self.game_id, forfeit_color,
-                )
-                return {
-                    "error": (
-                        f"Bot ({forfeit_color}) repo changed mid-game — "
-                        "forfeiting per Fair Play Policy."
-                    ),
-                    "forfeit_color": forfeit_color,
-                    "reason": "mid_game_repo_change",
-                }
-
         # Ask the bot for a move
-        from .exceptions import SandboxUnavailableError
-        try:
-            uci, bot_elapsed = get_bot_move(bot, game.current_fen, time_left=bot_time, opponent_time=opp_time)
-        except SandboxUnavailableError:
-            return self._cancel_for_sandbox_fault()
+        uci, bot_elapsed = get_bot_move(bot, game.current_fen, time_left=bot_time, opponent_time=opp_time,
+                                        ply=len(game.move_list))
         if not uci:
             return {"error": f"Bot ({forfeit_color}) failed to produce a move.", "forfeit_color": forfeit_color}
 
@@ -1578,83 +1279,6 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
 
         return {"game_over": self._build_game_over(game)}
 
-    # ── Mid-game SHA verification helpers ──────
-    def _tournament_sha_check_for_move(self, *, user, game) -> bool:
-        """Run an anti-cheat SHA check for *user* before they move.
-
-        Runs exactly ONCE per (game, user) per consumer lifetime — the
-        result is cached on ``self._sha_checked_user_ids`` so we do not
-        hit the HF API on every move. Delegates to the unified
-        ``perform_sha_check`` pipeline, which:
-
-            * compares against ``participant.round_pinned_sha`` (the
-              immutable round baseline — NOT the mutable
-              ``last_known_commit_id`` that ``live_sha_check`` keeps
-              re-syncing);
-            * on FAIL: prints the "🚨 TERMINAL: REPO CHANGED" banner,
-              calls ``disqualify_for_repo_change`` (which sets
-              ``disqualified_for_sha_mismatch=True`` so the
-              ``DisqualificationInterceptMiddleware`` redirects the
-              cheater to ``/tournaments/disqualified/``), emails admins,
-              and broadcasts a WebSocket alert.
-
-        Returns True iff the participant was disqualified by this
-        check (i.e. the caller should forfeit the current move).
-        Network errors / missing baseline / no participant → False
-        (fail-open: do not penalise honest users for a glitch).
-        """
-        # Per-consumer dedupe — first move triggers the check, the rest
-        # of the game just trusts the verdict.
-        cached = getattr(self, "_sha_checked_user_ids", None)
-        if cached is None:
-            cached = set()
-            self._sha_checked_user_ids = cached
-        if user.pk in cached:
-            return False
-        cached.add(user.pk)
-
-        try:
-            from apps.tournaments.models import (
-                Tournament, TournamentParticipant, TournamentShaCheck,
-            )
-            from apps.tournaments.sha_audit import perform_sha_check
-        except Exception:
-            log.exception("mid-game sha check: import failed")
-            return False
-
-        try:
-            tm = game.tournament_match
-            if not tm or not tm.tournament_id:
-                return False
-            try:
-                participant = TournamentParticipant.objects.select_related(
-                    "tournament", "user",
-                ).get(
-                    tournament_id=tm.tournament_id, user=user,
-                )
-            except TournamentParticipant.DoesNotExist:
-                return False
-            if participant.disqualified_for_sha_mismatch or participant.eliminated:
-                # Already disqualified — forfeit the move.
-                return True
-            if participant.tournament.status != Tournament.Status.ONGOING:
-                return False
-
-            row = perform_sha_check(
-                participant,
-                context="mid-game",
-                round_num=getattr(participant.tournament, "current_round", None),
-            )
-            if row is None:
-                return False
-            return row.result == TournamentShaCheck.Result.FAIL
-        except Exception:
-            log.exception(
-                "mid-game sha check failed for user=%s game=%s",
-                getattr(user, "username", "?"), self.game_id,
-            )
-            return False
-
     # ── Breakthrough helpers ───────────────────
 
     @database_sync_to_async
@@ -1739,21 +1363,11 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         model turn per step (tile, each move, Done pressed automatically)."""
         import copy
         from .bot_runner import israelis_bot_step, MOVE_DELAY
-        from .exceptions import SandboxUnavailableError
-
-        def sha_failed(user, game):
-            return game.is_tournament_game and self._tournament_sha_check_for_move(user=user, game=game)
 
         while True:
             turn_started = getattr(self, "_first_turn_started", None) or time.monotonic()
             self._first_turn_started = None
-            try:
-                result = await database_sync_to_async(israelis_bot_step)(self.game_id, sha_failed)
-            except SandboxUnavailableError:
-                cancelled = await database_sync_to_async(self._cancel_for_sandbox_fault)()
-                if cancelled.get("cancelled"):
-                    await self._send_game_aborted(cancelled["cancelled"])
-                break
+            result = await database_sync_to_async(israelis_bot_step)(self.game_id)
             if result.get("already_finished"):
                 break
             if result.get("forfeit_color"):
@@ -1771,7 +1385,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                 state = await database_sync_to_async(self._build_state)(frame)
                 await self.channel_layer.group_send(self.group_name, {"type": "broadcast_state", "data": state})
                 await asyncio.sleep(MOVE_DELAY * 2)
-            if result["repo"] and not game.is_finished:
+            if result["played"] and not game.is_finished:
                 user = game.white if result["color"] == "w" else game.black
                 target = self._resolve_thinking_target(game, user, result["color"] == "w")
                 delay = self._pad_to_target(time.monotonic() - turn_started, target)
@@ -1827,14 +1441,14 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def _bt_bot_make_move(self):
-        """Get a Breakthrough move via Docker sandbox and apply it."""
+        """Get a Breakthrough move from the pinned fighter and apply it."""
         # First move of the game: budget counts from the start of the bot loop (includes warm-up).
         turn_started = getattr(self, "_first_turn_started", None) or time.monotonic()
         self._first_turn_started = None
         from django.utils import timezone
         from .models import Game
         from . import breakthrough_engine as bt
-        from .bot_runner import _get_bot_move, _get_repo_for_user, MOVE_DELAY
+        from .bot_runner import _get_bot_move, MOVE_DELAY
 
         try:
             game = Game.objects.select_related("white", "black").get(pk=self.game_id)
@@ -1848,42 +1462,10 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         turn = parts[1] if len(parts) >= 2 else bt.WHITE
         forfeit_color = "white" if turn == bt.WHITE else "black"
 
-        # Get the bot's move via Docker sandbox
-        current_user = game.white if turn == bt.WHITE else game.black
-
-        # ── Mid-game HF SHA check (deterministic, once per player per game) ──
-        # Same anti-cheat path as the chess loop in `_bot_make_move`. For
-        # tournament Breakthrough games we run exactly ONE SHA check per
-        # participant per game, before that participant's first move,
-        # delegating to ``apps.tournaments.sha_audit.perform_sha_check``
-        # so the loud terminal banner + ``disqualified.html`` redirect
-        # fire the same way they do for chess.
-        if current_user is not None and game.is_tournament_game:
-            sha_failed = self._tournament_sha_check_for_move(
-                user=current_user, game=game,
-            )
-            if sha_failed:
-                log.warning(
-                    "Mid-game repo change detected for user %s (username=%s) "
-                    "in tournament Breakthrough game %s — forfeiting %s",
-                    current_user.pk, current_user.username,
-                    self.game_id, forfeit_color,
-                )
-                return {
-                    "error": (
-                        f"Bot ({forfeit_color}) repo changed mid-game — "
-                        "forfeiting per Fair Play Policy."
-                    ),
-                    "forfeit_color": forfeit_color,
-                    "reason": "mid_game_repo_change",
-                }
-
-        repo = _get_repo_for_user(current_user, "breakthrough") or ""
-        from .exceptions import SandboxUnavailableError
-        try:
-            uci, bt_elapsed = _get_bot_move("breakthrough", game.current_fen, turn, repo)
-        except SandboxUnavailableError:
-            return self._cancel_for_sandbox_fault()
+        fighter = game.fighter_for(forfeit_color)
+        if fighter is None:
+            return {"error": f"Bot ({forfeit_color}) has no fighter.", "forfeit_color": forfeit_color}
+        uci, bt_elapsed = _get_bot_move("breakthrough", game.current_fen, turn, fighter, ply=len(game.move_list))
 
         if not uci:
             return {"error": f"Bot ({forfeit_color}) failed to produce a move.", "forfeit_color": forfeit_color}
@@ -2160,14 +1742,13 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         if game.black is None:
             return {"error": "Waiting for an opponent to join."}
 
-        # Validate both players have an AI model configured (chess and Israelis AI tables;
-        # Breakthrough falls back to a default repo, Israelis human tables have no models)
+        # Both players need a fighter pinned to the game (Israelis human tables have none)
         from . import israelis_family as fam
-        if game.game_type != Game.GameType.BREAKTHROUGH and fam.uses_models(game):
-            if not game.white.get_repo_for_game(game.game_type):
-                return {"error": f"{game.white.username} does not have an AI model configured."}
-            if not game.black.get_repo_for_game(game.game_type):
-                return {"error": f"{game.black.username} does not have an AI model configured."}
+        if fam.uses_models(game):
+            if game.white_fighter_id is None:
+                return {"error": f"{game.white.username} has no fighter in this game."}
+            if game.black_fighter_id is None:
+                return {"error": f"{game.black.username} has no fighter in this game."}
 
         game.status = Game.Status.ONGOING
         game.save(update_fields=["status"])

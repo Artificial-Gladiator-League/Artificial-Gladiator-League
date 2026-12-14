@@ -1,21 +1,16 @@
 # ──────────────────────────────────────────────
 # apps/games/bot_runner.py
 #
-# Pure game-loop orchestrator for AI-vs-AI games.
-# Contains NO model-loading logic — all AI
-# inference is delegated to the Docker sandbox
-# via the predict_* modules:
+# Game-loop orchestrator for AI-vs-AI games.
 #
-#   Chess AI logic        → predict_chess.py
-#   Breakthrough AI logic → predict_breakthrough.py
-#   Israelis AI logic     → predict_israelis.py
-#   Chess game rules      → chess_engine.py
-#   Breakthrough rules    → breakthrough_engine.py
-#   Israelis rules        → israelis_engine.py
+# Each side is a saved fighter version that was pinned to the game when the
+# side joined (Game.white_fighter / Game.black_fighter). The fighter only
+# scores the legal moves the rule engines give it (apps.skills.live), so it
+# can never play an illegal move and no user code is ever run.
 #
-# Models are never loaded in the Django process.
-# Each move is executed in an isolated Docker
-# container with no network access.
+#   Chess rules        → chess_engine.py
+#   Breakthrough rules → breakthrough_engine.py
+#   Israelis rules     → israelis_engine.py / israelis_holdem_engine.py
 # ──────────────────────────────────────────────
 from __future__ import annotations
 
@@ -23,203 +18,66 @@ import logging
 import time
 
 import chess
-from django.conf import settings
-
-from apps.games.exceptions import SandboxUnavailableError
 
 log = logging.getLogger(__name__)
 
 # Delay between moves so WS spectators can follow along (seconds).
 MOVE_DELAY = 0.15
 
-_MOVE_TIMER = time.monotonic  # alias for timing
 
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Move dispatch
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+def _get_bot_move(game_type: str, fen: str, player: str, fighter, ply: int = 0) -> tuple[str | None, float]:
+    """Ask a fighter version for one chess or Breakthrough move.
 
-def _get_repo_for_user(user, game_type: str) -> str | None:
-    """Look up the HF repo for a user and game type via UserGameModel.
-
-    Falls back to the legacy ``user.hf_model_repo_id`` for chess.
+    Returns ``(move, elapsed_seconds)``, or ``(None, 0.0)`` if the fighter cannot answer.
     """
-    if user is None:
-        return None
+    from apps.skills import live
+
+    started = time.monotonic()
     try:
-        repo = user.get_repo_for_game(game_type) or None
+        move = live.choose_move(fighter, game_type, fen, player, ply=ply)
     except Exception:
-        log.debug("Could not look up repo for %s/%s", user, game_type)
-        repo = None
-
-    # If no per-user model is configured for Breakthrough, fall back to
-    # a sensible default so bot games don't always hit the random fallback.
-    if not repo and game_type == "breakthrough":
-        default_repo = getattr(settings, "DEFAULT_BREAKTHROUGH_REPO", "typical-cyber/breakthrough-model")
-        log.info("No repo configured for user %s (%s) — falling back to default: %s", getattr(user, 'username', user), game_type, default_repo)
-        return default_repo
-    return repo
-
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Move dispatch — routes to the correct predict_*
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-def _get_bot_move(
-    game_type: str,
-    fen: str,
-    player: str,
-    hf_repo_id: str,
-) -> tuple[str | None, float]:
-    """Ask the appropriate predict module for a move.
-
-    *game_type* — ``'chess'``, ``'breakthrough'`` or ``'israelis'`` (one decision per call)
-    Returns ``(uci_string, elapsed_seconds)``, or ``(None, 0.0)`` on failure.
-    """
-    try:
-        if game_type == "israelis_holdem":
-            # The fen is the mover's redacted model position, never the full state.
-            from apps.games.predict_israelis_holdem import get_move as holdem_get_move
-            log.info("[bot] Requesting %s move - repo='%s'", game_type, hf_repo_id)
-            move, elapsed = holdem_get_move(fen, player, hf_repo_id)
-            log.info("[bot] Move received: %s (%.2fs) game_type=%s repo='%s'",
-                     move, elapsed, game_type, hf_repo_id)
-            return move, elapsed
-        if game_type == "israelis":
-            from apps.games.predict_israelis import get_move as isr_get_move
-            log.info("[bot] Requesting %s move - repo='%s'", game_type, hf_repo_id)
-            move, elapsed = isr_get_move(fen, player, hf_repo_id)
-            log.info("[bot] Move received: %s (%.2fs) game_type=%s repo='%s'",
-                     move, elapsed, game_type, hf_repo_id)
-            return move, elapsed
-        if game_type == "breakthrough":
-            from apps.games.predict_breakthrough import get_move as bt_get_move
-            log.info("[bot] Requesting %s move - repo='%s' fen=%.60s",
-                     game_type, hf_repo_id, fen)
-            move, elapsed = bt_get_move(fen, player, hf_repo_id)
-            log.info("[bot] Move received: %s (%.2fs) game_type=%s repo='%s'",
-                     move, elapsed, game_type, hf_repo_id)
-            return move, elapsed
-        else:
-            from apps.games.predict_chess import get_move as chess_get_move
-            log.info("[bot] Requesting %s move - repo='%s' fen=%.60s",
-                     game_type, hf_repo_id, fen)
-            move, elapsed = chess_get_move(fen, player, hf_repo_id)
-            log.info("[bot] Move received: %s (%.2fs) game_type=%s repo='%s'",
-                     move, elapsed, game_type, hf_repo_id)
-            return move, elapsed
-    except Exception as exc:
-        # Propagate pre-cache / sandbox-infra errors so callers fail loudly
-        # (Docker is mandatory — no silent fallback); otherwise log and
-        # return None for unexpected exceptions.
-        is_propagated_fault = False
-        try:
-            from apps.games.exceptions import (
-                ModelNotPrecachedError,
-                SandboxDataMissingError,
-                SandboxUnavailableError,
-            )
-            is_propagated_fault = isinstance(
-                exc, (ModelNotPrecachedError, SandboxUnavailableError, SandboxDataMissingError),
-            )
-        except Exception:
-            pass
-        # NOTE: the `raise` below must be outside the inner try/except above —
-        # a bare `raise` nested inside that try would be re-caught by its own
-        # `except Exception: pass` and silently swallowed instead of
-        # propagating to this function's caller.
-        if is_propagated_fault:
-            raise
-        log.exception(
-            "[FAIL] _get_bot_move failed - game_type=%s repo=%s", game_type, hf_repo_id
-        )
+        log.exception("[FAIL] fighter could not choose a move - game_type=%s", game_type)
         return None, 0.0
+    return move, time.monotonic() - started
 
 
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-#  Bot handle — thin wrapper around repo ID
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 class _BotHandle:
-    """Lightweight handle that pairs a player's HF repo with a game type."""
+    """Pairs a pinned fighter version with a game type."""
 
-    def __init__(self, hf_repo_id: str, hf_token: str | None = None,
-                 game_type: str = "chess"):
-        self.hf_repo_id = hf_repo_id
-        self.hf_token = hf_token
+    def __init__(self, fighter, game_type: str = "chess"):
+        self.fighter = fighter
         self.game_type = game_type
 
-    def get_move(self, fen: str, *, time_left=None, opponent_time=None) -> tuple[str | None, float]:
-        if self.game_type in ("breakthrough", "israelis", "israelis_holdem"):
+    def get_move(self, fen: str, *, time_left=None, opponent_time=None, ply: int = 0) -> tuple[str | None, float]:
+        if self.game_type == "breakthrough":
             parts = fen.strip().split()
             player = parts[1] if len(parts) >= 2 else "w"
         else:
-            board = chess.Board(fen)
-            player = "w" if board.turn == chess.WHITE else "b"
-        return _get_bot_move(self.game_type, fen, player, self.hf_repo_id)
+            player = "w" if chess.Board(fen).turn == chess.WHITE else "b"
+        return _get_bot_move(self.game_type, fen, player, self.fighter, ply=ply)
 
 
-def load_bot(hf_repo_id: str, hf_token: str | None = None,
-             game_type: str = "chess") -> _BotHandle | None:
-    """Return a bot handle for the given HF repo, or None."""
-    if not hf_repo_id:
+def load_bot(fighter, game_type: str = "chess") -> _BotHandle | None:
+    """Return a bot handle for a pinned fighter version, or None when the side has none."""
+    if fighter is None:
         return None
-    return _BotHandle(hf_repo_id, hf_token, game_type)
+    return _BotHandle(fighter, game_type)
 
 
-def get_bot_move(bot, fen: str, time_left: float = None,
-                 opponent_time: float = None) -> tuple[str | None, float]:
-    """Call the bot handle's get_move and return ``(uci, elapsed)``, or ``(None, 0.0)``."""
+def get_bot_move(bot, fen: str, time_left: float = None, opponent_time: float = None,
+                 ply: int = 0) -> tuple[str | None, float]:
+    """Call the bot handle's get_move and return ``(move, elapsed)``, or ``(None, 0.0)``."""
     if bot is None:
         return None, 0.0
     try:
-        move, elapsed = bot.get_move(fen, time_left=time_left, opponent_time=opponent_time)
+        move, elapsed = bot.get_move(fen, time_left=time_left, opponent_time=opponent_time, ply=ply)
         return (move if isinstance(move, str) else None), elapsed
-    except SandboxUnavailableError:
-        # A platform fault, not the player's: the caller cancels the game instead of forfeiting.
-        raise
     except Exception:
         log.exception("[FAIL] Bot raised an exception during get_move()")
         return None, 0.0
-
-
-# ── Anti-cheat SHA check, off the critical path ──────────────────────────
-# The HF/SHA check takes 1-4 s (network). Running it inline inside a turn ate the
-# player's thinking time (-> "overrun" warnings). It now runs in a background
-# thread: for the mover it overlaps with inference, and the OPPONENT's check is
-# started at the beginning of the current turn so it is finished before their turn.
-from concurrent.futures import ThreadPoolExecutor as _TPE
-
-_SHA_POOL = _TPE(max_workers=4, thread_name_prefix="agl-sha")
-
-
-def _sha_check_worker(game_pk: int, user_pk: int) -> bool:
-    """True = FAIL (forfeit). Fail-open on any error. Owns its DB connection."""
-    from django.db import connection
-    try:
-        from apps.games.models import Game
-        from apps.tournaments.sha_audit import check_player_for_tournament_game
-        g = Game.objects.select_related("white", "black").get(pk=game_pk)
-        user = g.white if g.white_id == user_pk else g.black
-        if user is None:
-            return False
-        return bool(check_player_for_tournament_game(game=g, user=user))
-    except Exception:
-        log.exception("[game %s] anti-cheat SHA check raised - continuing fail-open", game_pk)
-        return False
-    finally:
-        connection.close()
-
-
-def _start_sha_check(game, user):
-    """Start a background SHA check (tournament games only). Returns a Future or None."""
-    if user is None or not getattr(game, "is_tournament_game", False):
-        return None
-    return _SHA_POOL.submit(_sha_check_worker, game.pk, user.pk)
-
-
-def _sha_failed(fut) -> bool:
-    if fut is None:
-        return False
-    try:
-        return bool(fut.result())
-    except Exception:
-        log.exception("anti-cheat SHA future failed - continuing fail-open")
-        return False
 
 
 def compute_thinking_delay(
@@ -227,23 +85,17 @@ def compute_thinking_delay(
     target_seconds: float,
     *,
     max_overrun: float = 5.0,
-    repo: str | None = None,
+    label: str | None = None,
 ) -> float:
     """Return seconds to sleep to reach target_seconds (0.0 if already met).
-    Logs a warning when the model overran. Does NOT sleep — caller decides how."""
+    Logs a warning when the move overran. Does NOT sleep — caller decides how."""
     remaining = target_seconds - elapsed
     if remaining > 0:
         return remaining
     if elapsed > target_seconds + max_overrun:
-        log.warning(
-            "[thinking-time] repo=%s target=%.2fs actual=%.2fs (severe overrun)",
-            repo, target_seconds, elapsed,
-        )
+        log.warning("[thinking-time] %s target=%.2fs actual=%.2fs (severe overrun)", label, target_seconds, elapsed)
     elif elapsed > target_seconds:
-        log.warning(
-            "[thinking-time] repo=%s target=%.2fs actual=%.2fs (overrun)",
-            repo, target_seconds, elapsed,
-        )
+        log.warning("[thinking-time] %s target=%.2fs actual=%.2fs (overrun)", label, target_seconds, elapsed)
     return 0.0
 
 
@@ -252,40 +104,26 @@ def enforce_thinking_time(
     target_seconds: float,
     *,
     max_overrun: float = 5.0,
-    repo: str | None = None,
+    label: str | None = None,
 ) -> None:
     """Blocking wrapper for sync tournament loops (run in dedicated threads, not the Channels pool)."""
-    time.sleep(compute_thinking_delay(elapsed, target_seconds, max_overrun=max_overrun, repo=repo))
-
-
-def preload_models(repo_ids: list[str]) -> None:
-    log.info("preload_models() is a no-op: models run in Docker sandbox.")
-
-
-def preload_breakthrough_models(repo_ids: list[str]) -> None:
-    """No-op — models run in Docker sandbox on demand."""
-    log.info("preload_breakthrough_models() is a no-op: models run in Docker sandbox.")
+    time.sleep(compute_thinking_delay(elapsed, target_seconds, max_overrun=max_overrun, label=label))
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  Standalone full-game runner (used by tournaments)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 def run_bot_game(game_id: int) -> None:
-    """Play an entire game between two AI bots (blocking / synchronous).
+    """Play an entire game between two fighters (blocking / synchronous).
 
-    Detects the game type and delegates to the correct runner:
-      - Chess        → _run_chess_game()      (rules in chess_engine.py)
-      - Breakthrough → _run_breakthrough_game() (rules in breakthrough_engine.py)
-      - Israelis     → _run_israelis_game()   (rules in israelis_engine.py)
-
-    Designed to be called from a background thread so it doesn't block
-    the request cycle.  Broadcasts state via the channel layer after
-    every move so WebSocket spectators see live updates.
+    Detects the game type and delegates to the correct runner. Designed to be called from a background
+    thread so it doesn't block the request cycle. Broadcasts state via the channel layer after every move
+    so WebSocket spectators see live updates.
     """
     from apps.games.models import Game
 
     try:
-        game = Game.objects.select_related("white", "black").get(pk=game_id)
+        game = Game.objects.select_related("white", "black", "white_fighter", "black_fighter").get(pk=game_id)
     except Game.DoesNotExist:
         log.error("run_bot_game: Game %s not found", game_id)
         return
@@ -303,8 +141,6 @@ def run_bot_game(game_id: int) -> None:
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  Chess game loop
-#  Chess game rules are in chess_engine.py
-#  Chess AI logic  is in predict_chess.py
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 def _run_chess_game(game) -> None:
     from django.utils import timezone
@@ -315,36 +151,17 @@ def _run_chess_game(game) -> None:
     )
 
     group_name = f"game_{game.pk}"
+    white_fighter = game.fighter_for("white")
+    black_fighter = game.fighter_for("black")
 
-    white_repo = _get_repo_for_user(game.white, "chess")
-    black_repo = _get_repo_for_user(game.black, "chess")
+    log.info("[game %s] ===== CHESS GAME START ===== white=%s black=%s", game.pk,
+             game.white.username if game.white else '?', game.black.username if game.black else '?')
 
-    log.info("[game %s] ===== CHESS GAME START =====", game.pk)
-    log.info("[game %s] White: %s (repo=%s)", game.pk,
-             game.white.username if game.white else '?', white_repo)
-    log.info("[game %s] Black: %s (repo=%s)", game.pk,
-             game.black.username if game.black else '?', black_repo)
-
-    # Log cached paths for white/black if present (official handler will use these)
-    try:
-        from apps.users.models import UserGameModel
-        if white_repo:
-            w_gm = UserGameModel.objects.filter(hf_model_repo_id=white_repo, game_type='chess').first()
-            if w_gm and getattr(w_gm, 'cached_path', None):
-                log.info("[game %s] PRE-CACHED white model present at: %s", game.pk, w_gm.cached_path)
-        if black_repo:
-            b_gm = UserGameModel.objects.filter(hf_model_repo_id=black_repo, game_type='chess').first()
-            if b_gm and getattr(b_gm, 'cached_path', None):
-                log.info("[game %s] PRE-CACHED black model present at: %s", game.pk, b_gm.cached_path)
-    except Exception:
-        log.debug("Could not query UserGameModel cached paths", exc_info=True)
-
-    if not white_repo or not black_repo:
-        log.error("[FAIL] run_bot_game: Missing HF repo for game %s", game.pk)
-        _forfeit_game(game, "white" if not white_repo else "black")
+    if not white_fighter or not black_fighter:
+        log.error("[FAIL] run_bot_game: a side has no fighter in game %s", game.pk)
+        _forfeit_game(game, "white" if not white_fighter else "black")
         return
 
-    sha_futs: dict = {}
     while not game.is_finished:
         turn_started = time.monotonic()  # wall-clock start of this whole turn
         try:
@@ -359,26 +176,9 @@ def _run_chess_game(game) -> None:
         moving_color = board.turn
 
         if moving_color == chess.WHITE:
-            repo, bot_time, opp_time = white_repo, game.white_time, game.black_time
-            forfeit_color = "white"
-            player = "w"
-            current_user = game.white
+            fighter, forfeit_color, player = white_fighter, "white", "w"
         else:
-            repo, bot_time, opp_time = black_repo, game.black_time, game.white_time
-            forfeit_color = "black"
-            player = "b"
-            current_user = game.black
-
-        # ── Anti-cheat SHA check — background, see _start_sha_check ──
-        # Mover: use the check prefetched last turn (or start now). Opponent:
-        # start theirs now so it is done before their turn begins.
-        sha_fut = sha_futs.pop(moving_color, None) or _start_sha_check(game, current_user)
-        opp_color = not moving_color
-        if opp_color not in sha_futs:
-            _opp = game.black if moving_color == chess.WHITE else game.white
-            _f = _start_sha_check(game, _opp)
-            if _f is not None:
-                sha_futs[opp_color] = _f
+            fighter, forfeit_color, player = black_fighter, "black", "b"
 
         # Apply elapsed time
         now = timezone.now()
@@ -390,20 +190,7 @@ def _run_chess_game(game) -> None:
                 _broadcast_game_over(group_name, game)
                 break
 
-        # Chess AI logic is in predict_chess.py (runs in Docker sandbox)
-        try:
-            uci, move_elapsed = _get_bot_move("chess", game.current_fen, player, repo)
-        except SandboxUnavailableError:
-            _cancel_for_sandbox_fault(game)
-            return
-        if _sha_failed(sha_fut):
-            log.warning(
-                "[game %s] Anti-cheat: %s (%s) repo changed mid-game - forfeiting.",
-                game.pk, current_user.username, forfeit_color,
-            )
-            _forfeit_game(game, forfeit_color)
-            _broadcast_game_over(group_name, game)
-            break
+        uci, move_elapsed = _get_bot_move("chess", game.current_fen, player, fighter, ply=len(game.move_list))
         if not uci:
             log.warning("[FAIL] Bot (%s) failed to produce a move in game %s", forfeit_color, game.pk)
             _forfeit_game(game, forfeit_color)
@@ -436,7 +223,7 @@ def _run_chess_game(game) -> None:
         else:
             game.save()
             target_secs = game.white_thinking_seconds if moving_color == chess.WHITE else game.black_thinking_seconds
-            enforce_thinking_time(time.monotonic() - turn_started, max(target_secs, MOVE_DELAY), repo=repo)
+            enforce_thinking_time(time.monotonic() - turn_started, max(target_secs, MOVE_DELAY), label=forfeit_color)
             _broadcast_state(group_name, game)
 
     log.info("[game %s] ===== CHESS GAME END - result=%s reason=%s =====",
@@ -445,8 +232,6 @@ def _run_chess_game(game) -> None:
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  Breakthrough game loop
-#  Breakthrough rules    are in breakthrough_engine.py
-#  Breakthrough AI logic is in predict_breakthrough.py
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 def _run_breakthrough_game(game) -> None:
     from django.utils import timezone
@@ -454,36 +239,17 @@ def _run_breakthrough_game(game) -> None:
     from apps.games import breakthrough_engine as bt
 
     group_name = f"game_{game.pk}"
+    white_fighter = game.fighter_for("white")
+    black_fighter = game.fighter_for("black")
 
-    white_repo = _get_repo_for_user(game.white, "breakthrough")
-    black_repo = _get_repo_for_user(game.black, "breakthrough")
+    log.info("[game %s] ===== BREAKTHROUGH GAME START ===== white=%s black=%s", game.pk,
+             game.white.username if game.white else '?', game.black.username if game.black else '?')
 
-    log.info("[game %s] ===== BREAKTHROUGH GAME START =====", game.pk)
-    log.info("[game %s] White: %s (repo=%s)", game.pk,
-             game.white.username if game.white else '?', white_repo)
-    log.info("[game %s] Black: %s (repo=%s)", game.pk,
-             game.black.username if game.black else '?', black_repo)
-
-    # Log cached paths for white/black if present (official handler will use these)
-    try:
-        from apps.users.models import UserGameModel
-        if white_repo:
-            w_gm = UserGameModel.objects.filter(hf_model_repo_id=white_repo, game_type='breakthrough').first()
-            if w_gm and getattr(w_gm, 'cached_path', None):
-                log.info("[game %s] PRE-CACHED white model present at: %s", game.pk, w_gm.cached_path)
-        if black_repo:
-            b_gm = UserGameModel.objects.filter(hf_model_repo_id=black_repo, game_type='breakthrough').first()
-            if b_gm and getattr(b_gm, 'cached_path', None):
-                log.info("[game %s] PRE-CACHED black model present at: %s", game.pk, b_gm.cached_path)
-    except Exception:
-        log.debug("Could not query UserGameModel cached paths", exc_info=True)
-
-    if not white_repo and not black_repo:
-        log.error("[FAIL] run_bot_game: Missing HF repos for Breakthrough game %s", game.pk)
-        _forfeit_game(game, "white")
+    if not white_fighter or not black_fighter:
+        log.error("[FAIL] run_bot_game: a side has no fighter in Breakthrough game %s", game.pk)
+        _forfeit_game(game, "white" if not white_fighter else "black")
         return
 
-    sha_futs: dict = {}
     while not game.is_finished:
         turn_started = time.monotonic()  # wall-clock start of this whole turn
         try:
@@ -497,17 +263,7 @@ def _run_breakthrough_game(game) -> None:
         parts = game.current_fen.strip().split()
         turn = parts[1] if len(parts) >= 2 else bt.WHITE
         forfeit_color = "white" if turn == bt.WHITE else "black"
-        repo = white_repo if turn == bt.WHITE else black_repo
-        current_user = game.white if turn == bt.WHITE else game.black
-
-        # ── Anti-cheat SHA check — background, same as the chess loop ──
-        sha_fut = sha_futs.pop(forfeit_color, None) or _start_sha_check(game, current_user)
-        opp_key = "black" if forfeit_color == "white" else "white"
-        if opp_key not in sha_futs:
-            _opp = game.black if turn == bt.WHITE else game.white
-            _f = _start_sha_check(game, _opp)
-            if _f is not None:
-                sha_futs[opp_key] = _f
+        fighter = white_fighter if turn == bt.WHITE else black_fighter
 
         # Apply elapsed time
         now = timezone.now()
@@ -519,20 +275,7 @@ def _run_breakthrough_game(game) -> None:
                 _broadcast_game_over(group_name, game)
                 break
 
-        # Breakthrough AI logic is in predict_breakthrough.py (runs in Docker sandbox)
-        try:
-            uci, move_elapsed = _get_bot_move("breakthrough", game.current_fen, turn, repo or "")
-        except SandboxUnavailableError:
-            _cancel_for_sandbox_fault(game)
-            return
-        if _sha_failed(sha_fut):
-            log.warning(
-                "[game %s] Anti-cheat: %s (%s) repo changed mid-game - forfeiting Breakthrough.",
-                game.pk, current_user.username, forfeit_color,
-            )
-            _forfeit_game(game, forfeit_color)
-            _broadcast_game_over(group_name, game)
-            break
+        uci, move_elapsed = _get_bot_move("breakthrough", game.current_fen, turn, fighter, ply=len(game.move_list))
         if not uci:
             log.warning("[FAIL] Bot (%s) failed to produce a move in Breakthrough game %s", forfeit_color, game.pk)
             _forfeit_game(game, forfeit_color)
@@ -564,7 +307,7 @@ def _run_breakthrough_game(game) -> None:
         else:
             game.save()
             target_secs = game.white_thinking_seconds if turn == bt.WHITE else game.black_thinking_seconds
-            enforce_thinking_time(time.monotonic() - turn_started, max(target_secs, MOVE_DELAY), repo=repo)
+            enforce_thinking_time(time.monotonic() - turn_started, max(target_secs, MOVE_DELAY), label=forfeit_color)
             _broadcast_state(group_name, game)
 
     log.info("[game %s] ===== BREAKTHROUGH GAME END - result=%s reason=%s =====",
@@ -573,78 +316,73 @@ def _run_breakthrough_game(game) -> None:
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  Israelis game loop
-#  Israelis rules    are in israelis_engine.py
-#  Israelis AI logic is in predict_israelis.py
 #
 #  One step = the server's random tile draft, or one whole
-#  model turn (tile, each checker move, then Done — pressed
+#  fighter turn (tile, each checker move, then Done — pressed
 #  automatically by the platform). Shared by the tournament
 #  runner below and the lobby loop in consumers.GameConsumer.
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-def israelis_bot_step(game_pk: int, sha_failed=None) -> dict:
-    """Play one step of an Israelis AI game (blocking). Raises SandboxUnavailableError.
+def israelis_bot_step(game_pk: int) -> dict:
+    """Play one step of an Israelis AI game (blocking).
 
-    *sha_failed(user, game)* → True forfeits the mover (anti-cheat), checked after inference.
     Returns ``{"already_finished": True}``, ``{"forfeit_color": "white"|"black"}`` or
-    ``{"game": game, "frames": [(current_fen, move_list), ...], "repo": repo, "color": "w"|"b"}``
-    where *frames* are the positions after each action (for step-by-step broadcasts).
+    ``{"game": game, "frames": [(current_fen, move_list), ...], "played": bool, "color": "w"|"b"}``
+    where *frames* are the positions after each action (for step-by-step broadcasts) and *played* says
+    that a fighter moved (False for the server's own deal).
     """
     from django.db import transaction
     from django.utils import timezone
     from apps.games.models import Game
     from apps.games import israelis_family as fam
+    from apps.skills import live
 
-    game = Game.objects.select_related("white", "black").get(pk=game_pk)
+    related = ("white", "black", "white_fighter", "black_fighter")
+    game = Game.objects.select_related(*related).get(pk=game_pk)
     if game.is_finished:
         return {"already_finished": True}
     game_type = game.game_type
     isr = fam.engine(game_type)  # Israelis or Hold'em engine: same action API
-    if fam.is_holdem(game_type):
-        from apps.games.predict_israelis_holdem import play_turn
-    else:
-        from apps.games.predict_israelis import play_turn
     undealt = "deal" if fam.is_holdem(game_type) else "selection"
     state = isr.load(game)
 
     if state["phase"] == undealt:
         with transaction.atomic():
-            game = Game.objects.select_related("white", "black").select_for_update().get(pk=game_pk)
+            game = Game.objects.select_related(*related).select_for_update().get(pk=game_pk)
             if game.is_finished:
                 return {"already_finished": True}
             isr.make_action(game, isr.WHITE, "draft_auto")
             game.last_move_at = timezone.now()  # the first mover's clock starts after the deal
             game.status = Game.Status.ONGOING
             game.save()
-        return {"game": game, "frames": [(game.current_fen, list(game.move_list))], "repo": None,
+        return {"game": game, "frames": [(game.current_fen, list(game.move_list))], "played": False,
                 "color": isr.load(game)["turn"]}
 
     color = state["turn"]
     forfeit_color = "white" if color == isr.WHITE else "black"
-    user = game.white if color == isr.WHITE else game.black
-    repo = _get_repo_for_user(user, game_type)
-    if not repo:
-        log.error("[FAIL] Israelis game %s: no repo for %s", game_pk, forfeit_color)
+    fighter = game.fighter_for(forfeit_color)
+    if not fighter:
+        log.error("[FAIL] Israelis game %s: no fighter for %s", game_pk, forfeit_color)
         return {"forfeit_color": forfeit_color}
 
-    actions, _ = play_turn(state, repo)
-    if sha_failed is not None and user is not None and sha_failed(user, game):
-        log.warning("[game %s] Anti-cheat: %s (%s) repo changed mid-game - forfeiting Israelis.",
-                    game_pk, user.username, forfeit_color)
-        return {"forfeit_color": forfeit_color}
+    try:
+        actions = live.play_israelis_turn(fighter, game_type, state)
+    except Exception:
+        log.exception("[FAIL] fighter could not play a turn in Israelis game %s", game_pk)
+        actions = None
     if actions is None:
         log.warning("[FAIL] Bot (%s) failed to produce a turn in Israelis game %s", forfeit_color, game_pk)
         return {"forfeit_color": forfeit_color}
 
     end = timezone.now()
     with transaction.atomic():
-        game = Game.objects.select_related("white", "black").select_for_update().get(pk=game_pk)
+        game = Game.objects.select_related(*related).select_for_update().get(pk=game_pk)
         if game.is_finished:
             return {"already_finished": True}
         if game.last_move_at:
             isr.apply_time_spent(game, color, (end - game.last_move_at).total_seconds())
             if game.is_finished:
                 game.save()
-                return {"game": game, "frames": [], "repo": repo, "color": color}
+                return {"game": game, "frames": [], "played": True, "color": color}
         frames = []
         for action, data in actions:
             ok, err = isr.make_action(game, color, action, data)
@@ -660,7 +398,7 @@ def israelis_bot_step(game_pk: int, sha_failed=None) -> dict:
             game.status = Game.Status.ONGOING
         game.last_move_at = end
         game.save()
-    return {"game": game, "frames": frames, "repo": repo, "color": color}
+    return {"game": game, "frames": frames, "played": True, "color": color}
 
 
 def _run_israelis_game(game) -> None:
@@ -670,26 +408,9 @@ def _run_israelis_game(game) -> None:
     group_name = f"game_{game.pk}"
     log.info("[game %s] ===== ISRAELIS GAME START =====", game.pk)
 
-    sha_futs: dict = {}
-
-    def sha_failed(user, g):
-        key = "white" if user.pk == g.white_id else "black"
-        fut = sha_futs.pop(key, None) or _start_sha_check(g, user)
-        other = g.black if key == "white" else g.white
-        okey = "black" if key == "white" else "white"
-        if okey not in sha_futs and other is not None:
-            f = _start_sha_check(g, other)
-            if f is not None:
-                sha_futs[okey] = f
-        return _sha_failed(fut)
-
     while True:
         turn_started = time.monotonic()
-        try:
-            result = israelis_bot_step(game.pk, sha_failed=sha_failed)
-        except SandboxUnavailableError:
-            _cancel_for_sandbox_fault(game)
-            return
+        result = israelis_bot_step(game.pk)
         if result.get("already_finished"):
             break
         if result.get("forfeit_color"):
@@ -708,21 +429,12 @@ def _run_israelis_game(game) -> None:
         if game.is_finished:
             _broadcast_game_over(group_name, game)
             break
-        if result["repo"]:
+        if result["played"]:
             target = game.white_thinking_seconds if result["color"] == isr.WHITE else game.black_thinking_seconds
-            enforce_thinking_time(time.monotonic() - turn_started, max(target, MOVE_DELAY), repo=result["repo"])
+            enforce_thinking_time(time.monotonic() - turn_started, max(target, MOVE_DELAY), label=result["color"])
 
     log.info("[game %s] ===== ISRAELIS GAME END - result=%s reason=%s =====",
              game.pk, game.result, getattr(game, 'result_reason', ''))
-
-
-def _cancel_for_sandbox_fault(game) -> None:
-    """Cancel *game* because the sandbox is unavailable (no result, no rating change) and tell its viewers."""
-    from apps.games.platform_fault import broadcast_game_aborted, handle_sandbox_unavailable
-
-    payload = handle_sandbox_unavailable(game.pk)
-    if payload:
-        broadcast_game_aborted(payload)
 
 
 def _forfeit_game(game, forfeit_color: str) -> None:

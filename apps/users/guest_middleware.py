@@ -58,6 +58,7 @@ INSTANT_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     "core:accessibility": GET, "core:cookies": GET, "core:contact": GET, "core:presence": GET,
     # play and watch
     "games:lobby": GET, "games:game_detail": GET, "games:spectate": GET, "games:shiri": GET,
+    "games:fighter_choices": GET,
     "games:experimental": GET, "games:israelis_replay": GET, "games:game_comments": GET,
     # read-only pages that stay in the navbar: Blog, Leaderboards, Forum, Arena Tournaments
     "tournaments:list": GET, "tournaments:detail": GET, "tournaments:fair_play": GET,

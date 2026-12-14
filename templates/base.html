@@ -542,7 +542,9 @@
             <span id="modalPreview" class="text-sm font-semibold text-brand ml-2">3+1</span>
             <span id="modalVariant" class="ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold bg-yellow-500/15 text-yellow-300 border border-yellow-400/30">Blitz</span>
           </div>
-          <button type="submit" class="btn-brand text-lg w-full py-3">Create Game</button>
+          <div id="modalFighterWrap" class="hidden rounded-xl border border-gray-800 bg-gray-900/60 px-4 py-3"></div>
+          <input type="hidden" name="fighter" id="modalFighterInput" value="">
+          <button type="submit" id="modalCreateSubmit" class="btn-brand text-lg w-full py-3">Create Game</button>
         </form>
       </div>
     </div>
@@ -559,7 +561,10 @@
   </script>
 
   <!-- Core JS: mobile menu, user dropdown -->
-  <script>
+  {% if user.is_authenticated %}
+  <script>window.AGL_FIGHTER_CHOICES_URL = '{% url "games:fighter_choices" %}';</script>
+  <script src="{% static 'js/fighter_choice.js' %}"></script>
+  {% endif %}  <script>
     // Mobile menu
     document.getElementById('mobileMenuBtn')?.addEventListener('click', (e) => {
       const open = !document.getElementById('mobileMenu')?.classList.toggle('hidden');
@@ -606,7 +611,7 @@
       const typeBtns = modal.querySelectorAll('.modal-type-btn');
       const colorBtns = modal.querySelectorAll('.modal-color-btn');
 
-      function open() { modal.classList.remove('hidden'); }
+      function open() { modal.classList.remove('hidden'); loadFighters(); }
       function close() { modal.classList.add('hidden'); }
 
       function classifyTC(m) {
@@ -672,6 +677,26 @@
         b.classList.add('active');
         document.getElementById('modalColorInput').value = b.dataset.val;
       }));
+
+      // Which fighter plays: shown for every game a fighter plays (Israelis only in the AI vs AI mode).
+      const fighterBox = document.getElementById('modalFighterWrap');
+      const fighterInput = document.getElementById('modalFighterInput');
+      const createSubmit = document.getElementById('modalCreateSubmit');
+      let fighterInfo = {};
+      function refreshFighters() {
+        if (!fighterBox || !window.AGLFighters) return;
+        const type = document.getElementById('modalGameTypeInput').value;
+        const isr = type === 'israelis' || type === 'israelis_holdem';
+        const needs = !isr || document.getElementById('modalModeInput').value === 'ai';
+        if (!needs) { window.AGLFighters.render(fighterBox, null, fighterInput, createSubmit); return; }
+        window.AGLFighters.render(fighterBox, fighterInfo[type], fighterInput, createSubmit);
+      }
+      function loadFighters() {
+        if (!window.AGLFighters) return;
+        window.AGLFighters.load().then((info) => { fighterInfo = info || {}; refreshFighters(); });
+      }
+      typeBtns.forEach(b => b.addEventListener('click', refreshFighters));
+      modal.querySelectorAll('.modal-mode-btn').forEach(b => b.addEventListener('click', refreshFighters));
 
       if (overlay) overlay.addEventListener('click', close);
       if (closeBtn) closeBtn.addEventListener('click', close);

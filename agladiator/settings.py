@@ -583,14 +583,6 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": 30,  # every 30 seconds
     },
 
-    "cleanup-orphaned-dirs": {
-        "task": "apps.users.model_lifecycle.cleanup_orphaned_dirs",
-        "schedule": 1800.0,
-    },
-    "keep-warm-ongoing-games": {
-        "task": "apps.games.tasks.keep_warm_ongoing_games",
-        "schedule": 300.0,  # every 5 minutes
-    },
     "expire-stale-prize-claims": {
         "task": "apps.tournaments.tasks.expire_stale_prize_claims",
         "schedule": 86_400.0,  # daily

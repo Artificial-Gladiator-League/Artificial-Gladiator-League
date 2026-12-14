@@ -11,12 +11,13 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.html import format_html
 
 from .models import Comment, Game
 
 from apps.core.utils import parse_thinking_seconds as _parse_thinking_seconds
 from apps.users.guests import (
-    can_view_game, guest_snapshot_block, is_guest, registered_required,
+    can_view_game, is_guest, registered_required,
 )
 from apps.users.instant import is_instant_guest
 from apps.tournaments.models import Tournament
@@ -181,25 +182,38 @@ def _wants_json(request) -> bool:
     )
 
 
-def _guest_not_ready_response(request, game_type, ajax):
-    """For guests whose snapshot is not ready: the refusal response; otherwise None."""
-    reason = guest_snapshot_block(request.user, game_type)
-    if reason is None:
-        return None
-    if ajax:
-        return JsonResponse({"error": reason, "preparing": True}, status=403)
-    messages.error(request, reason)
-    return redirect("games:lobby")
+def _fighter_gate(request, game_type, ajax):
+    """Pick the fighter that will play for the signed-in user. Returns ``(version, None)`` or ``(None, response)``.
 
-
-def has_valid_repo(user) -> bool:
-    """Return True if *user* has a valid repo for at least chess.
-
-    Delegates to the canonical ``has_repo_for_game_type`` in consumers so
-    both the HTTP and WebSocket paths share the same logic.
+    The choice is made on the server from the user's own fighter slots; the page only sends ``fighter`` =
+    ``built`` or ``file`` when the user has both.
     """
-    from .consumers import has_repo_for_game_type
-    return has_repo_for_game_type(user, "chess")
+    from apps.skills import choice
+
+    try:
+        return choice.pick(request.user, game_type, request.POST.get("fighter")), None
+    except choice.ChoiceError as exc:
+        info = choice.describe(request.user, game_type)
+        if ajax:
+            return None, JsonResponse({
+                "error": exc.message, "code": exc.code, "no_fighter": exc.code == "missing",
+                "builder_url": info["builder_url"], "upload_url": info["upload_url"],
+            }, status=403)
+        if exc.code == "missing":
+            messages.error(request, format_html(
+                '{} <a href="{}">Build a fighter</a> or <a href="{}">upload a skill file</a>.',
+                exc.message, info["builder_url"], info["upload_url"]))
+        else:
+            messages.error(request, exc.message)
+        return None, redirect("games:lobby")
+
+
+@login_required
+def my_fighter_choices(request):
+    """The fighters the signed-in user can play each game with (the lobby pages ask for this when a dialog opens)."""
+    from apps.skills import choice
+
+    return JsonResponse({game: choice.describe(request.user, game) for game in LOBBY_GAME_TYPES})
 
 
 def _live_ai_games_queryset(*, exclude_game_id: int | None = None, guest: bool = False):
@@ -214,8 +228,6 @@ def _live_ai_games_queryset(*, exclude_game_id: int | None = None, guest: bool =
         )
         .select_related("white", "black", "winner")
     )
-    if not guest:  # guests keep their repos on UserGameModel, never on the legacy field
-        qs = qs.exclude(white__hf_model_repo_id="").exclude(black__hf_model_repo_id="")
     if exclude_game_id is not None:
         qs = qs.exclude(pk=exclude_game_id)
     return qs
@@ -700,7 +712,6 @@ def create_lobby_game(request):
     if request.method != "POST":
         return redirect("games:lobby")
     ajax = _wants_json(request)
-    from .consumers import has_repo_for_game_type
     game_type = request.POST.get("game_type", Game.GameType.CHESS)
     if game_type not in LOBBY_GAME_TYPES:
         game_type = Game.GameType.CHESS
@@ -711,30 +722,13 @@ def create_lobby_game(request):
         if ajax:
             return JsonResponse({"redirect": dest})
         return redirect(dest)
-    # Israelis human tables need no model, so the model gates below do not apply.
+    # Israelis human tables need no fighter, so the fighter gate does not apply to them.
     human_table = game_type in ISRAELIS_TYPES and israelis_mode != "ai"
-    # Primary gate: user must have a repo for this specific game type
-    if not human_table and not has_repo_for_game_type(request.user, game_type):
-        _game_label = Game.GameType(game_type).label
-        _no_repo_msg = f"You can not create or join a game of {_game_label}. Please submit your Artificial Gladiator first."
-        if ajax:
-            return JsonResponse({"error": _no_repo_msg, "no_repo": True}, status=403)
-        messages.error(request, _no_repo_msg)
-        return redirect("games:lobby")
-    # Proof-of-Ownership gate: repo must be verified
-    _gm = None if human_table else request.user.get_game_model(game_type)
-    if _gm and not _gm.is_verified:
-        _msg = (
-            "Your model repository must be verified before creating games. "
-            "Go to your profile, add AGL_VERIFY.txt to your repo, and click 'Verify Ownership'."
-        )
-        if ajax:
-            return JsonResponse({"error": _msg}, status=403)
-        messages.error(request, _msg)
-        return redirect("games:lobby")
-    blocked = None if human_table else _guest_not_ready_response(request, game_type, ajax)
-    if blocked is not None:
-        return blocked
+    fighter = None
+    if not human_table:
+        fighter, refused = _fighter_gate(request, game_type, ajax)
+        if refused is not None:
+            return refused
     base_minutes = request.POST.get("base_minutes", "3")
     increment_sec = request.POST.get("increment_seconds", "1")
     try:
@@ -771,6 +765,8 @@ def create_lobby_game(request):
     game = Game.objects.create(
         white=white_player,
         black=black_player,
+        white_fighter=fighter if white_player is not None else None,
+        black_fighter=fighter if black_player is not None else None,
         host=request.user,
         is_guest_game=is_guest(request.user),
         time_control=tc,
@@ -793,32 +789,12 @@ def create_lobby_game(request):
 def create_game(request):
     """Create a new open game (quick pair) — fallback for non‑WS clients."""
     ajax = _wants_json(request)
-    from .consumers import has_repo_for_game_type
     game_type = request.POST.get("game_type", Game.GameType.CHESS)
     if game_type not in LOBBY_GAME_TYPES:
         game_type = Game.GameType.CHESS
-    # Primary gate: user must have a repo for this specific game type
-    if not has_repo_for_game_type(request.user, game_type):
-        _game_label = Game.GameType(game_type).label
-        _no_repo_msg = f"You can not create or join a game of {_game_label}. Please submit your Artificial Gladiator first."
-        if ajax:
-            return JsonResponse({"error": _no_repo_msg, "no_repo": True}, status=403)
-        messages.error(request, _no_repo_msg)
-        return redirect("games:lobby")
-    # Proof-of-Ownership gate: repo must be verified
-    _gm = request.user.get_game_model(game_type)
-    if _gm and not _gm.is_verified:
-        _msg = (
-            "Your model repository must be verified before creating games. "
-            "Go to your profile, add AGL_VERIFY.txt to your repo, and click 'Verify Ownership'."
-        )
-        if ajax:
-            return JsonResponse({"error": _msg}, status=403)
-        messages.error(request, _msg)
-        return redirect("games:lobby")
-    blocked = _guest_not_ready_response(request, game_type, ajax)
-    if blocked is not None:
-        return blocked
+    fighter, refused = _fighter_gate(request, game_type, ajax)
+    if refused is not None:
+        return refused
     tc = request.POST.get("time_control", "3+1")
     if game_type in ISRAELIS_TYPES:
         tc = "10+0"  # Israelis games are always 10 minutes, no increment
@@ -829,6 +805,7 @@ def create_game(request):
     starting_fen = _starting_fen(game_type)
     game = Game.objects.create(
         white=request.user,
+        white_fighter=fighter,
         host=request.user,
         is_guest_game=is_guest(request.user),
         time_control=tc,
@@ -864,36 +841,19 @@ def join_game(request, game_id):
         if ajax:
             return JsonResponse({"redirect": dest})
         return redirect(dest)
-    # Primary gate: user must have a repo for this specific game type
-    # (not for Israelis human tables: no model plays there)
-    from .consumers import has_repo_for_game_type
+    # The joining player needs a fighter (not for Israelis human tables: no fighter plays there).
     from . import israelis_family as fam
     human_table = not fam.uses_models(game)
-    if not human_table and not has_repo_for_game_type(request.user, game.game_type):
-        _game_label = Game.GameType(game.game_type).label
-        _no_repo_msg = f"You can not create or join a game of {_game_label}. Please submit your Artificial Gladiator first."
-        if ajax:
-            return JsonResponse({"error": _no_repo_msg, "no_repo": True}, status=403)
-        messages.error(request, _no_repo_msg)
-        return redirect("games:lobby")
-    # Proof-of-Ownership gate: repo must be verified
-    _gm = None if human_table else request.user.get_game_model(game.game_type)
-    if _gm and not _gm.is_verified:
-        _msg = (
-            "Your model repository must be verified before joining games. "
-            "Go to your profile, add AGL_VERIFY.txt to your repo, and click 'Verify Ownership'."
-        )
-        if ajax:
-            return JsonResponse({"error": _msg}, status=403)
-        messages.error(request, _msg)
-        return redirect("games:lobby")
-    blocked = None if human_table else _guest_not_ready_response(request, game.game_type, ajax)
-    if blocked is not None:
-        return blocked
+    fighter = None
+    if not human_table:
+        fighter, refused = _fighter_gate(request, game.game_type, ajax)
+        if refused is not None:
+            return refused
     if game.black is None:
         game.black = request.user
+        game.black_fighter = fighter
         game.black_thinking_seconds = _parse_thinking_seconds(request)
-        game.save(update_fields=["black", "black_thinking_seconds"])
+        game.save(update_fields=["black", "black_fighter", "black_thinking_seconds"])
         log.info(
             "[GAME START] %s vs %s | game_id=%s | type=%s | tc=%s",
             game.white.username, game.black.username,
@@ -901,8 +861,9 @@ def join_game(request, game_id):
         )
     elif game.white is None:
         game.white = request.user
+        game.white_fighter = fighter
         game.white_thinking_seconds = _parse_thinking_seconds(request)
-        game.save(update_fields=["white", "white_thinking_seconds"])
+        game.save(update_fields=["white", "white_fighter", "white_thinking_seconds"])
         log.info(
             "[GAME START] %s vs %s | game_id=%s | type=%s | tc=%s",
             game.white.username, game.black.username,

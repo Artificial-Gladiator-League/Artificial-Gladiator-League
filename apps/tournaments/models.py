@@ -556,6 +556,10 @@ class TournamentParticipant(models.Model):
         help_text="The round number in which this player was eliminated.",
     )
     joined_at = models.DateTimeField(auto_now_add=True)
+    fighter_source = models.CharField(
+        max_length=8, blank=True, default="",
+        help_text="Which fighter plays this tournament for the player: 'built' or 'file'. Blank = the only one they have.",
+    )
     registered_sha = models.CharField(
         max_length=40,
         blank=True,

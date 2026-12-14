@@ -97,6 +97,7 @@
   <!-- Acceptance form -->
   <form method="post" action="{% url 'tournaments:join' tournament.pk %}">
     {% csrf_token %}
+    {% include "tournaments/_fighter_pick.html" %}
     {% if terms %}
     <input type="hidden" name="terms_slug" value="{{ terms.slug }}">
     <input type="hidden" name="terms_version" value="{{ terms.version }}">

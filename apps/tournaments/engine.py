@@ -33,6 +33,18 @@ log = logging.getLogger(__name__)
 ARMAGEDDON_REDIRECT_DELAY_SECONDS = 5
 
 
+def _fighter_for(user, game_type: str, participant):
+    """The fighter version that plays a tournament game for ``user``: the newest version of the fighter they chose
+    when they registered. None (the side forfeits) if they no longer have one."""
+    from apps.skills import choice
+
+    source = (participant.fighter_source if participant is not None else "") or None
+    try:
+        return choice.pick(user, game_type, source)
+    except choice.ChoiceError:
+        return None
+
+
 def _starting_fen(game_type: str) -> str:
     """Start position for a tournament game (Israelis tournament games are AI games)."""
     if game_type == "breakthrough":
@@ -206,6 +218,8 @@ def generate_pairings(tournament: Tournament, round_num: int) -> list[Match]:
         game = Game.objects.create(
             white=white,
             black=black,
+            white_fighter=_fighter_for(white, gt, white_participant),
+            black_fighter=_fighter_for(black, gt, black_participant),
             time_control=tc,
             white_time=float(base_sec),
             black_time=float(base_sec),
@@ -226,33 +240,6 @@ def generate_pairings(tournament: Tournament, round_num: int) -> list[Match]:
 
     tournament.current_round = round_num
     tournament.save(update_fields=["current_round"])
-
-    # ── Anti-cheat: pin baseline SHA for every active participant.
-    # Done after current_round is persisted so the audit log records
-    # the correct round_num. Failures here must never abort the round.
-    try:
-        from apps.tournaments.sha_audit import (
-            capture_round_baseline, schedule_round_integrity_check,
-        )
-        capture_round_baseline(tournament, round_num)
-    except Exception:
-        log.exception(
-            "capture_round_baseline failed for tournament=%s round=%d",
-            tournament.pk, round_num,
-        )
-    else:
-        # Guarantee at least one randomised integrity check per round,
-        # fired at a random offset inside the round window. Skipped for
-        # QA tournaments (which have no anti-cheat gate).
-        if tournament.type != Tournament.Type.QA:
-            try:
-                schedule_round_integrity_check(tournament, round_num)
-            except Exception:
-                log.exception(
-                    "schedule_round_integrity_check failed for "
-                    "tournament=%s round=%d",
-                    tournament.pk, round_num,
-                )
 
     return matches
 
@@ -324,6 +311,8 @@ def _build_replacement_game(cancelled: Game) -> Game:
     return Game.objects.create(
         white=cancelled.white,
         black=cancelled.black,
+        white_fighter=cancelled.white_fighter,
+        black_fighter=cancelled.black_fighter,
         time_control=tc,
         white_time=float(base_sec),
         black_time=float(base_sec),
@@ -384,23 +373,16 @@ def handle_cancelled_game(game: Game) -> dict:
 
 
 def _disqualify_ineligible_participants(tournament: Tournament) -> list:
-    """Remove participants whose model fails integrity checks before start.
+    """Remove participants who can no longer play before the tournament starts.
 
-    For every participant:
-      1. Look up their UserGameModel for tournament.game_type.
-      2. Fetch their stored HF token.
-      3. If the token exists, run validate_model_integrity — if it fails,
-         mark the participant eliminated.
-      4. Also disqualify if model_integrity_ok is False or
-         rated_games_since_revalidation < TOURNAMENT_MIN_RATED_GAMES.
-
-    QA tournaments skip all checks.
+    A participant is removed if they no longer have a fighter for the game or are not eligible any more
+    (``apps.skills.gate``). QA tournaments skip the eligibility check.
     Returns a list of (username, reason) tuples for logging.
     """
     if tournament.type == Tournament.Type.QA:
         return []
 
-    from apps.users.models import UserGameModel
+    from apps.skills import gate as fighter_gate
     from django.core.mail import mail_admins
 
     game_type = tournament.game_type
@@ -408,24 +390,8 @@ def _disqualify_ineligible_participants(tournament: Tournament) -> list:
 
     for participant in tournament.participants.select_related("user").all():
         user = participant.user
-        reason = None
-
-        try:
-            game_model = UserGameModel.objects.get(
-                user=user, game_type=game_type,
-            )
-        except UserGameModel.DoesNotExist:
-            reason = "No model submitted for this game type."
-        else:
-            # Static checks
-            if reason is None and not game_model.model_integrity_ok:
-                reason = "Model integrity flag is False."
-            if reason is None and game_model.rated_games_since_revalidation < REVALIDATION_GAMES_REQUIRED:
-                reason = (
-                    f"Only {game_model.rated_games_since_revalidation} / "
-                    f"{REVALIDATION_GAMES_REQUIRED} revalidation games played."
-                )
-
+        verdict = fighter_gate.tournament_gate(user, game_type)
+        reason = None if verdict.ok else verdict.reason
         if reason:
             disqualified.append((user.username, reason))
             participant.eliminated = True
@@ -467,7 +433,7 @@ def start_tournament(tournament: Tournament) -> list[Match]:
 
     Precondition: tournament.is_full or start_time has passed with ≥ 2 players.
     """
-    # ── Pre-start integrity gate: check ALL participants ──
+    # ── Pre-start gate: check ALL participants ──
     disqualified = _disqualify_ineligible_participants(tournament)
     if disqualified:
         log.info(
@@ -475,9 +441,6 @@ def start_tournament(tournament: Tournament) -> list[Match]:
             tournament.name, len(disqualified),
             ", ".join(f"{u} ({r})" for u, r in disqualified),
         )
-
-    # ── Pre-round-1 SHA check (registered SHA vs current live SHA) ──
-    pre_round_sha_check(tournament)
 
     # Abort if fewer than 2 eligible players remain
     if tournament.participant_count < 2:

@@ -1,0 +1,14 @@
+{# Which fighter plays. Needs `pick` (apps.skills.choice.describe). One fighter: sent as a hidden field. Two: the player chooses. #}
+{% if pick.needs_choice %}
+<fieldset class="text-left text-sm space-y-1 my-2">
+  <legend class="text-xs text-gray-400">Who plays</legend>
+  {% for option in pick.options %}
+  <label class="flex items-center gap-2">
+    <input type="radio" name="fighter" value="{{ option.source }}"{% if forloop.first %} checked{% endif %}>
+    <span>{{ option.label }}: {{ option.name }} (version {{ option.version }})</span>
+  </label>
+  {% endfor %}
+</fieldset>
+{% elif pick.default %}
+<input type="hidden" name="fighter" value="{{ pick.default }}">
+{% endif %}

@@ -72,6 +72,7 @@
             {% else %}
             <form method="post" action="{% url 'tournaments:join' tournament.pk %}" class="inline-flex flex-col items-start gap-0.5">
               {% csrf_token %}
+              {% include "tournaments/_fighter_pick.html" %}
               <div class="flex items-center gap-2">
                 <span class="thinking-picker inline-flex flex-wrap items-center gap-1" data-thinking-group>
                   <span class="text-[10px] uppercase text-gray-500 mr-1">Think</span>
@@ -99,13 +100,9 @@
                     title="{% if join_blocked_reason %}{{ join_blocked_reason }}{% else %}You are not eligible to join this tournament{% endif %}">
               Join � Free
             </button>
-            {% if join_blocked_reason == 'ownership_unverified' %}
-              <a href="{% url 'users:profile' %}" class="inline-flex items-center gap-1.5 text-xs py-1 px-3 rounded bg-red-900/40 text-red-300 border border-red-700/50 ml-1">
-                ? Verify ownership first
-              </a>
-            {% elif join_blocked_reason %}
+            {% if join_blocked_reason %}
               <span class="inline-flex items-center gap-1.5 text-xs py-1 px-3 rounded bg-yellow-900/40 text-yellow-200 border border-yellow-700/50 ml-1">
-                ?? Not eligible
+                Not eligible
               </span>
             {% endif %}
           {% endif %}
@@ -195,6 +192,7 @@
           {% else %}
           <form method="post" action="{% url 'tournaments:join' tournament.pk %}" class="inline-block w-full sm:w-auto space-y-2">
             {% csrf_token %}
+            {% include "tournaments/_fighter_pick.html" %}
             <span class="thinking-picker flex flex-wrap items-center justify-center gap-1" data-thinking-group>
               <span class="text-[10px] uppercase text-gray-500 mr-1">Think</span>
               <button type="button" class="thinking-btn tc-btn text-xs px-2 py-1" data-val="3">3s</button>
@@ -221,15 +219,7 @@
         {% endif %}
         {# Eligibility feedback card (shown whenever the button is blocked) #}
         {% if not can_join %}
-          {% if join_blocked_reason == 'ownership_unverified' %}
-          <div class="rounded-lg border border-red-700 bg-red-900/30 p-4 text-sm text-red-200 space-y-2 mt-3">
-            <p class="font-semibold flex items-center gap-2">? Repo ownership not verified</p>
-            <p>You must verify you own your model repository before joining tournaments.</p>
-            <a href="{% url 'users:profile' %}" class="inline-block mt-1 px-4 py-1.5 rounded bg-red-700 hover:bg-red-600 text-white text-xs font-semibold">
-              Go to AI Models ? Verify Ownership
-            </a>
-          </div>
-          {% elif games_remaining > 0 %}
+          {% if games_remaining > 0 %}
           <div class="rounded-lg border border-yellow-700 bg-yellow-900/30 p-4 text-sm text-yellow-100 space-y-3 mt-3">
             <p class="font-semibold">Play {{ games_remaining }} more rated game{{ games_remaining|pluralize }} to qualify</p>
             <div>

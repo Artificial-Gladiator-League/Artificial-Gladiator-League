@@ -68,23 +68,10 @@ def tournament_list(request):
     # the same way the detail page does.
     tournament_list_items = list(tournaments)
 
-    # Local eligibility check — uses rated_games_since_revalidation which resets
-    # to 0 for brand-new users and after any repo change, so no HF API call is
-    # needed here (keeping the list page fast with many open tournaments).
-    from apps.users.integrity import REVALIDATION_GAMES_REQUIRED
-    from apps.users.models import UserGameModel
+    # Eligibility comes from one shared gate (apps.skills.gate): a permanent account with a fighter for the game.
+    from apps.skills import choice as fighter_choice, gate as fighter_gate
 
-    # Pre-fetch game types where the current user has been DQ'd for repo
-    # change. One query for all game types; used per-tournament below.
-    dq_game_types: set = set()
-    if request.user.is_authenticated:
-        dq_game_types = set(
-            TournamentParticipant.objects
-            .filter(user=request.user, disqualified_for_sha_mismatch=True)
-            .values_list("tournament__game_type", flat=True)
-            .distinct()
-        )
-
+    picks: dict = {}
     for t in tournament_list_items:
         t.active_game = active_game_map.get(t.pk)
         t.join_blocked = False
@@ -95,60 +82,16 @@ def tournament_list(request):
             request.user.is_authenticated
             and t.pk not in joined_tournament_ids
             and t.status == Tournament.Status.OPEN
-            and t.type != Tournament.Type.QA  # QA tournaments have no eligibility gate
         ):
-            gm = UserGameModel.objects.filter(
-                user=request.user, game_type=t.game_type,
-            ).first()
-
-            if not gm or not gm.hf_model_repo_id:
+            verdict = fighter_gate.tournament_gate(request.user, t.game_type)
+            if not verdict.ok:
                 t.join_blocked = True
-                t.join_blocked_reason = (
-                    f"No {t.game_type} model registered. "
-                    "Upload a model before joining."
-                )
-            elif request.user.is_guest:
-                t.join_blocked = True
-                t.join_blocked_reason = "Create a permanent account to compete"
-            elif not gm.is_verified or gm.verification_method != "file":
-                t.join_blocked = True
-                t.join_blocked_reason = "ownership_unverified"
-            elif not gm.model_integrity_ok:
-                # Integrity flag flipped by DQ or SHA change detection.
-                t.join_blocked = True
-                t.games_remaining = REVALIDATION_GAMES_REQUIRED - gm.rated_games_since_revalidation
-                t.join_blocked_reason = (
-                    f"Repo changed during a tournament: play "
-                    f"{t.games_remaining} more rated "
-                    f"{t.game_type} game{'s' if t.games_remaining != 1 else ''} "
-                    f"to qualify again "
-                    f"({gm.rated_games_since_revalidation}/{REVALIDATION_GAMES_REQUIRED} since update)."
-                )
-            elif (
-                t.game_type in dq_game_types
-                and gm.rated_games_since_revalidation < REVALIDATION_GAMES_REQUIRED
-            ):
-                # DQ history exists and cooldown not yet served.
-                # Covers users whose model_integrity_ok was re-validated
-                # to True but who still owe 30 post-change games.
-                t.join_blocked = True
-                remaining = REVALIDATION_GAMES_REQUIRED - gm.rated_games_since_revalidation
-                t.games_remaining = remaining
-                t.join_blocked_reason = (
-                    f"Repo changed during a tournament: play {remaining} more rated "
-                    f"{t.game_type} game{'s' if remaining != 1 else ''} "
-                    f"to qualify again "
-                    f"({gm.rated_games_since_revalidation}/{REVALIDATION_GAMES_REQUIRED} since update)."
-                )
-            elif gm.rated_games_since_revalidation < REVALIDATION_GAMES_REQUIRED:
-                t.join_blocked = True
-                remaining = REVALIDATION_GAMES_REQUIRED - gm.rated_games_since_revalidation
-                t.games_remaining = remaining
-                t.join_blocked_reason = (
-                    f"New player: play {remaining} more rated "
-                    f"{t.game_type} game{'s' if remaining != 1 else ''} to qualify "
-                    f"({gm.rated_games_since_revalidation}/{REVALIDATION_GAMES_REQUIRED} played)."
-                )
+                t.join_blocked_reason = verdict.reason
+                t.games_remaining = verdict.remaining
+            else:
+                if t.game_type not in picks:
+                    picks[t.game_type] = fighter_choice.describe(request.user, t.game_type)
+                t.fighter_pick = picks[t.game_type]
 
     return render(
         request, "tournaments/list.html", {
@@ -160,31 +103,6 @@ def tournament_list(request):
 
 def tournament_detail(request, pk):
     tournament = get_object_or_404(Tournament, pk=pk)
-
-    # ── Fallback registration-period SHA audit (no Celery Beat) ───
-    # Runs the pre-start anti-cheat sweep on page load for OPEN/FULL
-    # tournaments, throttled to once per 15s per tournament via the
-    # cache so refreshes don't hammer the HF Hub API.
-    if tournament.status in (Tournament.Status.OPEN, Tournament.Status.FULL):
-        from django.core.cache import cache
-        _audit_key = f"regperiod_sha_audit:{tournament.pk}"
-        if cache.add(_audit_key, 1, timeout=15):
-            try:
-                from apps.tournaments.tasks import run_registration_period_sha_audit
-                run_registration_period_sha_audit()
-            except Exception:
-                log.exception(
-                    "tournament_detail: registration-period SHA audit failed "
-                    "for tournament=%s", tournament.pk,
-                )
-        # If the sweep just disqualified the requesting user, redirect now
-        # so the offender is bounced on the very same request.
-        if request.user.is_authenticated and tournament.participants.filter(
-            user=request.user, disqualified_for_sha_mismatch=True,
-        ).exists():
-            request.session["dq_tournament_id"] = tournament.pk
-            request.session["dq_tournament_name"] = tournament.name
-            return redirect("tournaments:disqualified")
 
     # ── Auto-recover stuck tournaments ────────────────────────────
     # If a tournament is ongoing/full but has zero participants
@@ -223,11 +141,6 @@ def tournament_detail(request, pk):
         from .engine import start_tournament
 
         first_matches = start_tournament(tournament)
-        if tournament.status == Tournament.Status.ONGOING:
-            from apps.tournaments.sha_audit import schedule_immediate_start_check
-            schedule_immediate_start_check(
-                tournament, round_num=tournament.current_round,
-            )
         if first_matches:
             channel_layer = get_channel_layer()
             if channel_layer:
@@ -339,55 +252,21 @@ def tournament_detail(request, pk):
     join_blocked_reason = ""
     games_remaining = 0
     user_is_verified = True  # default: don't show the badge for non-applicable cases
+    pick = None
 
     if (
         request.user.is_authenticated
         and not is_participant
         and tournament.status == Tournament.Status.OPEN
     ):
-        if tournament.type == Tournament.Type.QA:
-            can_join = True
-        else:
-            # Local eligibility pre-check — mirrors the list page logic so the
-            # disabled button and progress bar are always consistent.
-            from apps.users.integrity import REVALIDATION_GAMES_REQUIRED
-            from apps.users.models import UserGameModel
+        # Same shared gate as the list page and the join button.
+        from apps.skills import choice as fighter_choice, gate as fighter_gate
 
-            gm = UserGameModel.objects.filter(
-                user=request.user, game_type=tournament.game_type,
-            ).first()
-
-            if not gm or not gm.hf_model_repo_id:
-                can_join = False
-                join_blocked_reason = (
-                    f"No {tournament.game_type} model registered. "
-                    "Upload a model before joining."
-                )
-            elif request.user.is_guest:
-                can_join = False
-                join_blocked_reason = "Create a permanent account to compete"
-            elif not gm.is_verified or gm.verification_method != "file":
-                can_join = False
-                join_blocked_reason = "ownership_unverified"
-                user_is_verified = False
-            elif gm.rated_games_since_revalidation < REVALIDATION_GAMES_REQUIRED:
-                can_join = False
-                remaining = REVALIDATION_GAMES_REQUIRED - gm.rated_games_since_revalidation
-                games_remaining = remaining
-                if not gm.locked_commit_id:
-                    join_blocked_reason = (
-                        f"New player: play {remaining} more rated "
-                        f"{tournament.game_type} game{'s' if remaining != 1 else ''} to qualify "
-                        f"({gm.rated_games_since_revalidation}/{REVALIDATION_GAMES_REQUIRED} played)."
-                    )
-                else:
-                    join_blocked_reason = (
-                        f"Repo changed: play {remaining} more rated "
-                        f"{tournament.game_type} game{'s' if remaining != 1 else ''} to qualify "
-                        f"({gm.rated_games_since_revalidation}/{REVALIDATION_GAMES_REQUIRED} since update)."
-                    )
-            else:
-                can_join = True
+        verdict = fighter_gate.tournament_gate(request.user, tournament.game_type)
+        can_join = verdict.ok
+        join_blocked_reason = verdict.reason
+        games_remaining = verdict.remaining
+        pick = fighter_choice.describe(request.user, tournament.game_type)
 
     # Tell a player from a non-allowed country before they click Register (join stays blocked server-side).
     country_notice = ""
@@ -425,6 +304,7 @@ def tournament_detail(request, pk):
             "join_blocked_reason": join_blocked_reason,
             "games_remaining": games_remaining,
             "user_is_verified": user_is_verified,
+            "pick": pick,
             "country_notice": country_notice,
             "country_prompt": country_prompt,
             "REVALIDATION_GAMES_REQUIRED": 30,
@@ -617,19 +497,10 @@ def join_tournament(request, pk):
     the games lobby with a Django ``messages`` notification — never
     HTTP 403 — so the user always lands somewhere actionable.
 
-    Special case: QA tournaments allow a user whose ONLY problem is a
-    recent repo change to join, but still surface a warning message.
-    Every other failure (no model, unverified, < 30 rated games for a
-    new player, ELO range) blocks for ALL tournament types including QA.
+    The player plays with a built fighter or a skill file. With both, the join form says which one; the choice is
+    checked here on the server from the player's own slots and kept on the registration.
     """
-    print(f"DEBUG: join_tournament check for {request.user.username}, tournament={pk}")
-
-    from apps.users.integrity import (
-        can_join_tournament,
-        live_sha_check,
-        REVALIDATION_GAMES_REQUIRED,
-    )
-    from apps.users.models import UserGameModel
+    from apps.skills import choice, gate as fighter_gate
 
     tournament = get_object_or_404(Tournament, pk=pk, status=Tournament.Status.OPEN)
 
@@ -669,210 +540,19 @@ def join_tournament(request, pk):
     # page where the alert renders inline.
     # ══════════════════════════════════════════════════════════════
 
-    # Standard message for any "repo changed / unverified / cooldown"
-    # failure — the user always needs the same recovery path.
-    REVERIFY_MSG = (
-        "Your AI model repo was changed since approval. Re-verify at "
-        f"/users/aimodels/ and complete {REVALIDATION_GAMES_REQUIRED} rated games before joining tournaments."
-    )
-
-    # ── Gate A: model record exists ───────────────────────────────
-    game_model = UserGameModel.objects.filter(
-        user=request.user, game_type=tournament.game_type,
-    ).first()
-    if game_model is None:
-        log.warning(
-            "join_tournament BLOCKED (no game model): user=%s t=%s",
-            request.user.username, tournament.pk,
-        )
-        messages.error(
-            request,
-            "You must register a model for this game type before joining tournaments.",
-        )
+    # ── Fighter gate: a permanent account with a fighter for this game ──
+    verdict = fighter_gate.tournament_gate(request.user, tournament.game_type)
+    if not verdict.ok:
+        log.warning("join_tournament BLOCKED (fighter): user=%s t=%s reason=%r",
+                    request.user.username, tournament.pk, verdict.reason)
+        messages.error(request, verdict.reason)
         return redirect("games:lobby")
-
-    # ── Gate B: ownership verified ────────────────────────────────
-    if not game_model.is_verified or game_model.verification_method != "file":
-        log.warning(
-            "join_tournament BLOCKED (unverified): user=%s t=%s",
-            request.user.username, tournament.pk,
-        )
-        messages.error(request, REVERIFY_MSG)
-        return redirect("games:lobby")
-
-    # ── Gate B.5: live HF SHA check ──────────────────────────────
-    # Hits the HF Hub API to compare the approved SHA stored on
-    # UserGameModel against the latest commit on the user's repo.
-    # We always run the check so the operator sees the result line
-    # in the terminal, but the BLOCK behaviour differs by type:
-    #
-    #   * Non-QA tournaments  → mismatch redirects to /games/lobby/.
-    #   * QA tournaments      → mismatch is informational only. The
-    #     mid-tournament audit (running every round) is the real test
-    #     bench for the anti-cheat pipeline; gating join would lock
-    #     out testers like yuval whose stored approved_full_sha may
-    #     simply be stale, even though they never edited their repo.
-    sha_check_ctx = "join-qa" if tournament.type == Tournament.Type.QA else "join"
-    sha_ok, db_sha, latest_sha = live_sha_check(game_model, context=sha_check_ctx)
-    is_qa = tournament.type == Tournament.Type.QA
-
-    # ── Extend the integrity check to the data repo ──
-    # Mirror live_sha_check's comparison: resolve the live SHA and compare
-    # it against the approved baseline stored on the game model. Fail open
-    # on a missing baseline/repo or a network error so honest users aren't
-    # punished by transient outages.
-    from apps.users.integrity import _resolve_ref_sha, _get_stored_token
-    _extra_token = _get_stored_token(game_model.user) or ""
-    _extra_ref = (game_model.submitted_ref or "main").strip() or "main"
-
-    def _extra_repo_sha_ok(repo_id, repo_type, approved_sha, label):
-        repo_id = (repo_id or "").strip()
-        approved_sha = (approved_sha or "").strip() or None
-        if not repo_id or not approved_sha:
-            return True
-        try:
-            live = _resolve_ref_sha(
-                repo_id, _extra_token, ref=_extra_ref, repo_type=repo_type,
-            )
-        except Exception:
-            live = None
-        if live is None:
-            return True  # fail open on network error
-        if live == approved_sha:
-            return True
-        log.warning(
-            "join_tournament SHA mismatch: user=%s t=%s type=%s "
-            "db_sha=%s hf_sha=%s qa_allow=%s repo=%s(%s)",
-            request.user.username, tournament.pk, tournament.type,
-            approved_sha[:12], live[:12], is_qa, repo_id, label,
-        )
-        return False
-
-    data_sha_ok = _extra_repo_sha_ok(
-        game_model.hf_data_repo_id, "dataset",
-        game_model.approved_data_repo_sha, "data-repo",
-    )
-    sha_ok = sha_ok and data_sha_ok
-
-    if not sha_ok:
-        # Highly visible terminal banner so the operator sees the
-        # integrity test fire in real time, regardless of outcome.
-        verdict = "WARNING (QA: allowed to join)" if is_qa else "BLOCKED → /games/lobby/"
-        banner_lines = [
-            "",
-            "!" * 78,
-            "!!  JOIN-TIME SHA MISMATCH",
-            "!!  Tournament : #{} {!r} (type={})".format(
-                tournament.pk, tournament.name, tournament.type,
-            ),
-            "!!  User       : {} (id={})".format(
-                request.user.username, request.user.pk,
-            ),
-            "!!  Repo       : {}".format(game_model.hf_model_repo_id or "<no-repo>"),
-            "!!  DB SHA     : {}".format(db_sha or "<none>"),
-            "!!  HF SHA     : {}".format(latest_sha or "<none>"),
-            "!!  Action     : {}".format(verdict),
-            "!" * 78,
-            "",
-        ]
-        banner = "\n".join(banner_lines)
-        try:
-            print(banner, flush=True)
-        except UnicodeEncodeError:
-            print(banner.encode("ascii", "replace").decode("ascii"), flush=True)
-        log.warning(
-            "join_tournament SHA mismatch: user=%s t=%s type=%s "
-            "db_sha=%s hf_sha=%s qa_allow=%s",
-            request.user.username, tournament.pk, tournament.type,
-            (db_sha or "")[:12], (latest_sha or "")[:12], is_qa,
-        )
-
-        if not is_qa:
-            messages.error(
-                request,
-                "Integrity check failed: your Hugging Face repository "
-                "changed since it was approved. You have been redirected "
-                "to the lobby.",
-            )
-            return redirect("games:lobby")
-
-        # QA: surface a soft warning and continue. The mid-round
-        # audit will still catch any change that happens DURING the
-        # tournament and disqualify the user with the standard banner.
-        messages.warning(
-            request,
-            "[QA] Your stored model SHA differs from the live Hugging "
-            "Face SHA. You may join this QA tournament, but the live "
-            "audit will fire during play.",
-        )
-
-    # ── Gate C: rated-game / repo-change eligibility ──────────────
-    allowed, reason = can_join_tournament(
-        request.user, tournament.game_type,
-        tournament_type=tournament.type,
-    )
-    if not allowed:
-        # Identify whether this is specifically a "repo changed" failure
-        # vs a "new player has not played 30 games" failure.
-        # locked_commit_id is set the FIRST time integrity is locked, so
-        # a user who has it set + low cooldown counter = repo-changed user.
-        is_repo_change = bool(
-            game_model.locked_commit_id
-            and game_model.rated_games_since_revalidation < REVALIDATION_GAMES_REQUIRED
-        )
-
-        if tournament.type == Tournament.Type.QA and is_repo_change:
-            # QA-only soft branch: warn the user but allow the join.
-            log.warning(
-                "join_tournament QA WARNING (repo changed): user=%s t=%s reason=%r",
-                request.user.username, tournament.pk, reason,
-            )
-            messages.warning(
-                request,
-                "⚠️ Your model repository was changed recently. You may join this "
-                "QA practice match, but you cannot join ranked tournaments until "
-                f"you have played {REVALIDATION_GAMES_REQUIRED} rated games "
-                f"({game_model.rated_games_since_revalidation}/{REVALIDATION_GAMES_REQUIRED} so far).",
-            )
-        else:
-            # All other failures (and all non-QA failures) → soft block:
-            # use the standard re-verify message when this is a repo
-            # change, otherwise surface the underlying reason.
-            log.warning(
-                "join_tournament BLOCKED (eligibility): user=%s t=%s type=%s reason=%r",
-                request.user.username, tournament.pk, tournament.type, reason,
-            )
-            messages.error(request, REVERIFY_MSG if is_repo_change else reason)
-            return redirect("games:lobby")
-
-    # ── Gate C.5: repo changed → 30 rated games since revalidation ──
-    # A user who changed their model repo must complete 30 rated games
-    # before they may register again. QA tournaments log the condition
-    # instead of blocking so the anti-cheat flow can be exercised.
-    if game_model.repo_changed and game_model.rated_games_since_revalidation < REVALIDATION_GAMES_REQUIRED:
-        remaining = REVALIDATION_GAMES_REQUIRED - game_model.rated_games_since_revalidation
-        if tournament.type == Tournament.Type.QA:
-            log.debug(
-                "[QA DEBUG] User %s has changed their repo and only has %s rated "
-                "games since revalidation (needs %s). Allowing registration because "
-                "this is a QA tournament — this would be BLOCKED in a real tournament.",
-                request.user.username, game_model.rated_games_since_revalidation,
-                REVALIDATION_GAMES_REQUIRED,
-            )
-        else:
-            log.warning(
-                "join_tournament BLOCKED (repo changed cooldown): user=%s t=%s remaining=%s",
-                request.user.username, tournament.pk, remaining,
-            )
-            messages.error(
-                request,
-                f"Your model repository was changed. Play {remaining} more rated "
-                f"{tournament.game_type} game{'s' if remaining != 1 else ''} before "
-                f"joining tournaments "
-                f"({game_model.rated_games_since_revalidation}/{REVALIDATION_GAMES_REQUIRED} since update).",
-            )
-            return redirect("games:lobby")
-
+    try:
+        chosen_fighter = choice.pick(request.user, tournament.game_type, request.POST.get("fighter"))
+    except choice.ChoiceError as exc:
+        messages.error(request, exc.message)
+        return redirect("tournaments:detail", pk=pk)
+    chosen_source = chosen_fighter.fighter.source
     # ── Gate D: ELO category range (skip for QA — has no category) ──
     if tournament.category and tournament.type != Tournament.Type.QA:
         elo_min, elo_max = Tournament.CATEGORY_ELO_RANGE.get(
@@ -952,14 +632,6 @@ def join_tournament(request, pk):
         messages.info(request, "You are already registered in this tournament.")
         return redirect("tournaments:detail", pk=pk)
 
-    # ── Snapshot repo commit time at registration (non-fatal) ─────
-    if game_model:
-        try:
-            from apps.users.ownership_verification import snapshot_repo_commit_time
-            snapshot_repo_commit_time(game_model)
-        except Exception:
-            pass
-
     if not tournament.is_full:
         tournament.players.add(request.user)
         log.info(
@@ -967,42 +639,15 @@ def join_tournament(request, pk):
             request.user.username, tournament.pk,
         )
 
-        # ── Store the participant's chosen AI thinking-time budget ──
+        # ── Store the participant's chosen thinking-time budget and fighter ──
         participant_thinking = parse_thinking_seconds(request)
         TournamentParticipant.objects.filter(
             tournament=tournament, user=request.user,
         ).update(
             ai_thinking_seconds=participant_thinking,
+            fighter_source=chosen_source,
             profile_country_code=(request.user.country or "").upper(),
         )
-
-        # ── Pin registration-time SHA baseline for anti-cheat ────────────
-        # Capture the participant's current repo SHA immediately at registration
-        # so any change between registration and tournament start is auditable.
-        try:
-            from apps.tournaments.sha_audit import capture_round_baseline
-            _new_participant = TournamentParticipant.objects.filter(
-                tournament=tournament, user=request.user,
-            ).first()
-            if _new_participant:
-                capture_round_baseline(tournament, round_num=0)
-        except Exception:
-            log.exception(
-                "join_tournament: failed to capture registration-time SHA baseline "
-                "for user=%s tournament=%s", request.user.username, tournament.pk,
-            )
-
-        # ── Continuous registration-period SHA poll (inline; no Beat required) ──
-        # Sweeps every pre-start participant so cheating between registration
-        # and tournament start is caught even without Celery Beat.
-        try:
-            from apps.tournaments.tasks import run_registration_period_sha_audit
-            run_registration_period_sha_audit()
-        except Exception:
-            log.exception(
-                "join_tournament: inline registration-period SHA audit failed "
-                "for user=%s tournament=%s", request.user.username, tournament.pk,
-            )
 
         # ── Store money-tournament audit fields ─────────────────────
         # Before the confirmation email so its PDF can use the accepted terms.
@@ -1049,11 +694,6 @@ def join_tournament(request, pk):
 
             from .engine import start_tournament
             start_tournament(tournament)
-            if tournament.status == Tournament.Status.ONGOING:
-                from apps.tournaments.sha_audit import schedule_immediate_start_check
-                schedule_immediate_start_check(
-                    tournament, round_num=tournament.current_round,
-                )
 
         # Also auto-start if the scheduled start_time has passed and
         # we have at least 2 players (mirrors check_stale_tournaments).
@@ -1320,6 +960,9 @@ def money_tournament_terms(request, pk):
             reverse("users:profile") + "?tab=paypal&next=" + quote(next_path, safe="/")
         )
 
+    from apps.skills import choice as fighter_choice
+    pick = fighter_choice.describe(request.user, tournament.game_type)
+
     if request.method == "POST":
         terms_accepted = request.POST.get("terms_accepted") == "1"
 
@@ -1330,7 +973,7 @@ def money_tournament_terms(request, pk):
             if submitted_pw != tournament.join_password:
                 messages.error(request, "Incorrect tournament password.")
                 return render(request, "tournaments/money_terms.html", {
-                    "tournament": tournament, **build_terms_context(tournament),
+                    "tournament": tournament, "pick": pick, **build_terms_context(tournament),
                 })
 
         if required_confirmations(tournament)["terms"] and not terms_accepted:
@@ -1346,7 +989,7 @@ def money_tournament_terms(request, pk):
             return redirect("tournaments:detail", pk=pk)
 
     return render(request, "tournaments/money_terms.html", {
-        "tournament": tournament, **build_terms_context(tournament),
+        "tournament": tournament, "pick": pick, **build_terms_context(tournament),
     })
 
 

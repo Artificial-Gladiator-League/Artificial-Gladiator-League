@@ -1,9 +1,9 @@
 """WebSocket consumer for the "Playing against ShiRi" page.
 
-Chess / Breakthrough: the logged-in user's OWN model (run by the existing Docker sandbox through
-``apps.games.local_inference.get_move_local``) plays ShiRi; the user only watches.
-Israelis: the user plays ShiRi in person (no model, no sandbox) with the same turn actions as a
-lobby game; ShiRi plays its tile and presses Done automatically.
+Chess / Breakthrough: the logged-in user's own FIGHTER (their built fighter or their skill file, chosen before
+the game starts) plays ShiRi through ``apps.skills.live``; the user only watches.
+Israelis: the user plays ShiRi in person, or their fighter plays her (same turn actions as a lobby game); ShiRi
+plays her tile and presses Done automatically.
 Games are ephemeral: nothing is written to the Game table, so ratings, the lobby and
 tournaments are untouched.  One connection == one game at a time == one ShiRi instance;
 a new game resets ShiRi's per-game VectorDatabase and closing the socket stops it.
@@ -11,10 +11,11 @@ a new game resets ShiRi's per-game VectorDatabase and closing the socket stops i
 Client -> server
     {"type": "new_game", "game_type": "chess"|"breakthrough"|"israelis"|"israelis_holdem",
      "color": "white"|"black"|"random",      # the colour ShiRi plays
+     "fighter": "built"|"file"|"",           # which of the user's fighters plays (needed only with both)
      "base_minutes": 1|2|3|5|10|15|30|60,    # minutes per side (as in Create Lobby Game)
      "increment": 0|1|2|3|5|10,              # seconds added after each move
      "thinking": 3|5|8|12|15,                # ShiRi's thinking time per move
-     "model_thinking": 3|5|8|12|15}          # the user's AI thinking time (target pace per move)
+     "model_thinking": 3|5|8|12|15}          # the fighter's target pace per move
     {"type": "stop"}
     Israelis only (the human's turn): {"type": "draft_auto"}, {"type": "select_tile", "tile"},
     {"type": "play_tile", "tile"}, {"type": "move", "from", "to"}, {"type": "done"},
@@ -32,8 +33,8 @@ Server -> client
 
 Clocks: a standard chess clock. Exactly one clock runs at any moment: it starts at the instant the
 opponent's move is made and stops at the instant its own move is made (same timestamp, no gap, no
-overlap). That includes the model's AI-thinking pace wait. The increment is added after every move and
-a side whose clock reaches zero loses on time. No clock runs while the model is being loaded.
+overlap). That includes the fighter's pace wait. The increment is added after every move and
+a side whose clock reaches zero loses on time.
 """
 import asyncio
 import functools
@@ -49,26 +50,19 @@ import chess
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
-from django.db import connections
 
 from apps.games import breakthrough_engine as bt_engine
 from apps.games import israelis_engine as isr_engine
 from apps.games import israelis_family
 from apps.games import israelis_holdem_engine as holdem_engine
 from apps.games.chess_engine import is_legal_move as chess_is_legal_move
-from apps.games.exceptions import (
-    ModelNotPrecachedError,
-    SandboxDataMissingError,
-    SandboxUnavailableError,
-)
-from apps.games.local_inference import get_move_local, prewarm_local
 from apps.shiri import ShiRi
 from apps.shiri.constants import (
     BASE_MINUTES_CHOICES, BLACK, DEFAULT_BASE_MINUTES, DEFAULT_INCREMENT, DRAW, GAME_ISRAELIS,
     GAME_ISRAELIS_HOLDEM,
     INCREMENT_CHOICES, SUPPORTED_GAMES, THINKING_CHOICES, WHITE,
 )
-from apps.users.guests import guest_snapshot_block, is_guest
+from apps.users.guests import is_guest
 from apps.users.instant import is_instant_guest
 
 log = logging.getLogger(__name__)
@@ -86,14 +80,14 @@ def running_instant_shiri_game(user_id: int) -> str | None:
     return game.game_type if game is not None and game._resumable() else None
 _INSTANT_REFUSALS = {
     "instant_game_type": "Instant guests can play Israelis and Israelis Hold'em against ShiRi.",
-    "instant_player": "Instant guests play ShiRi in person. Playing with a model needs a registered account.",
+    "instant_player": "Instant guests play ShiRi in person. Playing with a fighter needs a registered account.",
     "instant_other_tab": "You already have a ShiRi game open in another tab or window. Finish or stop it there first.",
     "instant_busy": "ShiRi is busy playing other guests right now. Please try again in a minute, "
                     "or try Quick Pairing.",
 }
 
-# ShiRi's searches are CPU-bound pure Python; model calls are blocking sandbox round-trips.
-# They get separate pools so a slow model can never starve ShiRi (or the other way round).
+# ShiRi's searches are CPU-bound pure Python; fighter moves are quick but get their own pool so a slow
+# fighter can never starve ShiRi (or the other way round).
 _SEARCH_EXECUTOR = ThreadPoolExecutor(
     max_workers=int(getattr(settings, "SHIRI_MAX_CONCURRENT_SEARCHES", 4)),
     thread_name_prefix="shiri-search",
@@ -115,19 +109,14 @@ _ISR_REASON_TEXT = {
     "no_progress": "Draw: a whole round was played without a single step.",
     "round_cap": "Draw: the game reached the limit of 300 rounds.",
 }
-_PLATFORM_ERRORS = (SandboxUnavailableError, ModelNotPrecachedError, SandboxDataMissingError)
-_PLATFORM_DETAIL = {
-    SandboxUnavailableError: "the model sandbox is unavailable",
-    ModelNotPrecachedError: "your model has not been downloaded to the platform yet",
-    SandboxDataMissingError: "a data file your model needs is missing on the platform",
-}
-_PLATFORM_TAIL = " This is a platform problem, not your model's fault. The game was cancelled and no result was recorded."
+# A fighter only scores moves with the site's own rules, so it answers at once; this is a safety limit.
+_FIGHTER_TIMEOUT = float(getattr(settings, "SHIRI_FIGHTER_MOVE_TIMEOUT", 30))
 
 
 @dataclass(frozen=True)
 class _ModelCtx:
     user_id: int
-    repo: str
+    fighter: object      # the SkillFighterVersion that plays; fixed for the whole game
     name: str
     guest: bool
 
@@ -153,43 +142,47 @@ def _game_reason(rules_name: str, state) -> str:
 
 
 # ------------------------------------------------------------------ blocking helpers
-def _preflight(user, game_type: str) -> dict:
-    """Can this user's own model play now? Mirrors the lobby's create-game gates. Runs in a thread (ORM)."""
-    label = _GAME_LABEL[game_type]
-    repo = (user.get_repo_for_game(game_type) or "").strip()  # never the default-repo fallback of bot_runner
-    if not repo:
-        return {"ok": False, "code": "no_model", "message": (
-            f"You don't have a {label} model of your own yet. "
-            "Connect your repository in the Gladiator tab of your profile first.")}
-    gm = user.get_game_model(game_type)
-    if gm is not None and not gm.is_verified:
-        return {"ok": False, "code": "not_verified", "message": (
-            f"Your {label} model repository must be verified before it can play. "
-            "Go to your profile and complete the ownership verification.")}
-    if gm is not None and gm.status == gm.ContractStatus.FAILED:
-        return {"ok": False, "code": "model_failed", "message": (
-            gm.last_error or f"Your {label} model failed its check. See the Gladiator tab of your profile.")}
-    reason = guest_snapshot_block(user, game_type)
-    if reason:
-        return {"ok": False, "code": "preparing", "message": reason}
-    name = (getattr(user, "ai_name", "") or "").strip() or repo.rsplit("/", 1)[-1]
-    return {"ok": True, "ctx": _ModelCtx(user.pk, repo, name, is_guest(user))}
+_FIGHTER_REFUSAL_CODES = {"missing": "no_fighter", "choose": "choose_fighter", "invalid": "bad_fighter"}
 
 
-def _model_failed(user_id: int, game_type: str) -> bool:
-    """True if the model's last contract check failed (then a missing move is not a mystery)."""
-    from apps.users.models import UserGameModel
-    gm = UserGameModel.objects.filter(user_id=user_id, game_type=game_type).first()
-    return bool(gm is not None and gm.status == UserGameModel.ContractStatus.FAILED)
+def _preflight(user, game_type: str, requested=None) -> dict:
+    """Which of this user's fighters plays now? The user's own slots only, checked here on the server.
 
+    Neither fighter -> the start is refused with a pointer to the builder and the upload page. Both -> the page
+    must say which one. The version is pinned for the whole game. Runs in a thread (ORM).
+    """
+    from apps.skills import choice
 
-def _call_model(ctx: _ModelCtx, game_type: str, fen: str, player: str):
-    """Blocking: one sandboxed model move. Returns (uci_or_None, model_check_failed)."""
     try:
-        move = get_move_local(ctx.user_id, game_type, fen, player, repo_id=ctx.repo)
-        return move, (False if move else _model_failed(ctx.user_id, game_type))
-    finally:
-        connections.close_all()  # this pool thread is not request-bound: never leave its DB connection open
+        version = choice.pick(user, game_type, requested)
+    except choice.ChoiceError as exc:
+        info = choice.describe(user, game_type)
+        return {"ok": False, "code": _FIGHTER_REFUSAL_CODES[exc.code], "message": exc.message,
+                "builder_url": info["builder_url"], "upload_url": info["upload_url"]}
+    name = (getattr(user, "ai_name", "") or "").strip() or user.username
+    return {"ok": True, "ctx": _ModelCtx(user.pk, version, name, is_guest(user))}
+
+
+def _call_model(ctx: _ModelCtx, game_type: str, fen: str, player: str, ply: int = 0):
+    """Blocking: one fighter move. Returns (move_or_None, False)."""
+    from apps.skills import live
+
+    try:
+        return live.choose_move(ctx.fighter, game_type, fen, player, ply=ply), False
+    except Exception:
+        log.exception("ShiRi: the fighter could not choose a move")
+        return None, False
+
+
+def _call_turn(ctx: _ModelCtx, game_type: str, state: dict):
+    """Blocking: the fighter's whole Israelis turn as (action, data) pairs, or None."""
+    from apps.skills import live
+
+    try:
+        return live.play_israelis_turn(ctx.fighter, game_type, state)
+    except Exception:
+        log.exception("ShiRi: the fighter could not play an Israelis turn")
+        return None
 
 
 def _search(bot, board, budget, ply):
@@ -197,15 +190,8 @@ def _search(bot, board, budget, ply):
     return bot.get_move(board, budget, ply)
 
 
-def _prewarm(ctx: _ModelCtx, game_type: str) -> None:
-    try:
-        prewarm_local(ctx.user_id, game_type, repo_id=ctx.repo)
-    finally:
-        connections.close_all()
-
-
 def _site_says_legal(game_type: str, fen: str, uci: str) -> bool:
-    """The same legality check predict_chess / predict_breakthrough / predict_israelis apply to a model's move."""
+    """The site's own legality check for a fighter's move."""
     if game_type == "breakthrough":
         return bt_engine.is_legal_move(fen, uci)
     if game_type == "israelis":
@@ -221,7 +207,6 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
     pace_scale = 1.0         # tests only: shrinks the model's AI-thinking pace wait
     move_pause = float(getattr(settings, "SHIRI_MOVE_PAUSE", 0.4))   # minimum seconds each move takes on its clock
     max_plies = int(getattr(settings, "SHIRI_MAX_PLIES", 300))       # longer games are drawn
-    model_grace = float(getattr(settings, "SHIRI_MODEL_GRACE", 30))  # extra wait on top of the sandbox timeout
 
     # Instant guests' Israelis games outlive their socket (see _resumable): the game object stays here
     # and a later connection of the same guest takes it over. _sink is where messages go.
@@ -407,11 +392,12 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             # The user plays in person: no model, so none of the model gates apply.
             user = self.scope["user"]
             pre = {"ok": True, "ctx": _ModelCtx(
-                user.pk, "", "You" if is_instant_guest(user) else user.username, is_guest(user))}
+                user.pk, None, "You" if is_instant_guest(user) else user.username, is_guest(user))}
         else:
-            pre = await database_sync_to_async(_preflight)(self.scope["user"], game_type)
+            pre = await database_sync_to_async(_preflight)(self.scope["user"], game_type, data.get("fighter"))
         if not pre["ok"]:
-            await self._send_json({"type": "start_refused", "code": pre["code"], "message": pre["message"]})
+            await self._send_json({"type": "start_refused", "code": pre["code"], "message": pre["message"],
+                                   "builder_url": pre.get("builder_url"), "upload_url": pre.get("upload_url")})
             return
 
         loop = asyncio.get_running_loop()
@@ -464,10 +450,6 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
     async def _game_loop(self, token):
         loop = asyncio.get_running_loop()
         try:
-            await self._send_state(phase="preparing")   # no clock runs while the model is being loaded
-            await loop.run_in_executor(_MODEL_EXECUTOR, _prewarm, self.ctx, self.game_type)
-            if token != self.token:
-                return
             self._start_clock(self.state.turn())
             await self._send_state()
             while token == self.token and self.status == "ongoing":
@@ -513,13 +495,12 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         left = self.clocks[color] - self._spent()
         fen = self.state.fen()
         player = "w" if self.state.turn() == WHITE else "b"
-        sandbox_timeout = float(getattr(
-            settings, "SANDBOX_GUEST_MOVE_TIMEOUT" if ctx.guest else "SANDBOX_MOVE_TIMEOUT", 15 if ctx.guest else 30,
-        )) + self.model_grace
-        clock_limited = left <= sandbox_timeout  # then the clock, not the sandbox, ends a slow move
-        fut = asyncio.get_running_loop().run_in_executor(_MODEL_EXECUTOR, _call_model, ctx, game_type, fen, player)
+        limit = _FIGHTER_TIMEOUT
+        clock_limited = left <= limit  # then the clock, not the safety limit, ends a slow move
+        fut = asyncio.get_running_loop().run_in_executor(
+            _MODEL_EXECUTOR, _call_model, ctx, game_type, fen, player, len(self.moves))
         try:
-            move, check_failed = await asyncio.wait_for(fut, max(0.0, min(sandbox_timeout, left)))
+            move, _check_failed = await asyncio.wait_for(fut, max(0.0, min(limit, left)))
         except asyncio.TimeoutError:
             if token == self.token:
                 if clock_limited:
@@ -527,22 +508,10 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
                 else:
                     self._forfeit("forfeit_timeout", f"{ctx.name} forfeited: it did not answer in time.")
             return
-        except _PLATFORM_ERRORS as exc:
-            if token == self.token:
-                detail = _PLATFORM_DETAIL[type(exc)] if type(exc) in _PLATFORM_DETAIL else "a platform fault occurred"
-                log.warning("ShiRi game cancelled by platform fault: %r", exc)
-                self._settle()
-                self._finish("cancelled", None, "platform_problem",
-                             f"Cancelled because of a platform problem ({detail})." + _PLATFORM_TAIL)
-            return
         if token != self.token:
-            return  # stopped / restarted / closed while the model was thinking
+            return  # stopped / restarted / closed while the fighter was thinking
         if not move:
-            if check_failed:
-                self._forfeit("forfeit_model_failed", f"{ctx.name} forfeited: its model failed the contract check.")
-            else:
-                self._forfeit("forfeit_no_move", (
-                    f"{ctx.name} forfeited: it returned no move (it may have timed out or crashed)."))
+            self._forfeit("forfeit_no_move", f"{ctx.name} forfeited: it returned no move.")
             return
         if not isinstance(move, str) or len(move) > 5 or not _site_says_legal(game_type, fen, move):
             self._forfeit("forfeit_illegal_move", f"{ctx.name} forfeited: it played an illegal move ({str(move)[:12]}).")
@@ -702,11 +671,6 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
 
     async def _israelis_loop(self, token):
         try:
-            if self.isr_model:
-                await self._send_state(phase="preparing")   # no clock runs while the model is being loaded
-                await asyncio.get_running_loop().run_in_executor(_MODEL_EXECUTOR, _prewarm, self.ctx, self.game_type)
-                if token != self.token:
-                    return
             await self._send_state()
             while token == self.token and self.status == "ongoing":
                 if self.isr["phase"] == self._isr_undealt_phase():
@@ -780,59 +744,39 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
                 return
 
     async def _israelis_model_turn(self, token):
-        """The user's model plays one whole turn: one sandbox call per decision (tile, each
-        move); Done is pressed automatically. Same timeouts / forfeits as ``_model_turn``."""
+        """The user's fighter plays one whole turn (tile, each move); Done is pressed automatically.
+        Same timeouts / forfeits as ``_model_turn``. The fighter reads the full state on the server; in
+        Hold'em it is only ever given the mover's own hand."""
         ctx = self.ctx
         color = 1 - self.shiri_color
         site = _ISR_COLOR[color]
         if self.clock_color is None:
             self._start_clock(color, at=self.turn_ended)
-        sandbox_timeout = float(getattr(
-            settings, "SANDBOX_GUEST_MOVE_TIMEOUT" if ctx.guest else "SANDBOX_MOVE_TIMEOUT", 15 if ctx.guest else 30,
-        )) + self.model_grace
+        limit = _FIGHTER_TIMEOUT
         turns0 = self.isr["turns"]  # a blocked tile ends the turn by itself (the count changes)
-        while self.isr["turns"] == turns0 and \
-                isr_engine.decision(self.isr) in (isr_engine.DECISION_TILE, isr_engine.DECISION_MOVE):
-            # The model gets ONLY its own redacted position (Hold'em), never the full state.
-            fen = (holdem_engine.model_position(self.isr, site) if self.game_type == GAME_ISRAELIS_HOLDEM
-                   else isr_engine.model_position(self.isr))
-            left = self.clocks[color] - self._spent() + self._until_clock_start()
-            clock_limited = left <= sandbox_timeout
-            fut = asyncio.get_running_loop().run_in_executor(
-                _MODEL_EXECUTOR, _call_model, ctx, self.game_type, fen, site)
-            try:
-                answer, check_failed = await asyncio.wait_for(fut, max(0.0, min(sandbox_timeout, left)))
-            except asyncio.TimeoutError:
-                if token == self.token:
-                    if clock_limited:
-                        self._flag(color)
-                    else:
-                        self._forfeit("forfeit_timeout", f"{ctx.name} forfeited: it did not answer in time.")
-                return
-            except _PLATFORM_ERRORS as exc:
-                if token == self.token:
-                    detail = _PLATFORM_DETAIL[type(exc)] if type(exc) in _PLATFORM_DETAIL else "a platform fault occurred"
-                    log.warning("ShiRi Israelis game cancelled by platform fault: %r", exc)
-                    self._settle()
-                    self._finish("cancelled", None, "platform_problem",
-                                 f"Cancelled because of a platform problem ({detail})." + _PLATFORM_TAIL)
-                return
-            if token != self.token:
-                return
-            if not answer:
-                if check_failed:
-                    self._forfeit("forfeit_model_failed", f"{ctx.name} forfeited: its model failed the contract check.")
+        left = self.clocks[color] - self._spent() + self._until_clock_start()
+        clock_limited = left <= limit
+        fut = asyncio.get_running_loop().run_in_executor(_MODEL_EXECUTOR, _call_turn, ctx, self.game_type, self.isr)
+        try:
+            actions = await asyncio.wait_for(fut, max(0.0, min(limit, left)))
+        except asyncio.TimeoutError:
+            if token == self.token:
+                if clock_limited:
+                    self._flag(color)
                 else:
-                    self._forfeit("forfeit_no_move", (
-                        f"{ctx.name} forfeited: it returned no move (it may have timed out or crashed)."))
-                return
-            act = isr_engine.answer_to_action(self.isr, answer)
-            if act is None:
-                self._forfeit("forfeit_illegal_move", f"{ctx.name} forfeited: it played an illegal move ({str(answer)[:12]}).")
-                return
+                    self._forfeit("forfeit_timeout", f"{ctx.name} forfeited: it did not answer in time.")
+            return
+        if token != self.token:
+            return
+        if not actions:
+            self._forfeit("forfeit_no_move", f"{ctx.name} forfeited: it returned no move.")
+            return
+        for act in actions:
+            if act[0] == "done":
+                continue  # pressed below, after the pace wait
             ok, err, events = self._eng().perform(self.isr, site, act[0], act[1])
             if not ok:
-                self._forfeit("forfeit_illegal_move", f"{ctx.name} forfeited: it played an illegal move ({answer}).")
+                self._forfeit("forfeit_illegal_move", f"{ctx.name} forfeited: it played an illegal move ({act[1]}).")
                 return
             self.isr_events += events
             if self.isr["result"]:
@@ -840,6 +784,8 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
                 self._finish_israelis(color)
                 return
             await self._send_state()
+            if token != self.token:
+                return
         # AI thinking time = target pace for the whole turn (as in Lobby games); then Done.
         target = max(self.model_thinking * self.pace_scale, self.move_pause)
         if not await self._hold_and_charge(color, token, target):

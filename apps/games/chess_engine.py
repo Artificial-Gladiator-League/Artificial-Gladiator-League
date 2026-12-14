@@ -189,9 +189,14 @@ def create_armageddon(drawn_game: Game) -> Game:
         else drawn_game.white_thinking_seconds
     )
 
+    # The same fighter version keeps playing for each player, whichever colour they get.
+    fighter_of = {drawn_game.white_id: drawn_game.white_fighter, drawn_game.black_id: drawn_game.black_fighter}
+
     arm = GameModel(
         white=arm_white,
         black=arm_black,
+        white_fighter=fighter_of.get(arm_white.pk),
+        black_fighter=fighter_of.get(arm_black.pk),
         time_control="2+0",
         white_time=120.0,   # 2 minutes
         black_time=60.0,    # 1 minute

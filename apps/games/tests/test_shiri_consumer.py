@@ -1,6 +1,7 @@
-"""Consumer tests for "Playing against ShiRi": the user's model (mocked here) plays ShiRi.
+"""Consumer tests for "Playing against ShiRi": the user's fighter (faked here) plays ShiRi.
 
-No Docker is involved: ``get_move_local`` / ``prewarm_local`` are replaced with fakes.
+``_preflight`` (which fighter plays) and ``_call_model`` (one fighter move) are replaced with fakes, so
+these tests are about the game loop, the clocks and the forfeits. The fighter choice has its own tests below.
 """
 import asyncio
 import random
@@ -11,49 +12,30 @@ from unittest import mock
 
 import chess
 from channels.testing import WebsocketCommunicator
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from apps.games import breakthrough_engine as bt
-from apps.games.exceptions import (
-    ModelNotPrecachedError,
-    SandboxDataMissingError,
-    SandboxUnavailableError,
+from apps.games.shiri_consumer import (
+    _INSTANT_SHIRI, ShiRiConsumer, _ModelCtx, _preflight, running_instant_shiri_game,
 )
-from apps.games.shiri_consumer import _INSTANT_SHIRI, ShiRiConsumer, running_instant_shiri_game
 from apps.shiri import ShiRi
 
 MOD = "apps.games.shiri_consumer"
-
-
-class _GM:
-    is_verified = True
-    status = "active"
-    last_error = ""
-
-    class ContractStatus:
-        FAILED = "failed"
+FIGHTER = "fighter-stub"
 
 
 class _User:
     is_authenticated = True
+    is_guest = False
     pk = 77
     ai_name = "Zeta"
-
-    def __init__(self, repos=None, gm=None):
-        self.repos = {"chess": "zeta/chess-model", "breakthrough": "zeta/bt-model"} if repos is None else repos
-        self.gm = _GM() if gm is None else gm
-
-    def get_repo_for_game(self, game_type):
-        return self.repos.get(game_type, "")
-
-    def get_game_model(self, game_type):
-        return self.gm if self.repos.get(game_type) else None
+    username = "zeta"
 
 
 class _FastConsumer(ShiRiConsumer):
     budget_override = 0.05
     move_pause = 0
-    pace_scale = 0   # no artificial AI-thinking pace wait unless a test asks for it
+    pace_scale = 0   # no artificial pace wait unless a test asks for it
     max_plies = 300
 
 
@@ -74,27 +56,31 @@ def _random_legal(game_type, fen):
 
 
 class _Patches:
-    """Patch everything the consumer reaches out to; ``model`` replaces get_move_local."""
+    """Patch what the consumer reaches out to; ``model`` replaces the fighter's move."""
 
-    def __init__(self, model=None, snapshot_block=None, model_failed=False):
+    def __init__(self, model=None, refusal=None):
         self.calls = []
+        self.requested = []
         self._model = model
+        self._refusal = refusal
         self.stack = ExitStack()
-        self.prewarm = mock.Mock(return_value=True)
-        self.snapshot_block = mock.Mock(return_value=snapshot_block)
-        self.model_failed = model_failed
 
-    def _fake_model(self, user_id, game_type, fen, player, *, repo_id=None):
-        self.calls.append({"user_id": user_id, "game_type": game_type, "fen": fen, "player": player, "repo": repo_id})
+    def _fake_preflight(self, user, game_type, requested=None):
+        self.requested.append((game_type, requested))
+        if self._refusal is not None:
+            return self._refusal
+        return {"ok": True, "ctx": _ModelCtx(user.pk, FIGHTER, "Zeta", False)}
+
+    def _fake_model(self, ctx, game_type, fen, player, ply=0):
+        self.calls.append({"user_id": ctx.user_id, "game_type": game_type, "fen": fen, "player": player,
+                           "fighter": ctx.fighter, "ply": ply})
         if self._model is not None:
-            return self._model(game_type, fen)
-        return _random_legal(game_type, fen)
+            return self._model(game_type, fen), False
+        return _random_legal(game_type, fen), False
 
     def __enter__(self):
-        self.get_move_local = self.stack.enter_context(mock.patch(f"{MOD}.get_move_local", side_effect=self._fake_model))
-        self.stack.enter_context(mock.patch(f"{MOD}.prewarm_local", self.prewarm))
-        self.stack.enter_context(mock.patch(f"{MOD}.guest_snapshot_block", self.snapshot_block))
-        self.stack.enter_context(mock.patch(f"{MOD}._model_failed", return_value=self.model_failed))
+        self.stack.enter_context(mock.patch(f"{MOD}._preflight", side_effect=self._fake_preflight))
+        self.stack.enter_context(mock.patch(f"{MOD}._call_model", side_effect=self._fake_model))
         return self
 
     def __exit__(self, *exc):
@@ -116,6 +102,10 @@ def _is_state(**want):
     return pred
 
 
+async def _first_state(comm, timeout=30):
+    return await _until(comm, lambda m: m["type"] == "game_state", timeout)
+
+
 async def _finished(comm, timeout=60):
     return await _until(comm, lambda m: m["type"] == "game_state" and m["status"] != "ongoing", timeout)
 
@@ -131,7 +121,7 @@ class ShiRiTimeControlTests(SimpleTestCase):
                 comm = _comm()
                 await comm.connect()
                 await _start(comm, "chess", "white", base_minutes=1, increment=5, model_thinking=8)
-                first = await _until(comm, _is_state(phase="preparing"))
+                first = await _first_state(comm)
                 self.assertEqual((first["base_minutes"], first["increment"], first["model_thinking"], first["thinking"]),
                                  (1, 5, 8, 3))
                 self.assertEqual((first["white_time"], first["black_time"]), (60, 60))
@@ -151,7 +141,7 @@ class ShiRiTimeControlTests(SimpleTestCase):
                 comm = _comm()
                 await comm.connect()
                 await _start(comm, "chess", "white", thinking=6, base_minutes=7, increment=4, model_thinking=4)
-                first = await _until(comm, _is_state(phase="preparing"))
+                first = await _first_state(comm)
                 await comm.disconnect()
             self.assertEqual((first["base_minutes"], first["increment"], first["model_thinking"], first["thinking"]),
                              (3, 1, 5, 5))
@@ -189,7 +179,6 @@ class ShiRiTimeControlTests(SimpleTestCase):
                 comm = _comm(Paced)
                 await comm.connect()
                 await _start(comm, "chess", "white", base_minutes=3, increment=0, model_thinking=3)
-                await _until(comm, _is_state(phase="preparing"))
                 first = await _until(comm, _is_state(status="ongoing", thinking_side="shiri"))
                 t0 = time.perf_counter()
                 seen, last = [first], first
@@ -254,11 +243,10 @@ class ShiRiVsModelTests(SimpleTestCase):
             self.assertIn(final["result"], ("1-0", "0-1"))  # no draws in Breakthrough
             self.assertIn(final["reason"], ("breakthrough", "elimination", "no_moves"))
             self.assertEqual((final["model_color"], final["shiri_color"], final["model_name"]), ("black", "white", "Zeta"))
-            # the model only ever ran as the user's own model, with the user's own repo
+            # the fighter only ever ran as the user's own fighter, the version pinned for the game
             self.assertTrue(p.calls)
-            self.assertEqual({(c["user_id"], c["game_type"], c["repo"]) for c in p.calls},
-                             {(77, "breakthrough", "zeta/bt-model")})
-            p.prewarm.assert_called_once_with(77, "breakthrough", repo_id="zeta/bt-model")
+            self.assertEqual({(c["user_id"], c["game_type"], c["fighter"]) for c in p.calls},
+                             {(77, "breakthrough", FIGHTER)})
             # FEN / move formats in both directions: replay the final move list with the site's engine
             fen = bt.STARTING_FEN
             seen = {}
@@ -350,31 +338,14 @@ class ShiRiVsModelTests(SimpleTestCase):
 
         asyncio.run(run())
 
-    def test_failed_model_forfeits_with_that_reason(self):
-        async def run():
-            with _Patches(model=lambda g, fen: None, model_failed=True):
-                comm = _comm()
-                await comm.connect()
-                await _start(comm, "chess", "black")
-                final = await _finished(comm)
-                await comm.disconnect()
-            self.assertEqual(final["reason"], "forfeit_model_failed")
-
-        asyncio.run(run())
-
     def test_model_timeout_forfeits(self):
-        class Impatient(_FastConsumer):
-            model_grace = 0
-
         def slow(game_type, fen):
             time.sleep(1.5)
             return _random_legal(game_type, fen)
 
         async def run():
-            with _Patches(model=slow), mock.patch(f"{MOD}.settings") as s:
-                s.SANDBOX_MOVE_TIMEOUT = 0.3
-                s.SANDBOX_GUEST_MOVE_TIMEOUT = 0.3
-                comm = _comm(Impatient)
+            with _Patches(model=slow), mock.patch(f"{MOD}._FIGHTER_TIMEOUT", 0.3):
+                comm = _comm(_FastConsumer)
                 await comm.connect()
                 await _start(comm, "chess", "black")
                 final = await _finished(comm)
@@ -383,70 +354,33 @@ class ShiRiVsModelTests(SimpleTestCase):
 
         asyncio.run(run())
 
-    def test_platform_faults_cancel_the_game_without_a_result(self):
-        for exc in (SandboxUnavailableError("docker down"), ModelNotPrecachedError("x"), SandboxDataMissingError("y")):
-            def boom(game_type, fen, exc=exc):
-                raise exc
+    def test_a_refused_start_names_the_problem_and_does_not_start(self):
+        refusal = {"ok": False, "code": "no_fighter", "message": "You need a fighter to play Chess.",
+                   "builder_url": "/skills/new/?game=chess", "upload_url": "/users/profile/?tab=skill-files"}
 
-            async def run():
-                with _Patches(model=boom):
-                    comm = _comm()
-                    await comm.connect()
-                    await _start(comm, "chess", "black")
-                    final = await _finished(comm)
-                    await comm.disconnect()
-                self.assertEqual((final["status"], final["result"], final["reason"]),
-                                 ("cancelled", None, "platform_problem"), type(exc).__name__)
-                self.assertIn("not your model's fault", final["message"])
-                self.assertIn("no result was recorded", final["message"])
-
-            asyncio.run(run())
-
-    def test_no_model_configured_does_not_start(self):
         async def run():
-            with _Patches() as p:
-                comm = _comm(user=_User(repos={"chess": "zeta/chess-model"}))  # no breakthrough model
-                await comm.connect()
-                await _start(comm, "breakthrough", "white")
-                msg = await _until(comm, lambda m: m["type"] == "start_refused")
-                self.assertEqual(msg["code"], "no_model")
-                self.assertIn("Breakthrough model", msg["message"])
-                self.assertTrue(await comm.receive_nothing(timeout=0.5))
-                await comm.disconnect()
-            p.get_move_local.assert_not_called()
-            p.prewarm.assert_not_called()
-
-        asyncio.run(run())
-
-    def test_unverified_or_failed_model_does_not_start(self):
-        async def run():
-            for attr, value, code in (("is_verified", False, "not_verified"), ("status", "failed", "model_failed")):
-                gm = _GM()
-                setattr(gm, attr, value)
-                with _Patches() as p:
-                    comm = _comm(user=_User(gm=gm))
-                    await comm.connect()
-                    await _start(comm, "chess", "white")
-                    msg = await _until(comm, lambda m: m["type"] == "start_refused")
-                    self.assertEqual(msg["code"], code)
-                    await comm.disconnect()
-                p.get_move_local.assert_not_called()
-
-        asyncio.run(run())
-
-    def test_guest_snapshot_block_reason_is_shown_and_game_does_not_start(self):
-        async def run():
-            with _Patches(snapshot_block="Preparing your model...") as p:
+            with _Patches(refusal=refusal) as p:
                 comm = _comm()
                 await comm.connect()
                 await _start(comm, "chess", "white")
                 msg = await _until(comm, lambda m: m["type"] == "start_refused")
-                self.assertEqual((msg["code"], msg["message"]), ("preparing", "Preparing your model..."))
+                self.assertEqual((msg["code"], msg["builder_url"], msg["upload_url"]),
+                                 ("no_fighter", "/skills/new/?game=chess", "/users/profile/?tab=skill-files"))
                 self.assertTrue(await comm.receive_nothing(timeout=0.5))
                 await comm.disconnect()
-            p.snapshot_block.assert_called_once()
-            p.get_move_local.assert_not_called()
-            p.prewarm.assert_not_called()
+            self.assertEqual(p.calls, [])
+
+        asyncio.run(run())
+
+    def test_the_chosen_fighter_is_sent_to_the_server_check(self):
+        async def run():
+            with _Patches() as p:
+                comm = _comm()
+                await comm.connect()
+                await _start(comm, "chess", "white", fighter="file")
+                await _first_state(comm)
+                await comm.disconnect()
+            self.assertEqual(p.requested, [("chess", "file")])
 
         asyncio.run(run())
 
@@ -488,7 +422,7 @@ class ShiRiVsModelTests(SimpleTestCase):
                 self.assertEqual(final["moves"], [])
                 self.assertTrue(await comm.receive_nothing(timeout=1.0))  # ShiRi's late move is discarded
                 await comm.disconnect()
-            p.get_move_local.assert_not_called()
+            self.assertEqual(p.calls, [])
 
         asyncio.run(run())
 
@@ -501,7 +435,7 @@ class ShiRiVsModelTests(SimpleTestCase):
                 await _until(comm, _is_state(thinking_side="shiri"))
                 t = time.perf_counter()
                 await _start(comm, "breakthrough", "white", 5)
-                state = await _until(comm, _is_state(game_type="breakthrough", phase="preparing"), timeout=5)
+                state = await _until(comm, _is_state(game_type="breakthrough"), timeout=5)
                 self.assertLess(time.perf_counter() - t, 3)
                 self.assertEqual((state["moves"], state["thinking"]), ([], 5))
                 await comm.disconnect()
@@ -635,3 +569,85 @@ class IsraelisDealClockTests(SimpleTestCase):
         holdem_engine.draft_auto(consumer.isr)
         consumer._start_clock(0, at=time.monotonic())
         self.assertEqual(consumer._until_clock_start(), 0.0)
+
+class PreflightTests(TestCase):
+    """Which of the user's fighters plays ShiRi: checked on the server, from the user's own slots."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth import get_user_model
+        cls.user = get_user_model().objects.create_user("zeta", password="pw")
+        cls.other = get_user_model().objects.create_user("omega", password="pw")
+
+    def test_no_fighter_refuses_with_links_to_the_builder_and_the_upload(self):
+        result = _preflight(self.user, "breakthrough", None)
+        self.assertEqual((result["ok"], result["code"]), (False, "no_fighter"))
+        self.assertIn("Breakthrough", result["message"])
+        self.assertIn("/skills/new/?game=breakthrough", result["builder_url"])
+        self.assertIn("tab=skill-files", result["upload_url"])
+
+    def test_one_fighter_is_used_and_two_need_a_choice(self):
+        from apps.skills.testing import give_fighter
+
+        built = give_fighter(self.user, "chess", "built")
+        result = _preflight(self.user, "chess", None)
+        self.assertEqual((result["ok"], result["ctx"].fighter), (True, built))
+        file = give_fighter(self.user, "chess", "file")
+        self.assertEqual(_preflight(self.user, "chess", None)["code"], "choose_fighter")
+        self.assertEqual(_preflight(self.user, "chess", "file")["ctx"].fighter, file)
+        self.assertEqual(_preflight(self.user, "chess", "built")["ctx"].fighter, built)
+
+    def test_a_fighter_of_someone_else_or_another_game_is_never_picked(self):
+        from apps.skills.testing import give_fighter
+
+        give_fighter(self.other, "chess", "built")
+        self.assertEqual(_preflight(self.user, "chess", "built")["code"], "no_fighter")
+        give_fighter(self.user, "chess", "built")
+        self.assertEqual(_preflight(self.user, "chess", "file")["code"], "bad_fighter")
+        self.assertEqual(_preflight(self.user, "breakthrough", "built")["code"], "no_fighter")
+
+    def test_the_version_is_the_newest_at_the_moment_the_game_starts(self):
+        from apps.skills import fighters
+        from apps.skills.testing import fighter_loadout, give_fighter
+
+        give_fighter(self.user, "chess", "built")
+        fighter = fighters.slot_fighter(self.user, "chess")
+        before = _preflight(self.user, "chess", None)["ctx"].fighter
+        fighters.save_version(fighter, fighter_loadout("chess", self.user.ai_name, weight=1), editor=self.user)
+        after = _preflight(self.user, "chess", None)["ctx"].fighter
+        self.assertEqual((before.number, after.number), (1, 2))   # a running game keeps `before`
+
+
+class IsraelisFighterTurnTests(SimpleTestCase):
+    def test_the_fighter_plays_a_whole_turn_and_done_is_pressed_after_the_pace_wait(self):
+        from apps.games import israelis_engine as E
+
+        calls = []
+
+        def fake_turn(ctx, game_type, state):
+            calls.append((ctx.fighter, game_type))
+            s = E.copy_state(state)
+            actions = []
+            color = s["turn"]
+            turns0 = s["turns"]
+            while not s["result"] and s["phase"] == "play" and s["turns"] == turns0:
+                kind = E.decision(s)
+                act = ("done", {}) if kind == E.DECISION_DONE else E.answer_to_action(s, E.legal_answers(s)[0])
+                E.perform(s, color, act[0], act[1])
+                actions.append(act)
+            return actions
+
+        async def run():
+            with mock.patch(f"{MOD}._preflight", side_effect=lambda u, g, r=None: {
+                    "ok": True, "ctx": _ModelCtx(u.pk, FIGHTER, "Zeta", False)}), \
+                    mock.patch(f"{MOD}._call_turn", side_effect=fake_turn):
+                comm = _comm(_FastConsumer)
+                await comm.connect()
+                await _start(comm, "israelis", "black", player="model")
+                state = await _until(comm, lambda m: m["type"] == "game_state" and m.get("israelis_player") == "model"
+                                     and m["status"] == "ongoing" and len(calls) >= 2, timeout=30)
+                await comm.disconnect()
+            self.assertTrue(calls)
+            self.assertEqual({c for c in calls}, {(FIGHTER, "israelis")})
+
+        asyncio.run(run())

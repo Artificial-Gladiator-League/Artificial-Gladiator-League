@@ -396,13 +396,23 @@ class SkillMatchesStayApartTests(FightTestCase):
         self.assertEqual(Game.objects.count(), 0)
         self.assertEqual(TournamentParticipant.objects.count(), 0)
 
-    def test_nothing_in_games_tournaments_or_ratings_uses_skill_fighters_or_matches(self):
+    def test_games_tournaments_and_core_reach_fighters_only_through_the_three_live_modules(self):
+        """Live games may use a user's fighter (choice, live, gate) but never skill matches, and nothing else of
+        the skills app, so a skill fight can still never change a rating or enter a tournament."""
+        import re
+
+        allowed = {"choice", "live", "gate"}
         apps_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         for package in ("games", "tournaments", "core"):
             for folder, _dirs, files in os.walk(os.path.join(apps_dir, package)):
                 for name in files:
-                    if name.endswith(".py") and "tests" not in folder:
+                    if name.endswith(".py") and "tests" not in folder and "migrations" not in folder:
                         with open(os.path.join(folder, name), encoding="utf-8", errors="ignore") as handle:
                             source = handle.read()
-                        for word in ("apps.skills", "SkillMatch", "SkillFighter"):
-                            self.assertNotIn(word, source, f"{package}/{name}")
+                        where = f"{package}/{name}"
+                        self.assertNotIn("SkillMatch", source, where)
+                        for found in re.findall(r"apps\.skills\.(\w+)", source):
+                            self.assertIn(found, allowed, where)
+                        for found in re.findall(r"from apps\.skills import ([^\n]+)", source):
+                            names = {part.split(" as ")[0].strip() for part in found.split(",")}
+                            self.assertLessEqual(names, allowed, where)

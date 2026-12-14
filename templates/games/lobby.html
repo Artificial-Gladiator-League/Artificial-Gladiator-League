@@ -185,7 +185,7 @@
                   {% elif game.table_full %}
                     <a href="{{ game.game_url }}" class="btn-outline text-sm py-2 px-5 inline-block text-amber-300 border-amber-600/50 hover:border-amber-400">Waiting…</a>
                   {% else %}
-                    <a href="{{ game.join_url }}" class="btn-outline text-sm py-2 px-5 inline-block">Join Game</a>
+                    <a href="{{ game.join_url }}" data-game-type="{{ game.game_type }}" class="btn-outline text-sm py-2 px-5 inline-block">Join Game</a>
                   {% endif %}
                 </div>
               </div>
@@ -385,8 +385,10 @@
           <button type="button" class="join-thinking-btn tc-btn" data-val="15">15s</button>
         </div>
         <input type="hidden" id="joinThinkingInput" value="5">
-        <p class="text-xs text-gray-500 mt-2">Target pace for your AI's moves. Actual time depends on how your model is hosted — Spaces on free tier can be slower.</p>
+        <p class="text-xs text-gray-500 mt-2">Target pace for your fighter's moves.</p>
       </div>
+      <div id="joinFighterWrap" class="hidden rounded-xl border border-gray-800 bg-gray-900/60 px-4 py-3"></div>
+      <input type="hidden" id="joinFighterInput" value="">
       <div class="flex gap-3">
         <button id="joinGameConfirm" class="btn-brand flex-1 py-3">Join Game</button>
         <button id="joinGameCancel" class="btn-outline flex-1 py-3">Cancel</button>
@@ -1061,7 +1063,7 @@
       ? '<a href="' + esc(game.game_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block">Return to Game</a>'
       : game.table_full
         ? '<a href="' + esc(game.game_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block text-amber-300 border-amber-600/50 hover:border-amber-400">Waiting\u2026</a>'
-        : '<a href="' + esc(game.join_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block">Join Game</a>';
+        : '<a href="' + esc(game.join_url || '#') + '" data-game-type="' + esc(game.game_type || '') + '" class="btn-outline text-sm py-2 px-5 inline-block">Join Game</a>';
     const isIsrType = game.game_type === 'israelis' || game.game_type === 'israelis_holdem';
     const gameTypeIcon = game.game_type === 'chess' ? '\u265f' : isIsrType ? '\ud83c\udc63' : '\u2659';
     const gameTypeLabel = esc(game.game_type_label || game.game_type || '');
@@ -1453,11 +1455,24 @@
   }
 
   var _noRepoAlertTimer = null;
-  function showNoRepoAlert(msg) {
+  function showNoRepoAlert(msg, data) {
     var alertEl = document.getElementById('noRepoAlert');
     var msgEl = document.getElementById('noRepoAlertMsg');
     if (!alertEl || !msgEl) return;
-    msgEl.textContent = msg;
+    msgEl.textContent = msg + ' ';
+    if (data && data.builder_url && data.upload_url) {
+      var build = document.createElement('a');
+      build.href = data.builder_url;
+      build.className = 'underline';
+      build.textContent = 'Build a fighter';
+      var upload = document.createElement('a');
+      upload.href = data.upload_url;
+      upload.className = 'underline';
+      upload.textContent = 'Upload a skill file';
+      msgEl.appendChild(build);
+      msgEl.appendChild(document.createTextNode(' or '));
+      msgEl.appendChild(upload);
+    }
     alertEl.style.transition = '';
     alertEl.style.opacity = '1';
     alertEl.classList.remove('hidden');
@@ -1476,13 +1491,13 @@
 
   function handleJsonResponse(res, fallbackUrl) {
     res.json().then(function (data) {
-      if (res.status === 403 && data.no_repo) {
+      if (res.status === 403 && data.no_fighter) {
         // Close create-game and join-game modals if open
         var modal = document.getElementById('createLobbyModal');
         if (modal) modal.classList.add('hidden');
         var joinModal = document.getElementById('joinGameModal');
         if (joinModal) joinModal.classList.add('hidden');
-        showNoRepoAlert(data.error || 'Please submit your Artificial Gladiator first.');
+        showNoRepoAlert(data.error || 'You need a fighter to play this game.', data);
       } else if (res.status === 403 || res.status === 409) {
         showErrorToast(data.error || 'Action not allowed.');
       } else if (data.redirect) {
@@ -1496,7 +1511,8 @@
   }
 
   var pendingJoinUrl = '';
-
+  var pendingJoinType = '';
+  var joinFighterReady = true;
   // ── Intercept "Join Game" clicks via event delegation ────────────────────
   // Covers both server-rendered rows and WS-injected rows.
   var waitingCard = document.getElementById('waitingGamesCard');
@@ -1507,6 +1523,7 @@
       if (link.textContent.trim().toLowerCase().indexOf('join') === -1) return;
       e.preventDefault();
       pendingJoinUrl = link.href;
+      pendingJoinType = link.dataset.gameType || '';
       // Israelis human tables have no AI: join straight away (no "AI thinking" modal).
       var isIsraelis = false;
       for (var el = link.parentElement; el && el !== waitingCard; el = el.parentElement) {
@@ -1520,6 +1537,14 @@
           .catch(function () { window.location.href = pendingJoinUrl; });
       } else if (joinModal) {
         joinModal.classList.remove('hidden');
+        var joinBox = document.getElementById('joinFighterWrap');
+        var joinInput = document.getElementById('joinFighterInput');
+        var joinConfirm = document.getElementById('joinGameConfirm');
+        if (window.AGLFighters && joinBox && joinInput) {
+          window.AGLFighters.load().then(function (info) {
+            window.AGLFighters.render(joinBox, (info || {})[pendingJoinType], joinInput, joinConfirm);
+          });
+        }
       } else {
         fetch(pendingJoinUrl, { method: 'GET', headers: ajaxHeaders(), credentials: 'same-origin' })
           .then(function (res) { handleJsonResponse(res, pendingJoinUrl); })
@@ -1559,6 +1584,8 @@
         close();
         var formData = new FormData();
         formData.append('ai_thinking_seconds', thinkingInput.value || '5');
+        var chosen = document.getElementById('joinFighterInput');
+        if (chosen && chosen.value) formData.append('fighter', chosen.value);
         fetch(pendingJoinUrl, {
           method: 'POST',
           headers: ajaxHeaders(),

@@ -107,6 +107,7 @@
             <div class="px-5 pb-4">
               <form method="post" action="{% url 'tournaments:join' tournament.pk %}">
                 {% csrf_token %}
+                {% include "tournaments/_fighter_pick.html" with pick=tournament.fighter_pick %}
                 <button type="submit" class="btn-brand text-xs py-1.5 w-full text-center block">Join — Free</button>
               </form>
             </div>
