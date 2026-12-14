@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from django.db.models import Prefetch
 
-from apps.skills import builder, conf, fighters, presets, qualify, registry
+from apps.skills import builder, conf, fighters, qualify, registry
 from apps.skills.models import SkillFighter, SkillFighterVersion
 
 SUMMARY_SKILLS = 3
 
 
 def fighter_rows(user) -> list[dict]:
-    """One row per fighter the user has not deleted: the newest version, its skills in plain words, and opponents."""
+    """One row per fighter the user has not deleted: the newest version and its skills in plain words."""
     newest = Prefetch("versions", queryset=SkillFighterVersion.objects.order_by("-number"), to_attr="newest_first")
     rows = []
     for fighter in fighters.list_fighters(user).prefetch_related(newest):
@@ -18,8 +18,7 @@ def fighter_rows(user) -> list[dict]:
         rows.append({"fighter": fighter, "version": latest, "skills": builder.describe_loadout(latest.loadout),
                      "version_count": len(fighter.newest_first),
                      "qualification": qualify.standing_of_version(user, latest),
-                     "game_label": registry.GAME_LABELS[fighter.game],
-                     "opponents": presets.opponent_choices(fighter.game) if conf.is_game_enabled(fighter.game) else []})
+                     "game_label": registry.GAME_LABELS[fighter.game]})
     return rows
 
 

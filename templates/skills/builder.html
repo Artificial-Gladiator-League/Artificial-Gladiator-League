@@ -33,16 +33,6 @@
   </div>
   {% endif %}
 
-  {% if fighter and opponents %}
-  <form class="sk-fight" method="post" action="{% url 'skills:fight' %}">
-    {% csrf_token %}
-    <input type="hidden" name="fighter" value="{{ fighter.pk }}">
-    {% include "skills/_opponent.html" with suffix="saved" %}
-    <button type="submit" class="agl-btn agl-btn--main">Fight now</button>
-    <p class="sk-hint">The fight uses the version you saved last, version {{ version.number }}.</p>
-  </form>
-  {% endif %}
-
   <!-- ═══ Build it here ═══ -->
   <section class="sk-panel" id="panel-build" role="tabpanel" aria-labelledby="tab-build"{% if not fighter and tab != 'build' %} hidden{% endif %}>
     <form method="post" id="sk-form" class="sk-build" novalidate
@@ -123,7 +113,7 @@
         </ul>
       </div>
 
-      {% if can_save %}<p class="sk-hint sk-save-note">Saving makes a new version. If the skills change, the games counted for tournaments start over from 0 and you need {{ qualify_fights }} again. A new name does not reset them. You can still fight for fun any time.</p>{% endif %}
+      {% if can_save %}<p class="sk-hint sk-save-note">Saving makes a new version. If the skills change, the games counted for tournaments start over from 0 and you need {{ qualify_fights }} again. A new name does not reset them.</p>{% endif %}
       <div class="sk-actions">
         {% if can_save and needs_name %}
           <a class="agl-btn agl-btn--main" href="{% url 'users:choose_gladiator_name' %}?next={{ request.get_full_path|urlencode }}">Choose your gladiator name to save</a>
@@ -133,13 +123,7 @@
           <a class="agl-btn agl-btn--main" href="{{ login_url }}">Sign in to save</a>
         {% endif %}
         {% if not guest_account %}<a class="agl-btn agl-btn--ghost" href="{% if fighter %}{{ back_url }}{% else %}{% url 'skills:list' %}{% endif %}">{% if fighter %}Cancel{% else %}My fighters{% endif %}</a>{% endif %}
-        {% if can_try and opponents %}
-        <div class="sk-try">
-          {% include "skills/_opponent.html" with suffix="try" %}
-          <button type="submit" class="agl-btn agl-btn--card" formaction="{% url 'skills:fight' %}">Fight now</button>
-        </div>
-        {% endif %}
-        {% if not can_save %}<p class="sk-hint">You need an account to keep a fighter. You can build one and fight with it first.</p>{% endif %}
+        {% if not can_save %}<p class="sk-hint">You need an account to keep a fighter.</p>{% endif %}
       </div>
     </form>
   </section>

@@ -4,12 +4,13 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.test import TestCase, override_settings
 
-from apps.skills import conf, fighters, presets, registry, service
+from apps.skills import conf, fighters, registry, service
 from apps.skills.locks import check_locked_version, lock_for
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillMatch
 from apps.skills.replay import build_replay_payload
 from apps.skills.service import queue_match, run_match_now
 from apps.skills.validation import SkillValidationError, loadout_sha256, validate_loadout
+from apps.skills.tests import samples
 
 
 def loadout(name="Queen Hunter", game="chess", weight=5):
@@ -75,13 +76,13 @@ class EnabledGamesTests(SkillsTestCase):
         self.assertEqual([f.game for f in fighters.list_fighters(self.owner)], ["chess"])
 
     def test_start_fight_refuses_a_game_that_is_not_enabled(self):
-        pair = [presets.ready_fighters("breakthrough")[0], presets.sparring_bot("breakthrough")]
+        pair = [samples.fighters("breakthrough")[0], samples.opponent("breakthrough")]
         with self.assertRaises(fighters.GameNotEnabled):
             service.start_fight(self.owner, "breakthrough", pair)
         self.assertEqual(SkillMatch.objects.count(), 0)
 
     def test_start_fight_queues_an_enabled_game(self):
-        pair = [presets.ready_fighters("chess")[0], presets.sparring_bot("chess")]
+        pair = [samples.fighters("chess")[0], samples.opponent("chess")]
         with mock.patch("apps.skills.tasks.run_skill_match.delay"):
             match = service.start_fight(self.owner, "chess", pair)
         self.assertEqual(match.game, "chess")
@@ -180,10 +181,10 @@ class DeleteTests(SkillsTestCase):
         self.assertFalse(fighter.is_deleted)
 
     def test_old_replays_still_work_after_the_fighter_is_deleted(self):
-        fighter, version = fighters.create_fighter(self.owner, presets.ready_fighters("chess")[0])
+        fighter, version = fighters.create_fighter(self.owner, samples.fighters("chess")[0])
         with mock.patch("apps.skills.tasks.run_skill_match.delay"):
             with self.captureOnCommitCallbacks(execute=True):
-                match = queue_match(self.owner, "chess", [version.loadout, presets.sparring_bot("chess")])
+                match = queue_match(self.owner, "chess", [version.loadout, samples.opponent("chess")])
         run_match_now(match.pk)
         before = build_replay_payload(SkillMatch.objects.get(pk=match.pk))
         self.assertEqual(before["status"], SkillMatch.Status.FINISHED)

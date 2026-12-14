@@ -88,11 +88,9 @@ class RegistrationNameTests(TestCase):
             self.assertFalse(form.is_valid(), reserved)
             self.assertIn("reserved", " ".join(form.errors["ai_name"]), reserved)
 
-    def test_every_preset_fighter_name_is_reserved(self):
-        from apps.skills import presets
-        for game in ("chess", "breakthrough", "israelis", "israelis_holdem"):
-            for name in [f.get("name") for f in presets.ready_fighters(game)] + [presets.sparring_bot(game)["name"]]:
-                self.assertTrue(gladiator.is_reserved(name), name)
+    def test_the_names_of_the_former_site_fighters_stay_reserved(self):
+        for name in ("Sparring Partner", "Berserker", "Fortress", "Squeezer"):
+            self.assertTrue(gladiator.is_reserved(name), name)
 
     def test_the_confirmation_is_required(self):
         data = reg_data()

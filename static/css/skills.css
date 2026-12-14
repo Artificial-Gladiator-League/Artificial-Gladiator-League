@@ -143,10 +143,8 @@ textarea.sk-input { min-height: 12rem; line-height: 1.45; resize: vertical; }
 .sk-fight { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem 1rem; margin: 0 0 1.25rem; }
 .sk-fight--card { margin: 0; padding-top: .9rem; border-top: 1px solid var(--agl-line); }
 .sk-fight .sk-hint { flex: 1 1 100%; margin: 0; }
-.sk-try { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem 1rem; padding-top: .8rem; flex: 1 1 100%; border-top: 1px solid var(--agl-line); }
 .sk-opponent { display: grid; gap: .35rem; font-weight: 700; flex: 1 1 14rem; max-width: 20rem; }
 .sk-select { appearance: auto; padding-right: .5rem; }
-.sk-keep { margin-top: .7rem; }
 
 /* Fight page and replay */
 .sk-wrap--wide { max-width: 72rem; }
@@ -208,8 +206,6 @@ textarea.sk-input { min-height: 12rem; line-height: 1.45; resize: vertical; }
 
 .fm-after { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin-top: 1.5rem; }
 .fm-after .sk-hint { flex: 1 1 100%; margin: 0; }
-.fm-keep { margin-top: 1.5rem; padding: 1rem 1.1rem; background: var(--agl-panel); border: 1px solid var(--agl-line); border-radius: 12px; max-width: 36rem; }
-.fm-keep p { margin: 0 0 .8rem; color: var(--agl-muted); }
 
 @media (min-width: 960px) {
   .fm-grid { grid-template-columns: minmax(0, 36rem) minmax(0, 1fr); column-gap: 2rem; align-items: start; }
@@ -265,8 +261,6 @@ textarea.sk-input { min-height: 12rem; line-height: 1.45; resize: vertical; }
 .sk-pf-skills summary { min-height: 2.25rem; display: flex; align-items: center; cursor: pointer; font-size: .875rem; color: #7DB4FF; }
 .sk-pf .sk-share { padding-top: .6rem; }
 .sk-pf .sk-switch { min-height: 44px; }
-.sk-pf .sk-fight--card { padding-top: .6rem; }
-.sk-pf .sk-opponent { flex: 1 1 12rem; max-width: 100%; }
 .sk-profile .sk-input { min-height: 2.5rem; }
 
 @media (prefers-reduced-motion: reduce) {

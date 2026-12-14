@@ -146,9 +146,3 @@ class SavePathsTests(SkillsTestCase):
         newest = fighter.versions.order_by("-number").first()
         self.assertEqual((newest.number, newest.loadout["name"], newest.loadout["skills"][0]["weight"]), (3, NAME, 3))
 
-    def test_a_fighter_a_guest_built_is_kept_under_the_new_gladiator_name(self):
-        session = self.client.session
-        session["skills_guest_fighter"] = {**CHESS_FIGHTER, "name": "Guest Hero"}
-        session.save()
-        self.client.post("/skills/keep/")
-        self.assertEqual(SkillFighter.objects.get().name, NAME)

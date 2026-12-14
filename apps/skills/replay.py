@@ -116,7 +116,7 @@ def build_replay_payload(match, *, include_frames: bool = False, visible: list[b
     return payload
 
 
-# Kinds whose skills anyone who can open the replay may read (the ready-made opponents).
+# Fights saved before the ready-made fighters were removed: their skills stay readable in old replays.
 PUBLIC_KINDS = ("sparring", "ready")
 
 HOW_IT_ENDED = {
@@ -144,8 +144,8 @@ DRAW_DETAIL_PLAIN = "The game ended in a draw."
 def your_side(match, viewer=None) -> int | None:
     """The side the viewer's own fighter played.
 
-    In a challenge that is the side owned by the viewer. In a fight against a ready-made opponent it is
-    the side that is not the ready-made one.
+    In a challenge that is the side owned by the viewer. In an older fight against a ready-made opponent
+    it is the side that is not the ready-made one.
     """
     if getattr(match, "challenged_owner_id", None):
         from apps.skills.challenges import side_of
@@ -157,7 +157,7 @@ def your_side(match, viewer=None) -> int | None:
 
 
 def visible_sides(match, viewer=None) -> list[bool]:
-    """Whose skills this viewer may see: their own, the ready-made opponents', and a fighter whose owner
+    """Whose skills this viewer may see: their own, the former ready-made opponents', and a fighter whose owner
     shares its skills. Sharing is checked now, so turning it off (or unpublishing, or deleting) hides the
     skills in old replays too."""
     from apps.skills.models import SkillFighter

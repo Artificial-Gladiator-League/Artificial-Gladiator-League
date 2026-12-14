@@ -25,16 +25,6 @@
   </div>
   {% endif %}
 
-  {% if pending_name %}
-  <div class="sk-alert sk-alert--ok" role="status">
-    <p class="sk-alert-title">You fought with {{ pending_name }} before you signed up.</p>
-    <form method="post" action="{% url 'skills:keep' %}" class="sk-keep">
-      {% csrf_token %}
-      <button type="submit" class="agl-btn agl-btn--main">Save {{ pending_name }}</button>
-    </form>
-  </div>
-  {% endif %}
-
   {% if rows %}
   <ul class="sk-fighters">
     {% for row in rows %}
@@ -57,14 +47,6 @@
           <a class="agl-btn agl-btn--ghost" href="{% url 'skills:history' row.fighter.pk %}">Version history</a>
           <a class="agl-btn agl-btn--ghost" href="{% url 'skills:delete' row.fighter.pk %}">Delete</a>
         </div>
-        {% if row.opponents %}
-        <form class="sk-fight sk-fight--card" method="post" action="{% url 'skills:fight' %}">
-          {% csrf_token %}
-          <input type="hidden" name="fighter" value="{{ row.fighter.pk }}">
-          {% include "skills/_opponent.html" with suffix=row.fighter.pk opponents=row.opponents %}
-          <button type="submit" class="agl-btn agl-btn--main">Fight now</button>
-        </form>
-        {% endif %}
       </div>
     </li>
     {% endfor %}

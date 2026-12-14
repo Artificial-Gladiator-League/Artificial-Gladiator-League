@@ -99,7 +99,7 @@ class ProfileFightersTests(ArenaTestCase):
         page = self.owner_client.get(PROFILE).content.decode()
         pk = self.mine.pk
         for url in (f"/skills/{pk}/edit/{NEXT}", f"/skills/{pk}/delete/{NEXT}", f"/skills/{pk}/history/{NEXT}",
-                    f"/skills/{pk}/sharing/", "/skills/fight/"):
+                    f"/skills/{pk}/sharing/"):
             self.assertIn(f'"{url}"', page)
         self.assertIn('name="next" value="profile"', page)
 
@@ -228,7 +228,6 @@ class OwnershipOnEveryActionTests(ArenaTestCase):
             ("get", f"/skills/{pk}/history/{NEXT}", None),
             ("get", f"/skills/{pk}/versions/1/{NEXT}", None),
             ("post", f"/skills/{pk}/versions/1/restore/{NEXT}", {}),
-            ("post", "/skills/fight/", {"fighter": pk, "opponent": "sparring"}),
         ]
         for method, url, data in actions:
             response = getattr(self.other_client, method)(url, data) if data is not None else getattr(self.other_client, method)(url)
@@ -282,7 +281,6 @@ class DeleteFromTheProfileTests(ArenaTestCase):
         self.assertContains(self.other_client.get(CHALLENGES), "You deleted Rook Roller")
         # A deleted fighter cannot be fought or edited any more, but its record of the match is kept.
         self.assertEqual(self.owner_client.get(f"/skills/{self.mine.pk}/edit/").status_code, 404)
-        self.assertEqual(self.owner_client.post("/skills/fight/", {"fighter": self.mine.pk, "opponent": "sparring"}).status_code, 404)
 
     def test_a_deleted_fighter_cannot_be_challenged(self):
         self.open_up(self.theirs)

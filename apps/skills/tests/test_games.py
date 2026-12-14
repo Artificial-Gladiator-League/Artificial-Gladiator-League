@@ -9,13 +9,14 @@ from django.core.cache import cache
 from django.test import Client, override_settings
 
 from apps.games import breakthrough_engine as bt
-from apps.skills import conf, presets, registry, replay, views
+from apps.skills import conf, registry, replay, views
 from apps.skills.engine import play_match
 from apps.skills.models import SkillFighter, SkillMatch
-from apps.skills.service import run_match_now
+from apps.skills.service import queue_match, run_match_now
 from apps.skills.tests.test_fighters import SkillsTestCase
-from apps.skills.tests.test_fights import FIGHT, page_url, status_url
+from apps.skills.tests.test_fights import page_url, status_url
 from apps.skills.tests.test_views import NEW, form, visible_text
+from apps.skills.tests import samples
 
 ALL_GAMES = ["chess", "breakthrough", "israelis", "israelis_holdem"]
 CHALLENGE = "/skills/challenge/"
@@ -43,8 +44,8 @@ class GameFlowTestCase(SkillsTestCase):
 
     def build(self, client, game, name):
         """Save a fighter the way a person does: pick two skills for the game in the builder and save.
-        Saving no longer starts a fight, so one is started here and played as the worker would.
-        Returns (fighter, a fight of that fighter)."""
+        Saving starts no fight, so one against a test opponent is queued here and played as the worker would.
+        Returns (fighter, that fight)."""
         first, second = list(registry.catalog(game))[:2]
         # A saved fighter carries its owner's gladiator name, so the owner takes the name for this fighter,
         # then goes back to a plain one (an owner's name is shown next to every published fighter).
@@ -57,7 +58,16 @@ class GameFlowTestCase(SkillsTestCase):
         self.assertEqual(response["Location"], "/users/profile/?tab=fighters")
         self.assertEqual(SkillMatch.objects.count(), before)          # saving starts no fight
         fighter = SkillFighter.objects.get(name=name)
-        return fighter, self.post_and_run(client, FIGHT, {"fighter": fighter.pk, "opponent": "sparring"})
+        return fighter, self.play(fighter)
+
+    def play(self, fighter, opponent=None):
+        """Queue a fight of a saved fighter against a test opponent and play it as the worker would."""
+        version = fighter.versions.order_by("-number").first()
+        pair = [version.loadout, opponent or samples.opponent(fighter.game)]
+        with mock.patch("apps.skills.tasks.run_skill_match.delay"):
+            with self.captureOnCommitCallbacks(execute=True):
+                match = queue_match(fighter.owner, fighter.game, pair, fighter_ids=(fighter.pk, None))
+        return run_match_now(match.pk)
 
     def post_and_run(self, client, url, data):
         """Post a fight or challenge, then play it as the worker would."""
@@ -82,10 +92,10 @@ class EveryEnabledGameTests(GameFlowTestCase):
                 mine, first = self.build(self.owner_client, game, f"{game} mine")
                 theirs, _ = self.build(self.other_client, game, f"{game} theirs")
                 self.assertEqual((mine.game, theirs.game), (game, game))
-                self.assertEqual((first.game, first.status, first.fighters[1]["kind"]), (game, Status.FINISHED, "sparring"))
+                self.assertEqual((first.game, first.status, first.fighters[1]["kind"]), (game, Status.FINISHED, "fighter"))
                 self.check_the_replay(self.owner_client, first)          # build -> its first fight -> replay
 
-                match = self.post_and_run(self.owner_client, FIGHT, {"fighter": mine.pk, "opponent": "fortress"})
+                match = self.play(mine, samples.fighters(game)[1])
                 self.assertEqual((match.game, match.status), (game, Status.FINISHED))
                 self.check_the_replay(self.owner_client, match)
 
@@ -170,8 +180,8 @@ class EveryEnabledGameTests(GameFlowTestCase):
 class IsraelisTurnTests(SkillsTestCase):
     def test_a_turn_is_a_tile_with_all_its_steps_not_every_single_step(self):
         for game in ("israelis", "israelis_holdem"):
-            ready = presets.ready_fighters(game)
-            result = play_match(game, [ready[0], presets.sparring_bot(game)], seed="turns")
+            ready = samples.fighters(game)
+            result = play_match(game, [ready[0], samples.opponent(game)], seed="turns")
             tiles = [0, 0]
             for decision in result.decisions:
                 if "/" not in decision["move"]:
@@ -182,7 +192,7 @@ class IsraelisTurnTests(SkillsTestCase):
     def test_a_turn_limit_covers_every_step_of_the_tile(self):
         from apps.skills.tests.test_engine import fighter
         loadout = fighter("israelis", ("bear_off", 10, {"until_turn": 1}), ("hit_opponent", 3, {}))
-        result = play_match("israelis", [loadout, presets.sparring_bot("israelis")], seed="limit")
+        result = play_match("israelis", [loadout, samples.opponent("israelis")], seed="limit")
         mine = [d for d in result.decisions if d["side"] == 0]
         self.assertGreater(len([d for d in mine if d["turn"] == 1]), 1)      # the first tile has several steps
         for decision in mine:
@@ -267,7 +277,7 @@ class DisabledGamesTests(GameFlowTestCase):
         for fighter in theirs.values():
             fighter_api.set_sharing(fighter, "publish", user=self.other)
             fighter_api.set_sharing(fighter, "accept_on", user=self.other)
-        match = self.post_and_run(self.owner_client, FIGHT, {"fighter": fighters["breakthrough"].pk, "opponent": "sparring"})
+        match = self.play(fighters["breakthrough"])
 
         with override_settings(SKILLS_ENABLED_GAMES=["chess", "israelis"]):
             self.assertEqual([game for game, _ in registry.enabled_game_choices()], ["chess", "israelis"])
@@ -289,7 +299,6 @@ class DisabledGamesTests(GameFlowTestCase):
                 refused = self.owner_client.post(CHALLENGE, {"mine": fighters[game].pk, "target": theirs[game].pk})
                 self.assertIn(refused.status_code, (400, 404))
                 self.assertEqual(SkillMatch.objects.count(), before)
-                self.assertEqual(self.owner_client.post(FIGHT, {"fighter": fighters[game].pk, "opponent": "sparring"}).status_code, 404)
             self.assertEqual(self.owner_client.get(page_url(match)).status_code, 404)
             self.assertEqual(self.owner_client.get(status_url(match)).status_code, 404)
             # A challenge to a game that is on still works.
@@ -302,8 +311,8 @@ class DisabledGamesTests(GameFlowTestCase):
 
 class FoldedDealsTests(SkillsTestCase):
     def test_each_israelis_deal_is_one_marker_and_every_event_knows_its_row(self):
-        ready = presets.ready_fighters("israelis")
-        result = play_match("israelis", [ready[0], presets.sparring_bot("israelis")], seed="rows")
+        ready = samples.fighters("israelis")
+        result = play_match("israelis", [ready[0], samples.opponent("israelis")], seed="rows")
         events = result.moves
         moves, frames, where = replay.israelis_replay(events)
         deals = sum(1 for i, e in enumerate(events) if e.startswith("d:") and (i == 0 or not events[i - 1].startswith("d:")))

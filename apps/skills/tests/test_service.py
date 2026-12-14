@@ -6,12 +6,13 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.games.models import Game
-from apps.skills import presets
+
 from apps.skills.models import SkillMatch
 from apps.skills.replay import build_replay_payload
 from apps.skills.service import (
     TooManyQueued, dispatch, expire_stale_matches, queue_match, run_match_now,
 )
+from apps.skills.tests import samples
 
 Status = SkillMatch.Status
 
@@ -26,7 +27,7 @@ class ServiceTestCase(TestCase):
         self.other = get_user_model().objects.create_user("other", password="pw")
 
     def queue(self, owner=None, game="chess", **kw):
-        pair = [presets.ready_fighters(game)[0], presets.sparring_bot(game)]
+        pair = [samples.fighters(game)[0], samples.opponent(game)]
         with mock.patch("apps.skills.tasks.run_skill_match.delay") as delay:
             with self.captureOnCommitCallbacks(execute=True):
                 match = queue_match(owner or self.user, game, pair, **kw)
@@ -39,19 +40,19 @@ class QueueTests(ServiceTestCase):
         self.assertEqual(match.status, Status.QUEUED)
         self.assertEqual(match.owner, self.user)
         delay.assert_called_once_with(match.pk)
-        self.assertEqual([f["name"] for f in match.fighters], ["Berserker", "Sparring Partner"])
+        self.assertEqual([f["name"] for f in match.fighters], ["Test Attacker", "Test Opponent"])
         self.assertEqual(len(match.fighters[0]["sha256"]), 64)
 
     def test_nothing_is_sent_until_the_row_is_saved(self):
         with mock.patch("apps.skills.tasks.run_skill_match.delay") as delay:
             with self.captureOnCommitCallbacks(execute=False) as callbacks:
-                queue_match(self.user, "chess", [presets.ready_fighters("chess")[0], presets.sparring_bot("chess")])
+                queue_match(self.user, "chess", [samples.fighters("chess")[0], samples.opponent("chess")])
             delay.assert_not_called()
             self.assertEqual(len(callbacks), 1)
 
     def test_fighters_must_be_for_the_game(self):
         with self.assertRaises(ValueError):
-            queue_match(self.user, "chess", [presets.ready_fighters("breakthrough")[0], presets.sparring_bot("chess")])
+            queue_match(self.user, "chess", [samples.fighters("breakthrough")[0], samples.opponent("chess")])
 
     @override_settings(SKILLS_MAX_QUEUED_PER_USER=2)
     def test_queue_is_limited_per_user_and_frees_up(self):
@@ -153,6 +154,6 @@ class RunTests(ServiceTestCase):
         self.assertTrue(any(e.startswith("d:") for e in match.private_events))
         self.assertFalse(any(e.startswith("d:") for e in match.moves))
         payload = build_replay_payload(match, include_frames=True)
-        self.assertEqual([f["name"] for f in payload["fighters"]], ["Berserker", "Sparring Partner"])
+        self.assertEqual([f["name"] for f in payload["fighters"]], ["Test Attacker", "Test Opponent"])
         self.assertNotIn("d:", str(payload))
         self.assertTrue(all(f["hands"] == {"w": [], "b": []} for f in payload["frames"]))

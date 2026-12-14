@@ -9,22 +9,20 @@ SKILLS_QUEUE_EXPIRY_SECONDS   a fight stuck waiting or running this long is mark
 SKILLS_MAX_FILE_BYTES         largest fighter file / pasted answer accepted
 SKILLS_ENABLED_GAMES          games users can see, save fighters for and fight in (default: all four).
                               The engine and tests can still use all four games.
-SKILLS_RATE_LIMITS            how often one person may save, upload, paste or fight, as {"save": "30/h", ...}.
-                              "fight" is counted per account, "fight_guest" per IP address.
+SKILLS_RATE_LIMITS            how often one person may save, upload or paste, as {"save": "30/h", ...}.
                               "challenge" is per account, "challenge_target" per challenged fighter, "report" per account.
                               Signed-in users are counted per account, everyone else per IP address.
 SKILLS_RECORD_PAIR_DAILY_LIMIT  how many challenges between the same two fighters may change their records in
                               24 hours (default 3). Later matches are still played and shown, but not counted.
 SKILLS_RECORD_MIN_GAMES       the arena shows a fighter's record only after this many counted games (default 3);
                               before that it says "New". The owner always sees the real record on My fighters.
-SKILLS_QUALIFY_FIGHTS         counted fights one set of skills needs before it is qualified for competitions
-                              (default 30, the same number as the Hugging Face repo-change rule, copied here)
-SKILLS_QUALIFY_DAILY_CAP      counted fights per fighter and set of skills in any rolling 24 hours (default 5)
-SKILLS_QUALIFY_MIN_OPPONENTS  how many different opponent owners those fights must be against (default 3)
+SKILLS_QUALIFY_FIGHTS         counted games one set of skills needs before it is qualified for competitions
+                              (default 30, the same number as TOURNAMENT_MIN_RATED_GAMES)
+SKILLS_QUALIFY_DAILY_CAP      skill fights that may count for one user's counter in any rolling 24 hours (default 5)
 """
 from django.conf import settings
 
-DEFAULT_RATE_LIMITS = {"save": "30/h", "upload": "20/h", "paste": "30/h", "fight": "30/h", "fight_guest": "10/h",
+DEFAULT_RATE_LIMITS = {"save": "30/h", "upload": "20/h", "paste": "30/h",
                        "challenge": "10/h", "challenge_target": "10/h", "report": "10/h"}
 
 DEFAULT_MOVE_LIMITS = {

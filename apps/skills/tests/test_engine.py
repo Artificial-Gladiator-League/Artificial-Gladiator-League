@@ -7,11 +7,12 @@ from django.test import SimpleTestCase
 from apps.games import breakthrough_engine as bt
 from apps.games import chess_engine as lobby_chess
 from apps.games import israelis_engine as isr
-from apps.skills import presets, registry
+from apps.skills import registry
 from apps.skills.engine import MatchTimeout, SkillBot, play_match
 from apps.skills.games import chess as chess_game
 from apps.skills.games.breakthrough import BreakthroughAdapter
 from apps.skills.validation import validate_loadout
+from apps.skills.tests import samples
 
 
 def fighter(game, *skills, name="Test Bot"):
@@ -32,7 +33,7 @@ def choose_in_chess(fen, loadout, seed=1):
 class DeterminismTests(SimpleTestCase):
     def test_same_seed_same_match_and_other_seeds_differ(self):
         for game in registry.GAMES:
-            a, b = presets.ready_fighters(game)[0], presets.sparring_bot(game)
+            a, b = samples.fighters(game)[0], samples.opponent(game)
             first = play_match(game, [a, b], seed="s1")
             again = play_match(game, [a, b], seed="s1")
             self.assertEqual(first.moves, again.moves, game)
@@ -46,12 +47,12 @@ class DeterminismTests(SimpleTestCase):
         self.assertGreater(len(picks), 3)
 
     def test_match_timeout_is_enforced(self):
-        a, b = presets.ready_fighters("chess")[0], presets.sparring_bot("chess")
+        a, b = samples.fighters("chess")[0], samples.opponent("chess")
         with self.assertRaises(MatchTimeout):
             play_match("chess", [a, b], seed=1, timeout=0)
 
     def test_limit_stops_the_match_as_a_draw(self):
-        a, b = presets.ready_fighters("chess")[0], presets.sparring_bot("chess")
+        a, b = samples.fighters("chess")[0], samples.opponent("chess")
         result = play_match("chess", [a, b], seed=1, limit=10)
         self.assertEqual((result.reason, result.winner, result.length), ("move_limit", None, 10))
 
@@ -63,7 +64,7 @@ class DeterminismTests(SimpleTestCase):
         self.assertEqual((conf.move_limit("israelis"), conf.move_limit("israelis_holdem")), (100, 100))
         with override_settings(SKILLS_MOVE_LIMITS={"chess": 7}):
             self.assertEqual(conf.move_limit("chess"), 7)
-            result = play_match("chess", [presets.ready_fighters("chess")[0], presets.sparring_bot("chess")], seed=1)
+            result = play_match("chess", [samples.fighters("chess")[0], samples.opponent("chess")], seed=1)
             self.assertEqual((result.reason, result.length), ("move_limit", 7))
 
 
@@ -90,7 +91,7 @@ class LegalityParityTests(SimpleTestCase):
             self.assertTrue(lobby_chess.is_legal_move(board, chosen.key))
             checked.append(1)
 
-        a, b = presets.ready_fighters("chess")[0], presets.sparring_bot("chess")
+        a, b = samples.fighters("chess")[0], samples.opponent("chess")
         play_match("chess", [a, b], seed=3, limit=24, observer=observe)
         self.assertEqual(len(checked), 24)
 
@@ -148,7 +149,7 @@ class LegalityParityTests(SimpleTestCase):
             self.assertTrue(bt.is_legal_move(fen, chosen.key))
             checked.append(1)
 
-        a, b = presets.ready_fighters("breakthrough")[1], presets.sparring_bot("breakthrough")
+        a, b = samples.fighters("breakthrough")[1], samples.opponent("breakthrough")
         result = play_match("breakthrough", [a, b], seed=4, observer=observe)
         self.assertGreater(len(checked), 10)
         self.assertIn(result.reason, ("breakthrough", "elimination", "no_moves"))
@@ -162,14 +163,14 @@ class LegalityParityTests(SimpleTestCase):
                 self.assertEqual(adapter.state["turn"], step.cands[0].ctx.color)
                 checked.append(1)
 
-            a, b = presets.ready_fighters(game)[2], presets.sparring_bot(game)
+            a, b = samples.fighters(game)[2], samples.opponent(game)
             result = play_match(game, [a, b], seed=5, observer=observe)
             self.assertGreater(len(checked), 100, game)
             self.assertIn(result.reason, ("bear_off", "no_progress", "round_cap"), game)
 
     def test_every_match_ends_with_a_known_reason_and_a_replayable_move_list(self):
         for game in registry.GAMES:
-            result = play_match(game, [presets.ready_fighters(game)[0], presets.sparring_bot(game)], seed=9)
+            result = play_match(game, [samples.fighters(game)[0], samples.opponent(game)], seed=9)
             self.assertTrue(result.moves)
             self.assertEqual(len(result.decisions), result.turns)
 
@@ -342,7 +343,7 @@ class EveryMoveLosesTests(SimpleTestCase):
 class EveryRuleRunsTests(SimpleTestCase):
     def test_every_rule_of_every_game_plays_a_full_match_and_stays_in_range(self):
         for game in registry.GAMES:
-            sparring = presets.sparring_bot(game)
+            sparring = samples.opponent(game)
             for rule, card in registry.catalog(game).items():
                 for weight in (6, -6):
                     f = fighter(game, (rule, weight, {}))

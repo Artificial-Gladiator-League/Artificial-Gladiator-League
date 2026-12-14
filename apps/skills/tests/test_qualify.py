@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, override_settings
 from django.utils import timezone
 
-from apps.skills import conf, fighters, presets, qualify, service
+from apps.skills import conf, fighters, qualify, service
 from apps.skills.engine import play_match
 from apps.skills.locks import lock_for
 from apps.skills.models import (SkillFighter, SkillFighterVersion, SkillMatch, SkillQualification,
@@ -19,6 +19,7 @@ from apps.skills.tests.test_arena import THEIRS, ArenaTestCase
 from apps.skills.tests.test_fighters import SkillsTestCase
 from apps.skills.tests.test_views import CHESS_FIGHTER, visible_text
 from apps.skills.validation import validate_loadout
+from apps.skills.tests import samples
 
 Status = SkillMatch.Status
 TRADE = {"rule": "trade_when_ahead", "weight": 3}      # a rule with an option that has a default (margin 2)
@@ -128,7 +129,7 @@ class CountingTests(QualifyTestCase):
         self.assertEqual(SkillQualification.objects.count(), 0)
 
     def test_a_fight_against_the_sparring_bot_does_not_count(self):
-        pair = [presets.ready_fighters("chess")[0], presets.sparring_bot("chess")]
+        pair = [samples.fighters("chess")[0], samples.opponent("chess")]
         with mock.patch("apps.skills.tasks.run_skill_match.delay"):
             match = service.start_fight(self.owner, "chess", pair)
         self.assertEqual(run_match_now(match.pk).status, Status.FINISHED)

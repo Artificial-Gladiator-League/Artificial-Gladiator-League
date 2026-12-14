@@ -12,10 +12,11 @@ from pathlib import Path
 from django.test import Client
 
 from apps.games import israelis_holdem_engine as holdem
-from apps.skills import presets, replay
+from apps.skills import replay
 from apps.skills.models import SkillMatch
 from apps.skills.service import fighter_snapshot, run_match_now
 from apps.skills.tests.test_fighters import SkillsTestCase
+from apps.skills.tests import samples
 
 GAME = "israelis_holdem"
 ALL_TILES = [f"{x}{y}" for x in range(7) for y in range(x, 7)]
@@ -120,8 +121,8 @@ class HoldemNeverRevealsTilesTests(SkillsTestCase):
         self.client.force_login(self.owner)
 
     def match(self, seed, status=Status.QUEUED, play=False):
-        ready = presets.ready_fighters(GAME)
-        sides = [fighter_snapshot(ready[seed % 3]), fighter_snapshot(presets.sparring_bot(GAME), "sparring")]
+        ready = samples.fighters(GAME)
+        sides = [fighter_snapshot(ready[seed % 3]), fighter_snapshot(samples.opponent(GAME), "sparring")]
         match = SkillMatch.objects.create(owner=self.owner, game=GAME, status=status, seed=f"leak{seed}",
                                           fighters=sides, error="Traceback: secret detail")
         return run_match_now(match.pk) if play else match

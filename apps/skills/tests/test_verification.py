@@ -10,7 +10,7 @@ from django.test import SimpleTestCase
 from apps.games import breakthrough_engine as bt
 from apps.games import israelis_engine as isr
 from apps.games import israelis_holdem_engine as holdem
-from apps.skills import presets, registry
+from apps.skills import registry
 from apps.skills.engine import SkillBot, play_match
 from apps.skills.tests.test_engine import choose_in_chess, fighter
 

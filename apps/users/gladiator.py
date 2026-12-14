@@ -22,6 +22,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 
 RESERVED_NAMES = ("admin", "administrator", "staff", "moderator", "support", "official", "system")
+# Names the site once gave to its own fighters. They still appear in old match history, so nobody may take them.
+FORMER_SITE_FIGHTERS = ("Sparring Partner", "Berserker", "Fortress", "Squeezer")
 NAME_LOCKED_MESSAGE = "Your gladiator name is permanent and cannot be changed."
 NAME_WARNING = "This name is permanent and cannot be changed later."
 NAME_TAKEN_MESSAGE = "This gladiator name is already taken. Choose another one."
@@ -41,8 +43,7 @@ def _loose(key: str) -> str:
 
 
 def reserved_keys() -> set[str]:
-    from apps.skills import presets
-    return {_loose(name_key(n)) for n in (*RESERVED_NAMES, *presets.preset_names())}
+    return {_loose(name_key(n)) for n in (*RESERVED_NAMES, *FORMER_SITE_FIGHTERS)}
 
 
 def is_reserved(name) -> bool:

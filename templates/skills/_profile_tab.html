@@ -1,7 +1,7 @@
 {# The "My fighters" tab on the profile. Needs skill_groups. Everything posts to the /skills/ views and returns here. #}
 <div class="sk-profile">
   <p class="text-sm text-gray-400">
-    Your fighters. Edit, publish and fight from here. Each page brings you back to this tab.
+    Your fighters. Edit and publish them here. Each page brings you back to this tab.
     <a href="{% url 'skills:arena' %}">Arena</a> and <a href="{% url 'skills:challenges' %}">My challenges</a> are separate pages.
     <a href="{% url 'skills:guide' %}">How does this work?</a>
   </p>
@@ -52,14 +52,6 @@
         <a class="agl-btn agl-btn--card" href="{% url 'skills:edit' row.fighter.pk %}{{ nxt }}">Edit</a>
         <a class="agl-btn agl-btn--ghost" href="{% url 'skills:delete' row.fighter.pk %}{{ nxt }}">Delete</a>
       </div>
-      {% if row.opponents %}
-      <form class="sk-fight sk-fight--card" method="post" action="{% url 'skills:fight' %}">
-        {% csrf_token %}
-        <input type="hidden" name="fighter" value="{{ row.fighter.pk }}">
-        {% include "skills/_opponent.html" with suffix=row.fighter.pk opponents=row.opponents %}
-        <button type="submit" class="agl-btn agl-btn--main">Fight now</button>
-      </form>
-      {% endif %}
     </article>
     {% empty %}
     <p class="text-sm text-gray-400">You have no {{ group.label }} built fighter yet. Build one from a few skills, it takes about a minute.</p>

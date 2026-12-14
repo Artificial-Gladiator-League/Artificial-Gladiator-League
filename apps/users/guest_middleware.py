@@ -45,9 +45,8 @@ GUEST_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     "games:join_game": ANY, "games:cancel_game": ANY, "games:leave_game": ANY,
     "games:next_live_ai_game": GET, "games:spectate": GET, "games:game_detail": GET,
     "games:history": GET, "games:game_comments": GET,
-    # no-code Skills: only what a guest needs to try one fight (saving, editing and deleting stay closed)
-    "skills:new": GET, "skills:guide": GET, "skills:fight": frozenset({"POST"}), "skills:match": GET,
-    "skills:match_status": GET, "skills:match_again": frozenset({"POST"}),
+    # no-code Skills: guests only read the guide (building, saving and fighting need an account)
+    "skills:guide": GET,
 }
 
 # Instant guests get their OWN, much smaller allowlist (they do not depend on
@@ -67,9 +66,8 @@ INSTANT_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     "core:leaderboard": GET, "core:leaderboard_json": GET,
     "news:list": GET, "news:detail": GET,
     "forum:category_list": GET, "forum:topic_list": GET, "forum:topic_detail": GET,
-    # no-code Skills: only what a guest needs to try one fight
-    "skills:new": GET, "skills:guide": GET, "skills:fight": frozenset({"POST"}), "skills:match": GET,
-    "skills:match_status": GET, "skills:match_again": frozenset({"POST"}),
+    # no-code Skills: guests only read the guide (building, saving and fighting need an account)
+    "skills:guide": GET,
     # leave guest mode, and the instant-guest endpoint itself
     "users:logout": ANY, "users:instant_start": frozenset({"POST"}),
 }

@@ -33,11 +33,7 @@
       {% if is_challenge %}
       <a class="agl-btn agl-btn--main" href="{% url 'skills:arena' %}">Back to the arena</a>
       {% else %}
-      <form method="post" action="{{ again_url }}">
-        {% csrf_token %}
-        <input type="hidden" name="same_colours" value="1">
-        <button type="submit" class="agl-btn agl-btn--main">Retry</button>
-      </form>
+      <a class="agl-btn agl-btn--main" href="{{ elsewhere_url }}">Back to My fighters</a>
       {% endif %}
       <a class="agl-btn agl-btn--ghost" href="{{ change_url }}">Change a skill</a>
     </div>
@@ -86,27 +82,9 @@
       <a class="agl-btn agl-btn--card" href="{% url 'skills:challenges' %}">My challenges</a>
       <a class="agl-btn agl-btn--main" href="{% url 'skills:arena' %}">Back to the arena</a>
       {% else %}
-      <a class="agl-btn agl-btn--card" href="{{ elsewhere_url }}">Fight someone else</a>
-      <form method="post" action="{{ again_url }}">
-        {% csrf_token %}
-        <button type="submit" class="agl-btn agl-btn--main">Rematch</button>
-      </form>
-      <p class="sk-hint">A rematch uses the same fighters and a new game, with the colours swapped.</p>
+      <a class="agl-btn agl-btn--main" href="{{ elsewhere_url }}">Back to My fighters</a>
       {% endif %}
     </div>
-
-    {% if visitor %}
-    <aside class="fm-keep">
-      <h2 class="sk-h2">Want to keep {{ your_name }}?</h2>
-      <p>You are trying this fighter as a guest. Create an account and {{ your_name }} can be saved to My fighters.</p>
-      {% if anonymous %}
-      <div class="sk-row-actions">
-        <a class="agl-btn agl-btn--main" href="{% url 'users:register' %}">Sign up free</a>
-        <a class="agl-btn agl-btn--ghost" href="{% url 'users:login' %}?next={% url 'skills:list' %}">I have an account</a>
-      </div>
-      {% endif %}
-    </aside>
-    {% endif %}
   </div>
 </div>
 {% endblock %}

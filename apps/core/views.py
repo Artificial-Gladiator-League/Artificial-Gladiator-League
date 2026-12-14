@@ -6,7 +6,6 @@ from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
-from apps.core import home_recording
 from apps.games.models import Game
 from apps.tournaments.models import Badge, GauntletStanding, Tournament
 from apps.users.models import CustomUser
@@ -213,8 +212,6 @@ def home(request):
         "recent_games": recent_games,
         "community_feed": community_feed,
         "gauntlet_champions": gauntlet_champions,
-        # A saved match between two ready-made fighters; None shows the older board. Nothing is played here.
-        "recorded_match": home_recording.load(),
     })
 
 

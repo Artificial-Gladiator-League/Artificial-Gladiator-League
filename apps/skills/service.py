@@ -74,7 +74,7 @@ def enforce_gladiator_name(loadout, user, *, adopt: bool = False):
     * A missing (or blank) name is filled in.
     * A name that is the same is kept.
     * A different name is refused with a friendly message, unless ``adopt`` is True. ``adopt`` is for a fighter
-      that is not the person's own writing: one restored from an old version or kept after a guest fight.
+      that is not the person's own writing: one restored from an old version.
 
     Raises ``GladiatorNameMissing`` for an account that has not chosen a name yet (it cannot save a fighter).
     Call this on the raw loadout BEFORE ``validate_loadout``, so a missing name does not fail validation first.
@@ -132,16 +132,15 @@ def fail_if_stuck(match: SkillMatch) -> SkillMatch:
 
 
 def queue_match(owner, game: str, loadouts: list[dict], *, kinds=("fighter", "fighter"), seed=None,
-                fighter_ids=(None, None), guest_match_ids=()) -> SkillMatch:
+                fighter_ids=(None, None)) -> SkillMatch:
     """Save a fight and send it to the worker. Raises TooManyQueued past the per-user limit.
 
-    A fight with no owner (a guest) is limited by ``guest_match_ids``: the fights kept in that guest's session.
     """
     snapshots = [fighter_snapshot(lo, kind, fid) for lo, kind, fid in zip(loadouts, kinds, fighter_ids)]
-    return enqueue_snapshots(owner, game, snapshots, seed=seed, guest_match_ids=guest_match_ids)
+    return enqueue_snapshots(owner, game, snapshots, seed=seed)
 
 
-def enqueue_snapshots(owner, game: str, snapshots: list[dict], *, seed=None, guest_match_ids=(),
+def enqueue_snapshots(owner, game: str, snapshots: list[dict], *, seed=None,
                       challenged_owner=None) -> SkillMatch:
     """``queue_match`` for sides that are already snapshots. A challenge also has a site-wide queue limit."""
     for snap in snapshots:
@@ -149,13 +148,9 @@ def enqueue_snapshots(owner, game: str, snapshots: list[dict], *, seed=None, gue
             raise ValueError("Both fighters must be for the same game.")
     expire_stale_matches()
     with transaction.atomic():
-        if owner is not None:
-            # Lock the user's row so two quick requests cannot both slip under the limit.
-            get_user_model().objects.select_for_update().get(pk=owner.pk)
-            waiting = SkillMatch.objects.filter(owner=owner, status__in=ACTIVE).count()
-        else:
-            waiting = SkillMatch.objects.filter(pk__in=list(guest_match_ids), owner__isnull=True,
-                                                status__in=ACTIVE).count()
+        # Lock the user's row so two quick requests cannot both slip under the limit.
+        get_user_model().objects.select_for_update().get(pk=owner.pk)
+        waiting = SkillMatch.objects.filter(owner=owner, status__in=ACTIVE).count()
         if waiting >= conf.max_queued_per_user():
             raise TooManyQueued(
                 f"You already have {waiting} fights waiting. Wait for one to finish, then try again.")

@@ -6,17 +6,18 @@ from types import SimpleNamespace
 from django.test import SimpleTestCase
 
 from apps.games import israelis_holdem_engine as holdem
-from apps.skills import presets, registry
+from apps.skills import registry
 from apps.skills.engine import SkillBot, play_match
 from apps.skills.replay import build_replay_payload
 from apps.skills.validation import loadout_sha256
+from apps.skills.tests import samples
 
 TILES = [f"{x}{y}" for x in range(7) for y in range(x, 7)]
 
 
 def holdem_match(seed, limit=100):
-    fighters = presets.ready_fighters("israelis_holdem")
-    return play_match("israelis_holdem", [fighters[2], presets.sparring_bot("israelis_holdem")],
+    fighters = samples.fighters("israelis_holdem")
+    return play_match("israelis_holdem", [fighters[2], samples.opponent("israelis_holdem")],
                       seed=seed, limit=limit)
 
 
@@ -35,8 +36,8 @@ class HoldemBotSeesOnlyItsSeatTests(SimpleTestCase):
     def test_choices_do_not_depend_on_the_opponents_hidden_tiles(self):
         """At every decision, swap the opponent's tiles for others: what the bot sees, and what
         it chooses, must not change."""
-        fighters = presets.ready_fighters("israelis_holdem")
-        sparring = presets.sparring_bot("israelis_holdem")
+        fighters = samples.fighters("israelis_holdem")
+        sparring = samples.opponent("israelis_holdem")
         scrambler = random.Random(99)
         checked = []
 
@@ -64,7 +65,7 @@ class HoldemBotSeesOnlyItsSeatTests(SimpleTestCase):
         self.assertGreater(len(checked), 50)
 
     def test_the_bots_view_is_the_engines_redacted_view(self):
-        fighters = presets.ready_fighters("israelis_holdem")
+        fighters = samples.fighters("israelis_holdem")
         views = []
 
         def observe(adapter, step, turn, chosen):
@@ -76,14 +77,14 @@ class HoldemBotSeesOnlyItsSeatTests(SimpleTestCase):
             self.assertEqual(obs["hand_counts"], engine_view["hand_counts"])   # tile counts are public
             views.append(1)
 
-        play_match("holdem" if False else "israelis_holdem", [fighters[1], presets.sparring_bot("israelis_holdem")],
+        play_match("holdem" if False else "israelis_holdem", [fighters[1], samples.opponent("israelis_holdem")],
                    seed=12, limit=2, observer=observe)
         self.assertTrue(views)
 
 
 class HoldemReplayNeverLeaksTests(SimpleTestCase):
     def test_every_replay_payload_is_free_of_hidden_tiles(self):
-        loadouts = [presets.ready_fighters("israelis_holdem")[2], presets.sparring_bot("israelis_holdem")]
+        loadouts = [samples.fighters("israelis_holdem")[2], samples.opponent("israelis_holdem")]
         for seed in range(6):
             result = play_match("israelis_holdem", loadouts, seed=f"leak{seed}", limit=100)
             match = as_match(result, loadouts)
@@ -112,7 +113,7 @@ class HoldemReplayNeverLeaksTests(SimpleTestCase):
                     self.assertTrue(shown <= {t for t in TILES}, shown)
 
     def test_hands_never_appear_in_a_payload_even_if_the_match_ended_mid_deal(self):
-        loadouts = [presets.ready_fighters("israelis_holdem")[0], presets.sparring_bot("israelis_holdem")]
+        loadouts = [samples.fighters("israelis_holdem")[0], samples.opponent("israelis_holdem")]
         result = play_match("israelis_holdem", loadouts, seed="mid", limit=100)
         # the full log does hold the secret tiles ...
         self.assertTrue(any(e.startswith("d:") for e in result.private_events))
@@ -124,7 +125,7 @@ class HoldemReplayNeverLeaksTests(SimpleTestCase):
 
     def test_the_scan_really_catches_a_leak(self):
         """The check above would fail if a hand slipped into the payload."""
-        loadouts = [presets.ready_fighters("israelis_holdem")[0], presets.sparring_bot("israelis_holdem")]
+        loadouts = [samples.fighters("israelis_holdem")[0], samples.opponent("israelis_holdem")]
         result = play_match("israelis_holdem", loadouts, seed="leak-demo", limit=100)
         match = as_match(result, loadouts)
         payload = build_replay_payload(match, include_frames=True)
@@ -134,7 +135,7 @@ class HoldemReplayNeverLeaksTests(SimpleTestCase):
             self.assertEqual(leaky["frames"][1]["hands"], {"w": [], "b": []})
 
     def test_israelis_payload_has_messages_but_no_skill_lists(self):
-        loadouts = [presets.ready_fighters("israelis")[0], presets.sparring_bot("israelis")]
+        loadouts = [samples.fighters("israelis")[0], samples.opponent("israelis")]
         result = play_match("israelis", loadouts, seed=3)
         payload = build_replay_payload(as_match(result, loadouts))
         self.assertTrue(payload["messages"])

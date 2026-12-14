@@ -12,11 +12,9 @@ tournaments.
 | `engine.py` | The bot and `play_match` (pure Python, seeded, repeatable). |
 | `service.py`, `tasks.py` | Queue a fight (per-user limit), play it in a Celery worker, store it. |
 | `replay.py` | The only thing a browser is sent about a match (never hidden tiles, never skills). |
-| `presets.py` | The sparring bot and the 3 ready fighters per game. |
-| `reporting.py`, `management/commands/skills_report.py` | The fun report. |
 | `fighters.py` | Saved fighters, versions, soft delete, `can_edit` / `can_delete`, and the publish / accept-challenges / share-skills switches (`set_sharing`), `staff_unpublish`, `report_fighter`. |
 | `challenges.py`, `admin.py` | Challenge a published fighter (`challenge`): the rules, the limits, and a match whose two sides each store fighter id, version id, version number, hash and a copy of the skills. The Django admin lists fighters and name reports and can unpublish. |
-| `urls.py`, `views.py`, `builder.py`, `aiparse.py`, `ratelimit.py` | The `/skills/` pages: My fighters, the builder (with its AI and upload tabs), edit and delete, plus **Fight now** (`fight/`), the fight and replay page (`match/<id>/`, polled at `match/<id>/status/`), rematch and retry (`match/<id>/again/`) and saving the fighter a guest fought with (`keep/`). `builder.py` turns a fighter into screen cards and a form post back into a fighter; `aiparse.py` finds the fighter inside a pasted AI answer. |
+| `urls.py`, `views.py`, `builder.py`, `aiparse.py`, `ratelimit.py` | The `/skills/` pages: My fighters, the builder (with its AI and upload tabs), edit and delete, the skill-file upload (`files/upload/`), the replay page for challenges and older fights (`match/<id>/`, polled at `match/<id>/status/`), the arena and challenges. Saving a fighter redirects to the profile; it starts no fight. `builder.py` turns a fighter into screen cards and a form post back into a fighter; `aiparse.py` finds the fighter inside a pasted AI answer. |
 | `templates/skills/`, `static/css/skills.css`, `static/js/skills_builder.js`, `static/js/skills_match.js`, `static/js/skills_boards.js` | The no-code pages. Run `collectstatic` after deploying so the static files get their hashed names. See "Replay boards" below. |
 
 ## Replay boards
@@ -32,10 +30,10 @@ tournaments.
 The status response is compressed (`gzip_page`) because an Israelis replay carries a board per move.
 A "turn" (`from_turn`, `until_turn`, "Turn 14" in a message) is one move in chess and Breakthrough, and one tile with all its checker steps in Israelis (`IsraelisAdapter.starts_turn`).
 
-## Fights and guests
-A fight is started only through `service.start_fight` and is played by the Celery worker; the fight page polls `match_status` every 1.5 s and never shows internal error text. Skill matches live in `SkillMatch` only, so they never touch ratings, `games.Game` or tournaments.
-Guests (no account, or a guest account) may use the builder and fight an unsaved fighter. Their fights have no owner and are tied to the browser session; they are limited per IP address (`fight_guest`) and by `SKILLS_MAX_QUEUED_PER_USER`. Saving, editing and deleting need a real account. Guest accounts reach only `skills:new` (GET), `fight`, `match`, `match_status` and `match_again` (see `apps/users/guest_middleware.py`).
-A replay opens only for the owner, or for the session that fought it.
+## Fights
+A challenge is queued through `challenges.challenge` (`service.enqueue_snapshots`) and played by the Celery worker; the replay page polls `match_status` every 1.5 s and never shows internal error text. Skill matches live in `SkillMatch` only, so they never touch ratings, `games.Game` or tournaments. The site has no fighters of its own: people fight through arena challenges, or play ShiRi from the lobby with their own fighter.
+Guests (no account, or a guest account) can only read the guide (`skills:guide`). Building, saving and fighting need a real account.
+A replay opens only for the two owners of a challenge, or for the person who started an older fight. Fights saved before the ready-made fighters were removed still open: their `sparring` and `ready` sides stay readable.
 
 ## Publishing and challenges
 A fighter is private until its owner presses Publish. Published fighters appear on `/skills/arena/` with name, game, owner display name and record (wins, losses, draws). "Accepts challenges" (default off, needs Publish) lets other signed-in users challenge it; `POST /skills/challenge/` queues one match that the worker plays, so the other owner need not be online. Both owners see it under `/skills/challenges/`. Guests cannot publish, challenge or report.
@@ -98,5 +96,4 @@ marked failed after `SKILLS_QUEUE_EXPIRY_SECONDS`, which frees the user's queue.
 ## Commands
 ```
 python manage.py test apps.skills
-python manage.py skills_report --sensitivity        # the Phase 1 fun report
 ```

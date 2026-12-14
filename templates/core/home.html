@@ -55,16 +55,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
           Replay
         </span>
-        {% if recorded_match %}
-        <p class="agl-stage-note">Recorded match: {{ recorded_match.fighters.0.name }} vs {{ recorded_match.fighters.1.name }}</p>
-        {% else %}
         <p class="agl-stage-note">Historic game. Not a match on this site.</p>
-        {% endif %}
       </div>
-      <div id="heroBoard" class="agl-board" role="img" aria-label="{% if recorded_match %}Chess board replaying a recorded match between {{ recorded_match.fighters.0.name }} and {{ recorded_match.fighters.1.name }}{% else %}Chess board replaying a famous game from chess history{% endif %}"></div>
-      <div class="agl-replaybar{% if recorded_match %} agl-replaybar--rec{% endif %}">
-        <button type="button" id="heroBoardToggle" class="agl-pause">{% if recorded_match %}Play{% else %}Pause replay{% endif %}</button>
-        {% if recorded_match %}<button type="button" id="heroLoop" class="agl-pause agl-loop" aria-pressed="true">Loop: on</button>{% endif %}
+      <div id="heroBoard" class="agl-board" role="img" aria-label="Chess board replaying a famous game from chess history"></div>
+      <div class="agl-replaybar">
+        <button type="button" id="heroBoardToggle" class="agl-pause">Pause replay</button>
         <div class="agl-track" aria-hidden="true"><i id="heroProgress"></i></div>
       </div>
       <ol class="agl-moves" id="heroMoves" aria-label="Recent moves"></ol>
@@ -72,24 +67,7 @@
         <div id="gameName" class="agl-cap-name"></div>
         <div id="gameSubtitle" class="agl-cap-sub"></div>
       </div>
-      {% if recorded_match %}
-      <p class="agl-why" id="heroWhy">Press play to watch the skills decide each move.</p>
-      <div class="agl-hands" id="heroHands">
-        {% for hand in recorded_match.hands %}
-        <section class="agl-hand" aria-labelledby="hand-name-{{ hand.side }}">
-          <h3 class="agl-hand-title" id="hand-name-{{ hand.side }}">{{ hand.name }}, {{ hand.color }}</h3>
-          <ul class="agl-skills">
-            {% for skill in hand.cards %}
-            <li class="agl-skill" data-key="{{ hand.side }}:{{ skill.rule }}"><span class="agl-skill-text">{{ skill.text }}</span> <span class="agl-skill-strength">{{ skill.strength }}</span></li>
-            {% endfor %}
-          </ul>
-        </section>
-        {% endfor %}
-      </div>
-      <p class="agl-note">Both fighters are ready-made. This match was played once by the skills engine and saved, so it is the same every time. It is not played live.</p>
-      {% else %}
       <p class="agl-note">This is a replay of a famous game from chess history, played by people. It is not a match between bots on this site.</p>
-      {% endif %}
     </div>
   </div>
 </section>
@@ -344,7 +322,6 @@
 {% endblock %}
 
 {% block extra_js %}
-{% if recorded_match %}{{ recorded_match|json_script:"recordedMatch" }}{% endif %}
 <script src="{% static 'js/skills_replay_core.js' %}"></script>
 <script>
   const famousGames = [
@@ -431,7 +408,7 @@
     return frames;
   }
 
-  /* ── Hero board: one painter for both the recorded match and the older famous games ── */
+  /* ── Hero board: the board of famous games ── */
   const BOARD_S = 100, BOARD_PAD = 20;
   function newBoardSvg(host) {
     const svg = el('svg', { viewBox: '0 0 840 840', 'aria-hidden': 'true', focusable: 'false' });
@@ -514,92 +491,6 @@
     }
 
     playGame(Math.floor(Math.random() * famousGames.length), -1);
-  }
-
-  /* ── Recorded match: two ready-made skill fighters, played once and saved (see apps/skills/recorded.py).
-     Nothing is played here; this only shows the saved moves and which skill decided each one.
-     Moves, messages and card keys are read with the same helpers as the fight page (skills_replay_core.js). ── */
-  function startRecordedMatch() {
-    const node = document.getElementById('recordedMatch'), host = document.getElementById('heroBoard');
-    if (!node || !host || !window.Chess || !window.AglReplay) return false;
-    let data, built;
-    try {
-      data = JSON.parse(node.textContent);
-      built = window.AglReplay.buildPlies(window.Chess, data.moves);
-    } catch (err) { return false; }
-
-    const STEP_MS = 1600, END_MS = 3500;
-    const total = data.moves.length;
-    const frames = built.fens.map((fen, i) => ({
-      fen, last: i ? [built.plies[i - 1].from, built.plies[i - 1].to] : null, san: i ? built.plies[i - 1].san : 'Start'
-    }));
-    const why = window.AglReplay.messagesByMove(data.messages);
-    const names = data.fighters.map((f) => f.name);
-    const svg = newBoardSvg(host);
-    const toggle = document.getElementById('heroBoardToggle'), loopBtn = document.getElementById('heroLoop');
-    const whyEl = document.getElementById('heroWhy'), subtitle = document.getElementById('gameSubtitle');
-    const cards = {};
-    document.querySelectorAll('#heroHands .agl-skill').forEach((li) => { cards[li.dataset.key] = li; });
-    document.getElementById('gameName').textContent = `${names[0]} (White) vs ${names[1]} (Black)`;
-
-    let pos = 0, timer = null, playing = false, loop = true;
-
-    function show(i) {
-      pos = i;
-      paintBoard(svg, frames[pos]);
-      paintMoves(frames, pos);
-      Object.keys(cards).forEach((k) => cards[k].classList.remove('is-fired'));
-      if (pos === 0) {
-        whyEl.textContent = 'Press play to watch the skills decide each move.';
-        subtitle.textContent = 'Chess, played by two ready-made fighters';
-        return;
-      }
-      const message = why[pos - 1];
-      whyEl.textContent = message ? message.text : window.AglReplay.noMessage([], pos - 1);
-      const card = message && cards[window.AglReplay.cardKey(message.side, message.rule)];
-      if (card) card.classList.add('is-fired');
-      subtitle.textContent = pos === total ? `${data.outcome.title}. ${data.outcome.detail}` : 'Chess, played by two ready-made fighters';
-    }
-    function setPlaying(on) {
-      playing = on;
-      toggle.textContent = on ? 'Pause' : (pos >= total && !loop ? 'Play again' : 'Play');
-      // Read each message aloud only when someone steps through, not while it plays on its own.
-      whyEl.setAttribute('aria-live', on ? 'off' : 'polite');
-    }
-    function tick() {
-      timer = null;
-      show(pos + 1);
-      if (pos < total) { timer = setTimeout(tick, STEP_MS); return; }
-      if (loop) {
-        timer = setTimeout(() => { show(0); timer = setTimeout(tick, STEP_MS); }, END_MS);
-      } else {
-        setPlaying(false);
-      }
-    }
-    function play() {
-      if (pos >= total) show(0);
-      setPlaying(true);
-      timer = setTimeout(tick, pos === 0 ? 900 : STEP_MS);
-    }
-    function pause() {
-      clearTimeout(timer);
-      timer = null;
-      setPlaying(false);
-    }
-
-    toggle.addEventListener('click', () => (playing ? pause() : play()));
-    loopBtn.addEventListener('click', () => {
-      loop = !loop;
-      loopBtn.setAttribute('aria-pressed', String(loop));
-      loopBtn.textContent = loop ? 'Loop: on' : 'Loop: off';
-      if (!playing) setPlaying(false);
-    });
-
-    show(0);
-    setPlaying(false);
-    // People who ask for reduced motion get a play button and nothing moves until they press it.
-    if (!reduceMotion) play();
-    return true;
   }
 
   /* ── Card art: Chess and Breakthrough, drawn from real positions ── */
@@ -718,8 +609,7 @@
   function startReplayOnce() {
     if (replayStarted || !window.Chess) return;
     replayStarted = true;
-    // The saved match when there is one; otherwise the older board of famous games.
-    if (!startRecordedMatch()) startBoardAndReplay();
+    startBoardAndReplay();
   }
   startReplayOnce();
   if (!replayStarted) {

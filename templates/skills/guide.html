@@ -19,7 +19,7 @@
       <ul>
         <li>A web browser. Nothing to install.</li>
         <li>About two minutes for your first fighter.</li>
-        <li>An account only if you want to keep your fighter. You can build one and fight with it first.</li>
+        <li>An account to save your fighter.</li>
       </ul>
     </div>
     {% if can_build %}<p class="mt-4"><a href="{% url 'skills:new' %}" class="btn-gold px-6 py-2.5 text-sm font-semibold rounded-lg">Build your fighter</a></p>{% endif %}
@@ -43,7 +43,7 @@
                 <li><a class="doc-toc-link" href="#file-errors">If the page says no</a></li>
               </ul>
             </li>
-            <li><a class="doc-toc-link" href="#after-the-fight">After the fight</a></li>
+            <li><a class="doc-toc-link" href="#after-the-fight">After you save</a></li>
             <li><a class="doc-toc-link" href="#games">Which games, and what fights are for</a></li>
             <li><a class="doc-toc-link" href="#faq">Questions</a></li>
             <li><a class="doc-toc-link" href="#glossary">Glossary</a></li>
@@ -82,8 +82,8 @@
           <li><div><span class="doc-path-title">Name your fighter</span>Type it in <strong>Fighter name</strong>. Use {{ limits.name_min }} to {{ limits.name_max }} letters, numbers or spaces.</div></li>
           <li><div><span class="doc-path-title">Add skill cards</span>Each card is one rule. Press <strong>Add</strong> on the cards you want. Press <strong>Remove</strong> to take one out. Choose {{ limits.min_skills }} to {{ limits.max_skills }}.</div></li>
           <li><div><span class="doc-path-title">Set the sliders</span>Under <strong>How strongly</strong>, slide towards <strong>Do</strong> to use the skill more, or towards <strong>Avoid</strong> to use it less. A card may also have small choices, and <strong>Only use it on some turns</strong> to limit the skill to part of the game.</div></li>
-          <li><div><span class="doc-path-title">Save</span>Press <strong>Save fighter</strong>. The site starts a first fight for you. {% if is_visitor %}Saving needs an account. Until you sign in the button says <strong>Sign in to save</strong>.{% else %}Your fighter now appears in My fighters.{% endif %}</div></li>
-          <li><div><span class="doc-path-title">Fight</span>Choose someone in <strong>Fight against</strong> and press <strong>Fight now</strong>. You do not need an account for this.</div></li>
+          <li><div><span class="doc-path-title">Save</span>Press <strong>Save fighter</strong>. {% if is_visitor %}Saving needs an account. Until you sign in the button says <strong>Sign in to save</strong>.{% else %}You come back to your profile, where the fighter appears under My fighters.{% endif %} You have one built fighter for each game. A new save for the same game replaces it, and the older one stays in your history.</div></li>
+          <li><div><span class="doc-path-title">Play</span>Your fighter makes the moves when you play another player or ShiRi from the lobby. If you have two fighters for a game, you choose one before the game starts. You can also publish it to the arena and take challenges.</div></li>
         </ol>
       </section>
 
@@ -172,9 +172,9 @@
 
       <!-- After the fight -->
       <section id="after-the-fight" class="card mb-6">
-        <h2>After the fight</h2>
-        <h3>Change a skill and rematch</h3>
-        <p>On the fight page press <strong>Change a skill</strong>, move a slider, and save. Then press <strong>Rematch</strong> to see if it plays better.</p>
+        <h2>After you save</h2>
+        <h3>Change a skill</h3>
+        <p>In My fighters press <strong>Edit</strong>, move a slider, and save. Every save is a new version of the same fighter.</p>
         <h3>Publish and share</h3>
         <p>In My fighters, press <strong>Publish to the arena</strong> to let other people see your fighter's name, game and record. Once it is published you have two switches:</p>
         <ul>
@@ -185,7 +185,7 @@
         <h3>Version history and restore</h3>
         <p>Every time you save a change, the site keeps the older version. Open <strong>Version history</strong> on a fighter to read any version. Press <strong>Restore this version</strong> to bring its skills back. The restored skills are saved as a new version, so nothing is lost.</p>
         <h3>Guests and accounts</h3>
-        <p>You can try a fight without an account. To save a fighter, publish it or see its history, you need an account. After a guest fight, the fight page offers <strong>Sign up free</strong>.</p>
+        <p>You can read this guide without an account. To build and save a fighter, publish it or see its history, you need an account.</p>
       </section>
 
       <!-- Games and practice -->
@@ -204,7 +204,7 @@
         <h2>Questions</h2>
         <details class="doc-details">
           <summary>Do I need an account?</summary>
-          <div class="doc-details-body"><p>Not to build a fighter and fight once. You need an account to save it and see it later.</p></div>
+          <div class="doc-details-body"><p>Not to look around and try the builder. You need an account to save a fighter and see it later.</p></div>
         </details>
         <details class="doc-details">
           <summary>Can I use the same skill twice?</summary>
