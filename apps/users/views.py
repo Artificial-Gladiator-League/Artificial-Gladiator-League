@@ -35,7 +35,7 @@ from .forms import (
 from .countries import country_name as _country_name
 from .gladiator import NAME_TAKEN_MESSAGE
 from .models import CustomUser, GDPRRequest
-from .guests import registered_required, is_guest, guest_blocked_response
+from .guests import registered_required, is_guest, guest_blocked_response, can_view_game
 from apps.games.models import Game
 from apps.skills import mine as skill_mine
 from apps.tournaments.models import Match
@@ -423,6 +423,9 @@ def save_gladiator_field(request):
 def public_profile(request, username):
     """View another user's public profile with friend/chat actions."""
     profile_user = get_object_or_404(CustomUser, username=username)
+    from apps.users.deleted import DELETED_USERNAME
+    if profile_user.username == DELETED_USERNAME:
+        raise Http404      # the stand-in for erased accounts has no profile
     if profile_user.is_guest and profile_user.pk != request.user.pk:
         raise Http404
     # If viewing own profile, redirect to the edit version
@@ -446,6 +449,7 @@ def public_profile(request, username):
         "friend_request_id": friend_request_id,
         "friends_list": profile_user.friends.only("pk", "username", "elo", "last_login"),
         **_rivalry_context(profile_user),
+        **_game_history_context(profile_user),
     })
 
 
@@ -676,6 +680,238 @@ def _skill_files_context(user) -> dict:
             "earlier_fighters": skill_mine.earlier_rows(user)}
 
 
+def _game_history_context(user) -> dict:
+    """Match history and per-game statistics of ``user``: the profile page and the public profile both show them."""
+    ctx = {}
+
+    # ── Tournament match history ───────────────────────
+    matches_as_p1 = Match.objects.filter(
+        player1=user,
+        match_status=Match.MatchStatus.COMPLETED,
+        is_armageddon=False,
+    ).select_related("player2", "tournament")
+    matches_as_p2 = Match.objects.filter(
+        player2=user,
+        match_status=Match.MatchStatus.COMPLETED,
+        is_armageddon=False,
+    ).select_related("player1", "tournament")
+
+    tournament_entries = []
+    for m in matches_as_p1:
+        tc_cat = _tc_category(m.time_control)
+        tournament_entries.append({
+            "replay_id": m.pk,
+            "replay_type": "match",
+            "tournament_id": m.tournament_id,
+            "tournament_name": m.tournament.name,
+            "round_num": m.round_num,
+            "opponent": m.player2.username,
+            "opponent_flag": m.player2.country_flag,
+            "result": m.result,
+            "user_won": m.winner_id == user.pk,
+            "is_draw": m.result == "1/2-1/2",
+            "date": m.timestamp,
+            "time_control": m.time_control,
+            "tc_css": tc_cat["css"],
+            "tc_label": tc_cat["label"],
+            "game_type": getattr(m.tournament, "game_type", "chess") or "chess",
+        })
+    for m in matches_as_p2:
+        tc_cat = _tc_category(m.time_control)
+        tournament_entries.append({
+            "replay_id": m.pk,
+            "replay_type": "match",
+            "tournament_id": m.tournament_id,
+            "tournament_name": m.tournament.name,
+            "round_num": m.round_num,
+            "opponent": m.player1.username,
+            "opponent_flag": m.player1.country_flag,
+            "result": m.result,
+            "user_won": m.winner_id == user.pk,
+            "is_draw": m.result == "1/2-1/2",
+            "date": m.timestamp,
+            "time_control": m.time_control,
+            "tc_css": tc_cat["css"],
+            "tc_label": tc_cat["label"],
+            "game_type": getattr(m.tournament, "game_type", "chess") or "chess",
+        })
+    tournament_entries.sort(key=lambda h: h["date"], reverse=True)
+
+    # ── One-on-one (casual) game history ───────────────
+    COMPLETED = [
+        Game.Status.WHITE_WINS,
+        Game.Status.BLACK_WINS,
+        Game.Status.DRAW,
+        Game.Status.TIMEOUT_WHITE,
+        Game.Status.TIMEOUT_BLACK,
+    ]
+    casual_as_white = Game.objects.filter(
+        white=user,
+        is_tournament_game=False,
+        is_guest_game=False,
+        status__in=COMPLETED,
+    ).select_related("black")
+    casual_as_black = Game.objects.filter(
+        black=user,
+        is_tournament_game=False,
+        is_guest_game=False,
+        status__in=COMPLETED,
+    ).select_related("white")
+
+    oneonone_entries = []
+    for g in casual_as_white:
+        tc_cat = _tc_category(g.time_control)
+        is_draw = g.result == "1/2-1/2"
+        user_won = g.winner_id == user.pk
+        oneonone_entries.append({
+            "replay_id": g.pk,
+            "replay_type": "game",
+            "tournament_id": None,
+            "tournament_name": "",
+            "round_num": "",
+            "opponent": g.black.username if g.black else "?",
+            "opponent_flag": g.black.country_flag if g.black else "",
+            "result": g.result,
+            "user_won": user_won,
+            "is_draw": is_draw,
+            "date": g.timestamp,
+            "time_control": g.time_control,
+            "tc_css": tc_cat["css"],
+            "tc_label": tc_cat["label"],
+            "game_type": g.game_type,
+        })
+    for g in casual_as_black:
+        tc_cat = _tc_category(g.time_control)
+        is_draw = g.result == "1/2-1/2"
+        user_won = g.winner_id == user.pk
+        oneonone_entries.append({
+            "replay_id": g.pk,
+            "replay_type": "game",
+            "tournament_id": None,
+            "tournament_name": "",
+            "round_num": "",
+            "opponent": g.white.username if g.white else "?",
+            "opponent_flag": g.white.country_flag if g.white else "",
+            "result": g.result,
+            "user_won": user_won,
+            "is_draw": is_draw,
+            "date": g.timestamp,
+            "time_control": g.time_control,
+            "tc_css": tc_cat["css"],
+            "tc_label": tc_cat["label"],
+            "game_type": g.game_type,
+        })
+    oneonone_entries.sort(key=lambda h: h["date"], reverse=True)
+
+    # ── Merged history (tournament + one-on-one) ───────
+    all_history = tournament_entries + oneonone_entries
+    all_history.sort(key=lambda h: h["date"], reverse=True)
+    ctx["match_history"] = all_history[:100]
+
+    # ── Format stats for Stats & History tab ───────────
+    def _build_format_block(label, icon, entries):
+        """Build a format stats dict with overall + per-time-control breakdown."""
+        overall = _compute_stats(entries)
+        # Group by time-control category
+        tc_buckets = {}
+        for e in entries:
+            key = e.get("tc_label", "Blitz")
+            tc_buckets.setdefault(key, []).append(e)
+        time_controls = []
+        for tc_meta in _TC_CATEGORIES:
+            bucket = tc_buckets.get(tc_meta["label"], [])
+            if bucket:
+                stats = _compute_stats(bucket)
+                stats["label"] = tc_meta["label"]
+                stats["icon"] = tc_meta["icon"]
+                stats["css"] = tc_meta["css"]
+                time_controls.append(stats)
+        return {
+            "label": label,
+            "icon": icon,
+            "overall": overall,
+            "time_controls": time_controls,
+        }
+
+    # Split entries by game type
+    chess_tournament = [e for e in tournament_entries if e.get("game_type", "chess") == "chess"]
+    chess_casual     = [e for e in oneonone_entries if e.get("game_type", "chess") == "chess"]
+    bt_tournament    = [e for e in tournament_entries if e.get("game_type") == "breakthrough"]
+    bt_casual        = [e for e in oneonone_entries if e.get("game_type") == "breakthrough"]
+    isr_tournament   = [e for e in tournament_entries if e.get("game_type") == "israelis"]
+    isr_casual       = [e for e in oneonone_entries if e.get("game_type") == "israelis"]
+    ish_tournament   = [e for e in tournament_entries if e.get("game_type") == "israelis_holdem"]
+    ish_casual       = [e for e in oneonone_entries if e.get("game_type") == "israelis_holdem"]
+
+    chess_all = chess_tournament + chess_casual
+    chess_all.sort(key=lambda h: h["date"], reverse=True)
+    bt_all = bt_tournament + bt_casual
+    bt_all.sort(key=lambda h: h["date"], reverse=True)
+    isr_all = isr_tournament + isr_casual
+    isr_all.sort(key=lambda h: h["date"], reverse=True)
+    ish_all = ish_tournament + ish_casual
+    ish_all.sort(key=lambda h: h["date"], reverse=True)
+
+    ctx["game_type_stats"] = [
+        {
+            "game_type": "chess",
+            "label": "Chess",
+            "icon": "♟",
+            "elo": user.elo_chess,
+            "elo_css": "text-brand",
+            "overall": _compute_stats(chess_all),
+            "formats": [
+                _build_format_block("Tournament Games", "🏆", chess_tournament),
+                _build_format_block("One-on-One Games", "⚔️", chess_casual),
+            ],
+        },
+        {
+            "game_type": "breakthrough",
+            "label": "Breakthrough",
+            "icon": "♙",
+            "elo": user.elo_breakthrough,
+            "elo_css": "text-purple-400",
+            "overall": _compute_stats(bt_all),
+            "formats": [
+                _build_format_block("Tournament Games", "🏆", bt_tournament),
+                _build_format_block("One-on-One Games", "⚔️", bt_casual),
+            ],
+        },
+        {
+            "game_type": "israelis",
+            "label": "Israelis",
+            "icon": "🁣",
+            "elo": user.elo_israelis,
+            "elo_css": "text-purple-400",
+            "overall": _compute_stats(isr_all),
+            "formats": [
+                _build_format_block("Tournament Games", "🏆", isr_tournament),
+                _build_format_block("One-on-One Games", "⚔️", isr_casual),
+            ],
+        },
+                            {
+                                "game_type": "israelis_holdem",
+                                "label": "Israelis Hold'em",
+                                "icon": "\U0001F0A3",
+                                "elo": user.elo_israelis_holdem,
+                                "elo_css": "text-purple-400",
+                                "overall": _compute_stats(ish_all),
+                                "formats": [
+                                    _build_format_block("Tournament Games", "\U0001F3C6", ish_tournament),
+                                    _build_format_block("One-on-One Games", "\u2694\ufe0f", ish_casual),
+                                ],
+                            },
+    ]
+
+    # Keep legacy format_stats for backward compat if anything else uses it
+    ctx["format_stats"] = [
+        _build_format_block("Tournament Games", "🏆", tournament_entries),
+        _build_format_block("One-on-One Games", "⚔️", oneonone_entries),
+    ]
+
+    return ctx
+
+
 class ProfileView(LoginRequiredMixin, UpdateView):
     model = CustomUser
     form_class = ProfileForm
@@ -717,232 +953,8 @@ class ProfileView(LoginRequiredMixin, UpdateView):
         # No-code skill fighters (My fighters tab): a real account only, and only while a game is open.
         ctx["skill_groups"] = [] if user.is_guest else skill_mine.groups_by_game(user)
         ctx["skill_progress"] = [] if user.is_guest else skill_mine.progress_rows(user)
-        ctx["version_log"] = [] if user.is_guest else skill_mine.version_history(user)
 
-        # ── Tournament match history ───────────────────────
-        matches_as_p1 = Match.objects.filter(
-            player1=user,
-            match_status=Match.MatchStatus.COMPLETED,
-            is_armageddon=False,
-        ).select_related("player2", "tournament")
-        matches_as_p2 = Match.objects.filter(
-            player2=user,
-            match_status=Match.MatchStatus.COMPLETED,
-            is_armageddon=False,
-        ).select_related("player1", "tournament")
-
-        tournament_entries = []
-        for m in matches_as_p1:
-            tc_cat = _tc_category(m.time_control)
-            tournament_entries.append({
-                "replay_id": m.pk,
-                "replay_type": "match",
-                "tournament_id": m.tournament_id,
-                "tournament_name": m.tournament.name,
-                "round_num": m.round_num,
-                "opponent": m.player2.username,
-                "opponent_flag": m.player2.country_flag,
-                "result": m.result,
-                "user_won": m.winner_id == user.pk,
-                "is_draw": m.result == "1/2-1/2",
-                "date": m.timestamp,
-                "time_control": m.time_control,
-                "tc_css": tc_cat["css"],
-                "tc_label": tc_cat["label"],
-                "game_type": getattr(m.tournament, "game_type", "chess") or "chess",
-            })
-        for m in matches_as_p2:
-            tc_cat = _tc_category(m.time_control)
-            tournament_entries.append({
-                "replay_id": m.pk,
-                "replay_type": "match",
-                "tournament_id": m.tournament_id,
-                "tournament_name": m.tournament.name,
-                "round_num": m.round_num,
-                "opponent": m.player1.username,
-                "opponent_flag": m.player1.country_flag,
-                "result": m.result,
-                "user_won": m.winner_id == user.pk,
-                "is_draw": m.result == "1/2-1/2",
-                "date": m.timestamp,
-                "time_control": m.time_control,
-                "tc_css": tc_cat["css"],
-                "tc_label": tc_cat["label"],
-                "game_type": getattr(m.tournament, "game_type", "chess") or "chess",
-            })
-        tournament_entries.sort(key=lambda h: h["date"], reverse=True)
-
-        # ── One-on-one (casual) game history ───────────────
-        COMPLETED = [
-            Game.Status.WHITE_WINS,
-            Game.Status.BLACK_WINS,
-            Game.Status.DRAW,
-            Game.Status.TIMEOUT_WHITE,
-            Game.Status.TIMEOUT_BLACK,
-        ]
-        casual_as_white = Game.objects.filter(
-            white=user,
-            is_tournament_game=False,
-            is_guest_game=False,
-            status__in=COMPLETED,
-        ).select_related("black")
-        casual_as_black = Game.objects.filter(
-            black=user,
-            is_tournament_game=False,
-            is_guest_game=False,
-            status__in=COMPLETED,
-        ).select_related("white")
-
-        oneonone_entries = []
-        for g in casual_as_white:
-            tc_cat = _tc_category(g.time_control)
-            is_draw = g.result == "1/2-1/2"
-            user_won = g.winner_id == user.pk
-            oneonone_entries.append({
-                "replay_id": g.pk,
-                "replay_type": "game",
-                "tournament_id": None,
-                "tournament_name": "",
-                "round_num": "",
-                "opponent": g.black.username if g.black else "?",
-                "opponent_flag": g.black.country_flag if g.black else "",
-                "result": g.result,
-                "user_won": user_won,
-                "is_draw": is_draw,
-                "date": g.timestamp,
-                "time_control": g.time_control,
-                "tc_css": tc_cat["css"],
-                "tc_label": tc_cat["label"],
-                "game_type": g.game_type,
-            })
-        for g in casual_as_black:
-            tc_cat = _tc_category(g.time_control)
-            is_draw = g.result == "1/2-1/2"
-            user_won = g.winner_id == user.pk
-            oneonone_entries.append({
-                "replay_id": g.pk,
-                "replay_type": "game",
-                "tournament_id": None,
-                "tournament_name": "",
-                "round_num": "",
-                "opponent": g.white.username if g.white else "?",
-                "opponent_flag": g.white.country_flag if g.white else "",
-                "result": g.result,
-                "user_won": user_won,
-                "is_draw": is_draw,
-                "date": g.timestamp,
-                "time_control": g.time_control,
-                "tc_css": tc_cat["css"],
-                "tc_label": tc_cat["label"],
-                "game_type": g.game_type,
-            })
-        oneonone_entries.sort(key=lambda h: h["date"], reverse=True)
-
-        # ── Merged history (tournament + one-on-one) ───────
-        all_history = tournament_entries + oneonone_entries
-        all_history.sort(key=lambda h: h["date"], reverse=True)
-        ctx["match_history"] = all_history[:100]
-
-        # ── Format stats for Stats & History tab ───────────
-        def _build_format_block(label, icon, entries):
-            """Build a format stats dict with overall + per-time-control breakdown."""
-            overall = _compute_stats(entries)
-            # Group by time-control category
-            tc_buckets = {}
-            for e in entries:
-                key = e.get("tc_label", "Blitz")
-                tc_buckets.setdefault(key, []).append(e)
-            time_controls = []
-            for tc_meta in _TC_CATEGORIES:
-                bucket = tc_buckets.get(tc_meta["label"], [])
-                if bucket:
-                    stats = _compute_stats(bucket)
-                    stats["label"] = tc_meta["label"]
-                    stats["icon"] = tc_meta["icon"]
-                    stats["css"] = tc_meta["css"]
-                    time_controls.append(stats)
-            return {
-                "label": label,
-                "icon": icon,
-                "overall": overall,
-                "time_controls": time_controls,
-            }
-
-        # Split entries by game type
-        chess_tournament = [e for e in tournament_entries if e.get("game_type", "chess") == "chess"]
-        chess_casual     = [e for e in oneonone_entries if e.get("game_type", "chess") == "chess"]
-        bt_tournament    = [e for e in tournament_entries if e.get("game_type") == "breakthrough"]
-        bt_casual        = [e for e in oneonone_entries if e.get("game_type") == "breakthrough"]
-        isr_tournament   = [e for e in tournament_entries if e.get("game_type") == "israelis"]
-        isr_casual       = [e for e in oneonone_entries if e.get("game_type") == "israelis"]
-        ish_tournament   = [e for e in tournament_entries if e.get("game_type") == "israelis_holdem"]
-        ish_casual       = [e for e in oneonone_entries if e.get("game_type") == "israelis_holdem"]
-
-        chess_all = chess_tournament + chess_casual
-        chess_all.sort(key=lambda h: h["date"], reverse=True)
-        bt_all = bt_tournament + bt_casual
-        bt_all.sort(key=lambda h: h["date"], reverse=True)
-        isr_all = isr_tournament + isr_casual
-        isr_all.sort(key=lambda h: h["date"], reverse=True)
-        ish_all = ish_tournament + ish_casual
-        ish_all.sort(key=lambda h: h["date"], reverse=True)
-
-        ctx["game_type_stats"] = [
-            {
-                "game_type": "chess",
-                "label": "Chess",
-                "icon": "♟",
-                "elo": user.elo_chess,
-                "elo_css": "text-brand",
-                "overall": _compute_stats(chess_all),
-                "formats": [
-                    _build_format_block("Tournament Games", "🏆", chess_tournament),
-                    _build_format_block("One-on-One Games", "⚔️", chess_casual),
-                ],
-            },
-            {
-                "game_type": "breakthrough",
-                "label": "Breakthrough",
-                "icon": "♙",
-                "elo": user.elo_breakthrough,
-                "elo_css": "text-purple-400",
-                "overall": _compute_stats(bt_all),
-                "formats": [
-                    _build_format_block("Tournament Games", "🏆", bt_tournament),
-                    _build_format_block("One-on-One Games", "⚔️", bt_casual),
-                ],
-            },
-            {
-                "game_type": "israelis",
-                "label": "Israelis",
-                "icon": "🁣",
-                "elo": user.elo_israelis,
-                "elo_css": "text-purple-400",
-                "overall": _compute_stats(isr_all),
-                "formats": [
-                    _build_format_block("Tournament Games", "🏆", isr_tournament),
-                    _build_format_block("One-on-One Games", "⚔️", isr_casual),
-                ],
-            },
-                                {
-                                    "game_type": "israelis_holdem",
-                                    "label": "Israelis Hold'em",
-                                    "icon": "\U0001F0A3",
-                                    "elo": user.elo_israelis_holdem,
-                                    "elo_css": "text-purple-400",
-                                    "overall": _compute_stats(ish_all),
-                                    "formats": [
-                                        _build_format_block("Tournament Games", "\U0001F3C6", ish_tournament),
-                                        _build_format_block("One-on-One Games", "\u2694\ufe0f", ish_casual),
-                                    ],
-                                },
-        ]
-
-        # Keep legacy format_stats for backward compat if anything else uses it
-        ctx["format_stats"] = [
-            _build_format_block("Tournament Games", "🏆", tournament_entries),
-            _build_format_block("One-on-One Games", "⚔️", oneonone_entries),
-        ]
+        ctx.update(_game_history_context(user))
 
         # ── Tournament readiness per game: the user's counter ("12/30 rated games") ─────────────
         from apps.users import rating_lock
@@ -1129,10 +1141,12 @@ def gdpr_delete(request):
     username = user.username
     user_id = user.pk
 
-    # Permanently delete user — cascades to games, matches, etc.
-    user.delete()
+    # Delete the account, its fighters, versions and skill files. The matches it played are kept.
+    from apps.users.erasure import erase_account
+    erase_account(user)
 
-    messages.success(request, "Your account and all associated data have been permanently deleted.")
+    messages.success(request, "Your account, fighters and skill files have been permanently deleted. "
+                              "Games you played stay in your opponents' history as \"Deleted user\".")
     log.info("GDPR deletion completed: user=%s", username)
     return redirect("core:home")
 
@@ -1153,14 +1167,14 @@ def match_moves(request, match_id):
 
     # Get the primary (non-armageddon) game linked to this match
     from apps.games.models import Game
-    game = match.games.filter(armageddon_of__isnull=True).first()
-    if game is None:
-        game = match.games.first()
+    game = _primary_game(match)
     if game is None:
         return JsonResponse({"moves": [], "fens": []})
-    if game.game_type == Game.GameType.ISRAELIS_HOLDEM:
-        from apps.games.israelis_holdem_engine import public_events
-        return JsonResponse({"moves": public_events(game.move_list), "fens": [], "game_type": game.game_type})
+    if not can_view_game(request.user, game):
+        raise Http404
+    if game.game_type != Game.GameType.CHESS:
+        # Breakthrough and the Israelis games have their own replay data.
+        return game_moves(request, game.pk)
 
     # Build FEN list by replaying UCI moves
     board = _chess.Board()
@@ -1181,24 +1195,50 @@ def match_moves(request, match_id):
         "result": game.result,
         "white": match.player1.username,
         "black": match.player2.username,
-        "user_color": "white" if match.player1_id == request.user.pk else "black",
+        "user_color": "white" if match.player1_id == _profile_owner(request).pk else "black",
         "date": match.timestamp.strftime("%Y-%m-%d %H:%M") if match.timestamp else "",
         "game_type": "chess",
     })
 
 
+def _primary_game(match):
+    """The main (non-armageddon) game of a tournament match, or any game of it."""
+    return match.games.filter(armageddon_of__isnull=True).first() or match.games.first()
+
+
+def _match_visible(viewer, match) -> bool:
+    """A tournament match is shown to whoever may open its game; one without a game holds nothing private."""
+    game = _primary_game(match)
+    return game is None or can_view_game(viewer, game)
+
+
+def _profile_owner(request):
+    """Whose games a profile page asks for: ``?user=<username>``, else the viewer.
+
+    Follows the same visibility as the public profile: no guests (except yourself) and no erased accounts.
+    """
+    username = request.GET.get("user")
+    if not username or username == request.user.username:
+        return request.user
+    from apps.users.deleted import DELETED_USERNAME
+    owner = get_object_or_404(CustomUser, username=username)
+    if owner.username == DELETED_USERNAME or owner.is_guest:
+        raise Http404
+    return owner
+
+
 @login_required
 def activity_heatmap(request):
-    """Return per-day game counts + game details for the last 365 days.
+    """Return per-day game counts + game details for the last 365 days of the profile's owner.
 
-    Used by the profile activity-calendar heatmap (AJAX).
+    Used by the profile activity-calendar heatmap (AJAX). Games the viewer may not open are left out.
     Returns JSON: {days: [{date, count, games: [...]}], max_count, start_date}
     """
     from collections import defaultdict
     from datetime import timedelta
     import datetime
 
-    user = request.user
+    user = _profile_owner(request)
     today = timezone.now().date()
     start = max(today - timedelta(days=364), user.date_joined.date())
 
@@ -1215,6 +1255,9 @@ def activity_heatmap(request):
         is_armageddon=False,
         timestamp__date__gte=start,
     ).select_related("player1", "tournament")
+    if user.pk != request.user.pk:
+        t_as_p1 = [m for m in t_as_p1 if _match_visible(request.user, m)]
+        t_as_p2 = [m for m in t_as_p2 if _match_visible(request.user, m)]
 
     COMPLETED = [
         Game.Status.WHITE_WINS, Game.Status.BLACK_WINS, Game.Status.DRAW,
@@ -1228,6 +1271,9 @@ def activity_heatmap(request):
         black=user, is_tournament_game=False, is_guest_game=False,
         status__in=COMPLETED, timestamp__date__gte=start,
     ).select_related("white")
+    if user.pk != request.user.pk:
+        c_as_w = [g for g in c_as_w if can_view_game(request.user, g)]
+        c_as_b = [g for g in c_as_b if can_view_game(request.user, g)]
 
     # bucket by date
     buckets = defaultdict(list)  # date_str -> [game_dict, ...]
@@ -1343,6 +1389,9 @@ def game_moves(request, game_id):
         Game.Status.TIMEOUT_BLACK,
     ]
     game = get_object_or_404(Game, pk=game_id, status__in=COMPLETED)
+    if not can_view_game(request.user, game):
+        raise Http404
+    owner_pk = _profile_owner(request).pk
 
     if game.game_type == Game.GameType.ISRAELIS_HOLDEM:
         # Hands are hidden: only public events (no deal) and a link to the server-redacted replay.
@@ -1353,10 +1402,11 @@ def game_moves(request, game_id):
             "result": game.result,
             "white": game.white.username if game.white else "?",
             "black": game.black.username if game.black else "?",
-            "user_color": "white" if game.white_id == request.user.pk else "black",
+            "user_color": "white" if game.white_id == owner_pk else "black",
             "date": game.timestamp.strftime("%Y-%m-%d %H:%M") if game.timestamp else "",
             "game_type": game.game_type,
             "replay_url": reverse("games:game_detail", args=[game.pk]),
+            "replay_data_url": reverse("games:israelis_replay", args=[game.pk]),
         })
 
     if game.game_type == Game.GameType.ISRAELIS:
@@ -1367,10 +1417,11 @@ def game_moves(request, game_id):
             "result": game.result,
             "white": game.white.username if game.white else "?",
             "black": game.black.username if game.black else "?",
-            "user_color": "white" if game.white_id == request.user.pk else "black",
+            "user_color": "white" if game.white_id == owner_pk else "black",
             "date": game.timestamp.strftime("%Y-%m-%d %H:%M") if game.timestamp else "",
             "game_type": game.game_type,
             "replay_url": reverse("games:game_detail", args=[game.pk]),
+            "replay_data_url": reverse("games:israelis_replay", args=[game.pk]),
         })
 
     is_bt = game.game_type == Game.GameType.BREAKTHROUGH
@@ -1412,7 +1463,7 @@ def game_moves(request, game_id):
         "result": game.result,
         "white": game.white.username if game.white else "?",
         "black": game.black.username if game.black else "?",
-        "user_color": "white" if game.white_id == request.user.pk else "black",
+        "user_color": "white" if game.white_id == owner_pk else "black",
         "date": game.timestamp.strftime("%Y-%m-%d %H:%M") if game.timestamp else "",
         "game_type": game.game_type,
     })

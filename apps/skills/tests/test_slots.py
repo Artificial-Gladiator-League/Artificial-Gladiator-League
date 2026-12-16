@@ -43,23 +43,12 @@ class SlotModelTests(SkillsTestCase):
         other_game, _ = fighters.save_to_slot(self.owner, named("Gladiator Owl", "breakthrough"), game="breakthrough")
         self.assertEqual(len({mine_.slot_key, theirs.slot_key, other_game.slot_key}), 3)
 
-    def test_a_deleted_fighter_frees_its_slot_and_keeps_its_history(self):
-        old, _ = fighters.save_to_slot(self.owner, named("Gladiator Owl"), game="chess")
-        fighters.delete_fighter(old, user=self.owner)
-        old.refresh_from_db()
-        self.assertIsNone(old.slot_key)
-        new, _ = fighters.save_to_slot(self.owner, named("Gladiator Owl"), game="chess")
-        self.assertNotEqual(old.pk, new.pk)
-        self.assertEqual(old.versions.count(), 1)
-
-    def test_a_fighter_outside_a_slot_cannot_be_edited_or_shared(self):
+    def test_a_fighter_outside_a_slot_cannot_be_edited(self):
         old, _ = fighters.save_to_slot(self.owner, named("Gladiator Owl"), game="chess")
         SkillFighter.objects.filter(pk=old.pk).update(slot_key=None)
         old.refresh_from_db()
         with self.assertRaises(fighters.NotAllowed):
             fighters.save_version(old, named("Gladiator Owl", weight=3), editor=self.owner)
-        with self.assertRaises(fighters.NotAllowed):
-            fighters.set_sharing(old, "publish", user=self.owner)
         self.assertEqual(list(fighters.earlier_fighters(self.owner)), [old])
         self.assertEqual(list(fighters.list_fighters(self.owner)), [])
 

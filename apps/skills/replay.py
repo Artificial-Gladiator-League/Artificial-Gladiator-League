@@ -147,7 +147,8 @@ def your_side(match, viewer=None) -> int | None:
     In a challenge that is the side owned by the viewer. In an older fight against a ready-made opponent
     it is the side that is not the ready-made one.
     """
-    if getattr(match, "challenged_owner_id", None):
+    # A challenge whose other owner's account was erased has challenged_owner empty but keeps its pair_key.
+    if getattr(match, "challenged_owner_id", None) or getattr(match, "pair_key", ""):
         from apps.skills.challenges import side_of
         return side_of(match, viewer) if viewer is not None else None
     for index, side in enumerate(match.fighters):
@@ -157,16 +158,10 @@ def your_side(match, viewer=None) -> int | None:
 
 
 def visible_sides(match, viewer=None) -> list[bool]:
-    """Whose skills this viewer may see: their own, the former ready-made opponents', and a fighter whose owner
-    shares its skills. Sharing is checked now, so turning it off (or unpublishing, or deleting) hides the
-    skills in old replays too."""
-    from apps.skills.models import SkillFighter
+    """Whose skills this viewer may see: their own, and the former ready-made opponents'. An opponent's
+    skills stay private, including in old replays of challenges."""
     you = your_side(match, viewer)
-    ids = [s["fighter_id"] for s in match.fighters if s.get("fighter_id")]
-    shared = set(SkillFighter.objects.filter(
-        pk__in=ids, is_published=True, share_skills=True, is_deleted=False).values_list("pk", flat=True))
-    return [side["kind"] in PUBLIC_KINDS or i == you or side.get("fighter_id") in shared
-            for i, side in enumerate(match.fighters)]
+    return [side["kind"] in PUBLIC_KINDS or i == you for i, side in enumerate(match.fighters)]
 
 
 def outcome_text(match, viewer=None) -> dict:

@@ -1,8 +1,9 @@
-"""Pages for building, uploading, editing and deleting no-code fighters, and for the arena and challenges.
+"""Pages for building, uploading and editing no-code fighters, their version history, and fight replays.
 
 Only ``service`` (for the rule list and the AI instructions) and ``fighters`` (for saving) are used here, so
 SKILLS_ENABLED_GAMES is always respected. Saving needs a signed-in user; building and pasting are open so a
-visitor can try the builder first. Fights happen through arena challenges (and, in the lobby, against ShiRi).
+visitor can try the builder first. Fights happen in the lobby (for example against ShiRi). Versions are never
+deleted, so there is no delete page.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from django.utils.http import urlencode
 from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from apps.skills import (aiparse, builder, challenges, conf, fighters, guide as guide_page, mine, ratelimit,
+from apps.skills import (aiparse, builder, conf, fighters, guide as guide_page, mine, ratelimit,
                          registry, replay, service)
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillMatch
 from apps.skills.validation import SkillValidationError, canonical_json, parse_loadout_text, validate_loadout
@@ -218,28 +219,34 @@ def edit_fighter(request, pk):
     return redirect(_fighters_home(request))
 
 
-@login_required
-@require_http_methods(["GET", "POST"])
-def delete_fighter(request, pk):
-    fighter = _owned_fighter(request, pk, fighters.can_delete)
-    if request.method == "POST":
-        fighters.delete_fighter(fighter, user=request.user)
-        messages.success(request, format_html("Deleted {}.", fighter.name))
-        return redirect(_fighters_home(request))
-    return render(request, "skills/delete.html", {"fighter": fighter, "game_label": registry.GAME_LABELS[fighter.game],
-                                                  "nxt": _nxt(request), "back_url": _fighters_home(request)})
-
-
 # ── Version history ──────────────────────────────────────────────────────────────────────────────
+HISTORY_PAGE_SIZE = 100
+
+
 @login_required
 @require_GET
 def fighter_history(request, pk):
     fighter = _owned_fighter(request, pk, fighters.can_edit)
-    rows, older_left_out = mine.history(fighter)
+    page = Paginator(fighter.versions.order_by("-number"), HISTORY_PAGE_SIZE).get_page(request.GET.get("page"))
     return render(request, "skills/history.html", {
-        "fighter": fighter, "game_label": registry.GAME_LABELS[fighter.game], "rows": rows,
-        "current": rows[0]["version"].number if rows else None, "older_left_out": older_left_out,
+        "fighter": fighter, "game_label": registry.GAME_LABELS[fighter.game], "rows": mine.history(fighter, page),
+        "page": page, "current": _latest(fighter).number,
         "nxt": _nxt(request), "back_url": _fighters_home(request)})
+
+
+@login_required
+@require_GET
+def fighter_versions_json(request, pk):
+    """Every version of one of the owner's fighters, oldest first, for the profile's version history card."""
+    fighter = _owned_fighter(request, pk, fighters.can_edit)
+    versions = mine.version_timeline(fighter)
+    for row in versions:
+        row["view_url"] = reverse("skills:version", args=[fighter.pk, row["number"]]) + "?next=profile"
+        row["restore_url"] = reverse("skills:restore", args=[fighter.pk, row["number"]])
+    response = JsonResponse({"fighter": fighter.name, "current": versions[-1]["number"] if versions else None,
+                             "versions": versions})
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 def _owned_version(request, pk, number):
@@ -262,7 +269,10 @@ def fighter_version(request, pk, number):
 def restore_fighter_version(request, pk, number):
     """Save a new version with the skills of an old one. Old versions stay as they are."""
     fighter, version = _owned_version(request, pk, number)
-    history = f"{reverse('skills:history', args=[fighter.pk])}{_nxt(request)}"
+    if request.POST.get("return_to") == "profile":
+        history = f"{_fighters_home(request, profile=True)}#fighter-{fighter.pk}"
+    else:
+        history = f"{reverse('skills:history', args=[fighter.pk])}{_nxt(request)}"
     if not ratelimit.allowed(request, "save"):
         messages.error(request, ratelimit.TOO_FAST["save"])
         return redirect(history)
@@ -446,7 +456,6 @@ def _elsewhere_url(request, match: SkillMatch) -> str:
 def _render_match(request, match: SkillMatch, errors=(), status=200):
     return render(request, "skills/match.html", {
         "match": match,
-        "is_challenge": bool(match.challenged_owner_id),
         "names": [side["name"] for side in match.fighters],
         "status_url": reverse("skills:match_status", args=[match.pk]),
         "change_url": _change_url(request, match),
@@ -475,123 +484,3 @@ def match_status(request, pk):
     response = JsonResponse(body)
     response["Cache-Control"] = "no-store"
     return response
-
-
-# ── Publish, accept challenges, share skills ─────────────────────────────────────────────────────
-@login_required
-@require_POST
-def fighter_sharing(request, pk):
-    """One switch on one of the owner's fighters: publish, accept challenges or share skills."""
-    if is_guest(request.user):
-        return guest_blocked_response(request)
-    fighter = _owned_fighter(request, pk, fighters.can_edit)
-    try:
-        note = fighters.set_sharing(fighter, request.POST.get("action", ""), user=request.user)
-    except fighters.NotAllowed as exc:
-        messages.error(request, str(exc))
-    else:
-        messages.success(request, note)
-    return redirect(_fighters_home(request, fighter))
-
-
-# ── The arena: published fighters, and challenges ────────────────────────────────────────────────
-ARENA_PAGE_SIZE = 24
-
-
-def _render_arena(request, errors=(), status=200):
-    user = request.user
-    real_user = user.is_authenticated and not is_guest(user)
-    page = Paginator(fighters.published_fighters().order_by("-wins", "-updated_at", "pk"),
-                     ARENA_PAGE_SIZE).get_page(request.GET.get("page"))
-    mine = list(fighters.list_fighters(user)) if real_user else []
-    rows = []
-    for fighter in page.object_list:
-        # Skills are read only for a fighter whose owner chose to share them.
-        skills = builder.describe_loadout(_latest(fighter).loadout) if fighter.share_skills else []
-        rows.append({
-            "fighter": fighter, "owner_name": challenges.display_name(fighter.owner),
-            "show_record": fighter.games_counted >= conf.record_min_games(),
-            "game_label": registry.GAME_LABELS[fighter.game], "skills": skills,
-            "is_mine": real_user and fighter.owner_id == user.pk,
-            "can_challenge": real_user and fighter.accepts_challenges and fighter.owner_id != user.pk,
-            "my_options": [f for f in mine if f.game == fighter.game],
-        })
-    return render(request, "skills/arena.html", {
-        "rows": rows, "page": page, "errors": list(errors), "real_user": real_user,
-        "login_url": f"{resolve_url(settings.LOGIN_URL)}?{urlencode({'next': request.get_full_path()})}",
-    }, status=status)
-
-
-@require_GET
-def arena(request):
-    return _render_arena(request)
-
-
-@login_required
-@require_POST
-def challenge(request):
-    """Challenge a published fighter with one of your own. The worker plays both sides."""
-    if is_guest(request.user):
-        return guest_blocked_response(request)
-    try:
-        mine = get_object_or_404(SkillFighter, pk=int(request.POST.get("mine", "")))
-        target = get_object_or_404(SkillFighter, pk=int(request.POST.get("target", "")))
-    except ValueError:
-        raise Http404
-    try:
-        match = challenges.challenge(request.user, mine, target)
-    except challenges.ChallengeRefused as exc:
-        return _render_arena(request, [str(exc)], exc.status)
-    except service.TooManyQueued as exc:
-        return _render_arena(request, [str(exc)], 429)
-    except SkillValidationError as exc:
-        return _render_arena(request, exc.messages, 400)
-    messages.success(request, format_html("{} is on its way to fight {}. The other owner can watch the replay too.",
-                                          mine.name, target.name))
-    return redirect("skills:match", pk=match.pk)
-
-
-@login_required
-@require_GET
-def my_challenges(request):
-    user = request.user
-    if is_guest(user):
-        return guest_blocked_response(request)
-    rows = []
-    matches = list(challenges.my_challenges(user)[:100])
-    side_ids = {s.get("fighter_id") for m in matches for s in m.fighters if s.get("fighter_id")}
-    deleted = set(SkillFighter.objects.filter(pk__in=side_ids, is_deleted=True).values_list("pk", flat=True))
-    for match in matches:
-        you = replay.your_side(match, user)
-        if you is None:
-            continue
-        mine, theirs = match.fighters[you], match.fighters[1 - you]
-        sent = match.owner_id == user.pk
-        other = match.challenged_owner if sent else match.owner
-        done = match.status == SkillMatch.Status.FINISHED
-        rows.append({
-            "match": match, "sent": sent, "mine": mine["name"], "theirs": theirs["name"],
-            "mine_deleted": mine.get("fighter_id") in deleted, "theirs_deleted": theirs.get("fighter_id") in deleted,
-            "other_name": challenges.display_name(other),
-            "outcome": replay.outcome_text(match, user) if done else None,
-            "waiting": match.status in service.ACTIVE,
-            "failed": not done and match.status not in service.ACTIVE,
-        })
-    return render(request, "skills/challenges.html", {"rows": rows})
-
-
-@login_required
-@require_POST
-def report_fighter(request, pk):
-    """Tell staff a published fighter's name is not OK."""
-    if is_guest(request.user):
-        return guest_blocked_response(request)
-    fighter = get_object_or_404(SkillFighter, pk=pk, is_published=True, is_deleted=False)
-    if not ratelimit.allowed(request, "report"):
-        return _render_arena(request, [ratelimit.TOO_FAST["report"]], 429)
-    try:
-        fresh = fighters.report_fighter(fighter, reporter=request.user, reason=request.POST.get("reason", ""))
-    except fighters.NotAllowed as exc:
-        return _render_arena(request, [str(exc)], 400)
-    messages.success(request, "Thanks. Staff will look at this name." if fresh else "You already reported this name.")
-    return redirect("skills:arena")

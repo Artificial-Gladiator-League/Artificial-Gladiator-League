@@ -9,7 +9,7 @@
 <div class="sk-wrap sk-wrap--narrow">
   <header class="sk-head">
     <h1 class="sk-title">{{ fighter.name }}</h1>
-    <p class="agl-sub sk-sub">Every version of this {{ game_label }} fighter, newest first. Old versions are never changed. Restoring one saves a new version with the same skills. Counted fights are finished challenges against other players' fighters. Versions with the same skills have one count.</p>
+    <p class="agl-sub sk-sub">Every version of this {{ game_label }} fighter, newest first. Old versions are never changed or deleted. Restoring one saves a new version with the same skills. Versions with the same skills have one count.</p>
     <div class="sk-row-actions sk-head-actions">
       <a class="agl-btn agl-btn--ghost" href="{{ back_url }}">Back to My fighters</a>
       <a class="agl-btn agl-btn--card" href="{% url 'skills:edit' fighter.pk %}{{ nxt }}">Edit</a>
@@ -46,6 +46,12 @@
     </li>
     {% endfor %}
   </ul>
-  {% if older_left_out %}<p class="sk-hint">Only the newest {{ rows|length }} versions are listed here.</p>{% endif %}
+  {% if page.has_other_pages %}
+  <nav class="sk-row-actions" aria-label="Pages of versions">
+    {% if page.has_previous %}<a class="agl-btn agl-btn--ghost" href="?page={{ page.previous_page_number }}{% if nxt %}&amp;next=profile{% endif %}">Newer versions</a>{% endif %}
+    <span class="sk-hint">Page {{ page.number }} of {{ page.paginator.num_pages }}, {{ page.paginator.count }} versions in all.</span>
+    {% if page.has_next %}<a class="agl-btn agl-btn--ghost" href="?page={{ page.next_page_number }}{% if nxt %}&amp;next=profile{% endif %}">Older versions</a>{% endif %}
+  </nav>
+  {% endif %}
 </div>
 {% endblock %}

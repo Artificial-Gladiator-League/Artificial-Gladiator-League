@@ -95,7 +95,7 @@ class FightRunsThroughStartFightTests(FightTestCase):
     def test_change_a_skill_opens_the_saved_fighter_or_the_builder_when_it_is_gone(self):
         match, _ = self.start()
         self.assertContains(self.client.get(page_url(match)), f"/skills/{self.fighter.pk}/edit/")
-        fighters.delete_fighter(self.fighter, user=self.owner)
+        SkillFighter.objects.filter(pk=self.fighter.pk).update(is_deleted=True)      # deleted before the feature went
         page = self.client.get(page_url(match))
         self.assertContains(page, f'href="{NEW}"')
         self.assertNotContains(page, "/edit/")
@@ -198,7 +198,7 @@ class GuestTests(FightTestCase):
         self.assertEqual(saving.status_code, 302)
         self.assertIn("/users/login/", saving["Location"])
         self.assertEqual(SkillFighter.objects.count(), before)
-        for url in (LIST, f"/skills/{self.fighter.pk}/edit/", f"/skills/{self.fighter.pk}/delete/"):
+        for url in (LIST, f"/skills/{self.fighter.pk}/edit/"):
             self.assertEqual(self.guest.get(url).status_code, 302, url)
         self.assertEqual(self.guest.post("/skills/fight/", {"fighter": self.fighter.pk}).status_code, 404)
 
@@ -208,8 +208,7 @@ class GuestTests(FightTestCase):
         client = Client()
         client.force_login(account)
         self.assertEqual(client.get("/skills/guide/").status_code, 200)
-        for url in (NEW, LIST, "/skills/chess/instructions.txt", f"/skills/{self.fighter.pk}/edit/",
-                    f"/skills/{self.fighter.pk}/delete/"):
+        for url in (NEW, LIST, "/skills/chess/instructions.txt", f"/skills/{self.fighter.pk}/edit/"):
             self.assertEqual(client.get(url).status_code, 403, url)
         for url in ("/skills/ai/", "/skills/upload/", "/skills/files/upload/", NEW, f"/skills/{self.fighter.pk}/edit/"):
             self.assertEqual(client.post(url, form()).status_code, 403, url)

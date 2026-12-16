@@ -2,6 +2,7 @@
 import random
 
 import chess
+from django.db.models import QuerySet
 from django.test import TestCase, override_settings
 
 from apps.games import breakthrough_engine as bt
@@ -104,7 +105,7 @@ class ChoiceTests(SkillsTestCase):
 
     def test_a_single_fighter_is_selected_without_asking(self):
         for source in ("built", "file"):
-            SkillFighter.objects.all().delete()
+            QuerySet.delete(SkillFighter.objects.all())     # SkillFighter's own delete() is refused on purpose
             _, version = self.make(self.owner, "chess", source)
             self.assertEqual(choice.pick(self.owner, "chess"), version)
             self.assertEqual(choice.pick(self.owner, "chess", source), version)

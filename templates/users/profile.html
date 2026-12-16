@@ -117,7 +117,7 @@
   .lichess-profile .stats-table th { padding: 0.4rem 0.6rem; }
   .lichess-profile .stats-table td { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
   .lichess-profile .day-detail-row { cursor: pointer; }
-  .lichess-profile .day-detail-row:hover td { background: var(--lp-hover); }
+  .lichess-profile .day-detail-row:hover td, .lichess-profile .day-detail-row.selected-row td { background: var(--lp-hover); }
 
   /* Colours of existing markup and JS-built rows that differ from the site-wide mapping */
   .lichess-profile .text-gray-500, .lichess-profile .text-gray-400 { color: var(--lp-muted); }
@@ -165,6 +165,11 @@
   .lichess-profile .heatmap-dow span:nth-child(even) { visibility: hidden; }
   .lichess-profile .hm-legend { display: flex; align-items: center; gap: 3px; font-size: 0.7rem; color: var(--lp-muted); margin-top: 6px; }
   .lichess-profile .hm-legend-cell { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+  /* Version history: a selected day, and the list of that day's versions */
+  .lichess-profile .heatmap-cell:focus-visible { outline: 2px solid var(--lp-link); outline-offset: 1px; }
+  .lichess-profile .vh-list { list-style: none; margin: 0; padding: 0; }
+  .lichess-profile .vh-item { padding: 0.6rem 0; border-top: 1px solid var(--lp-border); }
+  .lichess-profile .vh-item:first-child { border-top: 0; padding-top: 0; }
 
   /* Tooltip is appended to <body> by the script, so it cannot be scoped */
   .hm-tooltip {
@@ -772,7 +777,7 @@
                     <th>Opponent</th>
                     <th class="text-center">Played as</th>
                     <th class="text-center">Result</th>
-                    <th class="text-center">TC</th>
+                    <th class="text-center">Kind</th>
                     <th>Type</th>
                     <th></th>
                   </tr>
@@ -814,6 +819,8 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include "games/partials/israelis_board.html" %}
+{% include "games/partials/israelis_holdem_board.html" %}
 <script>
 (function () {
   // Social features removed: friend/unfriend UI disabled.
@@ -840,6 +847,7 @@
     const panel = document.getElementById('tab-' + tabName);
     if (panel) panel.classList.remove('hidden');
     if (tabName === 'stats') loadHeatmapForType('chess');
+    if (tabName === 'fighters') loadVersionHistories();
   }
 
   document.querySelectorAll('.profile-tab').forEach(btn => {
@@ -898,6 +906,7 @@
      Activity Calendar Heatmap (per game type)
      ══════════════════════════════════════════ */
   const HEATMAP_BASE_URL = `{% url 'users:activity_heatmap' %}`;
+  const PROFILE_OWNER = '{{ user_profile.username|escapejs }}';  // whose games the calendar and replays show
   const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const _heatmapLoadedFor = {};
   const _heatmapDataFor   = {};
@@ -914,7 +923,7 @@
     if (_heatmapLoadedFor[gameType]) return;
     _heatmapLoadedFor[gameType] = true;
     const loadingEl = document.getElementById(`heatmap-${gameType}-loading`);
-    fetch(`${HEATMAP_BASE_URL}?game_type=${encodeURIComponent(gameType)}`)
+    fetch(`${HEATMAP_BASE_URL}?game_type=${encodeURIComponent(gameType)}&user=${encodeURIComponent(PROFILE_OWNER)}`)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(data => {
         _heatmapDataFor[gameType] = data;
@@ -986,16 +995,19 @@
   /* ── Tooltip (shared) ─────────────────────── */
   let tooltipEl = null;
   function showTooltip(e, day) {
+    const dt      = new Date(day.date + 'T00:00:00');
+    const dateStr = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    showTooltipText(e, day.count === 0
+      ? `No games on ${dateStr}`
+      : `${day.count} game${day.count > 1 ? 's' : ''} on ${dateStr}`);
+  }
+  function showTooltipText(e, text) {
     if (!tooltipEl) {
       tooltipEl = document.createElement('div');
       tooltipEl.className = 'hm-tooltip';
       document.body.appendChild(tooltipEl);
     }
-    const dt      = new Date(day.date + 'T00:00:00');
-    const dateStr = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-    tooltipEl.textContent = day.count === 0
-      ? `No games on ${dateStr}`
-      : `${day.count} game${day.count > 1 ? 's' : ''} on ${dateStr}`;
+    tooltipEl.textContent = text;
     tooltipEl.style.display = 'block';
     const rect = e.target.getBoundingClientRect();
     tooltipEl.style.left = (rect.left + rect.width / 2 - tooltipEl.offsetWidth / 2) + 'px';
@@ -1013,20 +1025,21 @@
     const detailEl = document.getElementById(`day-detail-${gameType}`);
     const prev     = _selectedCellFor[gameType];
     if (prev) prev.classList.remove('selected');
-    if (!day || day.count === 0) {
-      if (detailEl) detailEl.classList.add('hidden');
-      _selectedCellFor[gameType] = null;
-      return;
-    }
+    if (!day) return;
     cell.classList.add('selected');
     _selectedCellFor[gameType] = cell;
     const dt      = new Date(day.date + 'T00:00:00');
     const dateStr = dt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     const titleEl = document.getElementById(`day-detail-${gameType}-title`);
-    if (titleEl) titleEl.textContent = `${day.count} game${day.count > 1 ? 's' : ''} — ${dateStr}`;
+    if (titleEl) titleEl.textContent = day.count
+      ? `${day.count} game${day.count > 1 ? 's' : ''} — ${dateStr}`
+      : `No games — ${dateStr}`;
     const tbody = document.getElementById(`day-detail-${gameType}-body`);
     if (!tbody) return;
     tbody.innerHTML = '';
+    if (!day.count) {
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-gray-500 py-3">No games</td></tr>';
+    }
     day.games.forEach(g => {
       const tr = document.createElement('tr');
       tr.className = 'day-detail-row';
@@ -1043,17 +1056,21 @@
         `<td>${g.opponent_flag || ''}${esc(g.opponent)}</td>` +
         `<td class="text-center">${playedAs}</td>` +
         `<td class="text-center font-semibold ${resultCls}">${resultLetter} <span class="text-gray-500 font-normal ml-0.5">${esc(g.result)}</span></td>` +
-        `<td class="text-center"><span class="tc-badge tc-${g.tc_css}">${esc(g.tc)}</span></td>` +
+        `<td class="text-center"><span class="tc-badge tc-${g.tc_css}">${esc(g.tc_css.charAt(0).toUpperCase() + g.tc_css.slice(1))} ${esc(g.tc)}</span></td>` +
         `<td>${typeLabel}</td>` +
         `<td><button class="text-brand text-xs hover:underline hm-replay-btn" data-rid="${g.id}" data-rtype="${g.type}" data-played-as="${g.played_as || ''}">Replay</button></td>`;
+      tr.dataset.rid = g.id;
+      tr.dataset.rtype = g.type;
+      tr.dataset.playedAs = g.played_as || '';
       tbody.appendChild(tr);
     });
     if (detailEl) {
       detailEl.classList.remove('hidden');
-      detailEl.querySelectorAll('.hm-replay-btn').forEach(btn => {
-        btn.addEventListener('click', e => {
-          e.stopPropagation();
-          loadReplay(btn.dataset.rid, btn.dataset.rtype, btn.dataset.playedAs);
+      detailEl.querySelectorAll('.day-detail-row').forEach(row => {
+        row.addEventListener('click', () => {
+          detailEl.querySelectorAll('.day-detail-row').forEach(r => r.classList.remove('selected-row'));
+          row.classList.add('selected-row');
+          loadReplay(row.dataset.rid, row.dataset.rtype, row.dataset.playedAs);
         });
       });
       detailEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1076,6 +1093,220 @@
     const chessPanel = document.getElementById('stats-game-chess');
     if (chessPanel && !chessPanel.closest('.tab-panel.hidden')) loadHeatmapForType('chess');
   })();
+
+  /* ══════════════════════════════════════════
+     Version history (My fighters tab: a calendar of days and a card for the picked day)
+     ══════════════════════════════════════════ */
+  const _versionsLoadedFor = {};
+  const _versionsDataFor   = {};
+  const _versionStateFor   = {};
+  const VERSION_SOURCES    = { builder: 'Builder', file: 'File', restore: 'Restore' };
+
+  function versionDate(iso, withTime) {
+    const dt   = new Date(iso);
+    const date = dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    return withTime ? `${date} ${dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : date;
+  }
+
+  function loadVersionHistories() {
+    document.querySelectorAll('.vh-card').forEach(card => loadVersionsFor(card.dataset.fighter, card.dataset.url));
+  }
+
+  function loadVersionsFor(fid, url) {
+    if (_versionsLoadedFor[fid]) return;
+    _versionsLoadedFor[fid] = true;
+    const loadingEl = document.getElementById(`vh-${fid}-loading`);
+    fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then(data => {
+        _versionsDataFor[fid] = data;
+        if (loadingEl) loadingEl.classList.add('hidden');
+        const totalEl = document.getElementById(`vh-${fid}-total`);
+        const n = data.versions.length;
+        if (n === 0) {
+          document.getElementById(`vh-${fid}-empty`).classList.remove('hidden');
+          if (totalEl) totalEl.textContent = '0 versions';
+          return;
+        }
+        const last = data.versions[n - 1];
+        if (totalEl) totalEl.textContent =
+          `${n} version${n !== 1 ? 's' : ''}, last changed ${versionDate(last.created_at, false)}`;
+        document.getElementById(`vh-${fid}-container`).classList.remove('hidden');
+        renderVersionsFor(fid, data);
+      })
+      .catch(err => {
+        _versionsLoadedFor[fid] = false;
+        console.error(`[profile] loadVersions(${fid}) failed:`, err);
+        if (loadingEl) loadingEl.textContent = 'Failed to load version history.';
+      });
+  }
+
+  function dayKey(d) { return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+
+  /* The calendar: one square per day, Monday to Sunday down each column. */
+  function renderVersionsFor(fid, data) {
+    const grid = document.getElementById(`vh-${fid}-grid`);
+    if (!grid) return;
+    grid.innerHTML = '';
+    const byDay = {};
+    data.versions.forEach(v => {
+      const key = dayKey(new Date(v.created_at));
+      if (!byDay[key]) byDay[key] = [];
+      byDay[key].push(v);
+    });
+    const first = new Date(data.versions[0].created_at);
+    const lastVersion = new Date(data.versions[data.versions.length - 1].created_at);
+    const now = new Date();
+    const start = new Date(first.getFullYear(), first.getMonth(), first.getDate());
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    const end = new Date(Math.max(now, lastVersion));
+    const state = { byDay, days: [], selected: null, focus: 0 };
+    _versionStateFor[fid] = state;
+
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      const key = dayKey(day);
+      const n = (byDay[key] || []).length;
+      const label = `${versionDate(day, false)}: ${n ? `${n} version${n !== 1 ? 's' : ''}` : 'no versions'}`;
+      const cell = document.createElement('div');
+      cell.className = `heatmap-cell hm-${n === 0 ? 0 : Math.min(n + 1, 4)}`;
+      cell.tabIndex = -1;
+      cell.setAttribute('role', 'button');
+      cell.setAttribute('aria-pressed', 'false');
+      cell.setAttribute('aria-label', label);
+      grid.appendChild(cell);
+      const index = state.days.push({ key, day, cell }) - 1;
+      cell.addEventListener('mouseenter', e => showTooltipText(e, label));
+      cell.addEventListener('mouseleave', hideTooltip);
+      cell.addEventListener('click', () => selectVersionDay(fid, key, true));
+      cell.addEventListener('keydown', e => {
+        const step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[e.key];
+        if (step !== undefined) {
+          e.preventDefault();
+          const next = Math.max(0, Math.min(state.days.length - 1, index + step));
+          focusDay(state, next);
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectVersionDay(fid, key, true);
+        }
+      });
+    }
+
+    const latestKey = dayKey(lastVersion);
+    selectVersionDay(fid, latestKey, false);
+    const scroller = document.getElementById(`vh-${fid}-scroll`);
+    if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+  }
+
+  function focusDay(state, index) {
+    state.days[state.focus].cell.tabIndex = -1;
+    state.focus = index;
+    state.days[index].cell.tabIndex = 0;
+    state.days[index].cell.focus();
+  }
+
+  function selectVersionDay(fid, key, userClick) {
+    const state = _versionStateFor[fid];
+    if (!state) return;
+    state.selected = key;
+    state.days.forEach((d, i) => {
+      const on = d.key === key;
+      d.cell.classList.toggle('selected', on);
+      d.cell.setAttribute('aria-pressed', on ? 'true' : 'false');
+      d.cell.tabIndex = on ? 0 : -1;
+      if (on) state.focus = i;
+    });
+    const picked = state.days.find(d => d.key === key);
+    const versions = state.byDay[key] || [];
+    const n = versions.length;
+    const title = n
+      ? `${versionDate(picked.day, false)}: ${n} version${n !== 1 ? 's' : ''}`
+      : `${versionDate(picked.day, false)}: no versions saved`;
+    showVersionList(fid, title, versions, userClick);
+  }
+
+  function showAllVersions(fid) {
+    const state = _versionStateFor[fid];
+    const data = _versionsDataFor[fid];
+    if (!state || !data) return;
+    state.selected = null;
+    state.days.forEach(d => { d.cell.classList.remove('selected'); d.cell.setAttribute('aria-pressed', 'false'); });
+    const n = data.versions.length;
+    showVersionList(fid, `All versions (${n})`, data.versions, true);
+  }
+
+  /* The version history card: newest first, with the skills of each version. */
+  function showVersionList(fid, title, versions, scroll) {
+    const data = _versionsDataFor[fid];
+    document.getElementById(`vh-${fid}-title`).textContent = title;
+    const list = document.getElementById(`vh-${fid}-list`);
+    list.innerHTML = '';
+    if (!versions.length) {
+      const li = document.createElement('li');
+      li.className = 'sk-hint';
+      li.textContent = 'No version was saved on this day. Pick another day, or show all versions.';
+      list.appendChild(li);
+    }
+    versions.slice().sort((a, b) => b.number - a.number).forEach(v => {
+      const isCurrent = v.number === data.current;
+      const li = document.createElement('li');
+      li.className = 'vh-item';
+      const head = document.createElement('p');
+      head.className = 'text-sm font-semibold';
+      head.textContent = `Version ${v.number}${isCurrent ? ' (current)' : ''}, ${versionDate(v.created_at, true)}`;
+      const meta = document.createElement('p');
+      meta.className = 'sk-hint';
+      let source = VERSION_SOURCES[v.source] || v.source;
+      if (v.restored_from) source += `, same skills as version ${v.restored_from}`;
+      meta.textContent = `Source: ${source}`;
+      const skillsId = document.createElement('p');
+      skillsId.className = 'sk-hint';
+      skillsId.append('Skills ID: ');
+      const idCode = document.createElement('code');
+      idCode.textContent = v.skills_id;
+      skillsId.appendChild(idCode);
+      const skills = document.createElement('ul');
+      skills.className = 'sk-lines my-2';
+      v.skills.forEach(s => {
+        const item = document.createElement('li');
+        const text = document.createElement('span');
+        text.className = 'sk-line-text';
+        text.textContent = s.text;
+        const strength = document.createElement('span');
+        strength.className = 'sk-line-strength';
+        strength.textContent = ' ' + s.strength;
+        item.append(text, strength);
+        skills.appendChild(item);
+      });
+      if (!v.skills.length) {
+        const item = document.createElement('li');
+        item.className = 'sk-hint';
+        item.textContent = 'No skills.';
+        skills.appendChild(item);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'sk-row-actions';
+      const view = document.createElement('a');
+      view.className = 'agl-btn agl-btn--ghost';
+      view.href = v.view_url;
+      view.textContent = 'View';
+      actions.appendChild(view);
+      if (!isCurrent) {
+        const form = document.getElementById(`vh-${fid}-restore-form`).content.firstElementChild.cloneNode(true);
+        form.action = v.restore_url;
+        actions.appendChild(form);
+      }
+      li.append(head, meta, skillsId, skills, actions);
+      list.appendChild(li);
+    });
+    const detail = document.getElementById(`vh-${fid}-detail`);
+    detail.classList.remove('hidden');
+    if (scroll) detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  document.querySelectorAll('.vh-all-btn').forEach(btn => {
+    btn.addEventListener('click', () => showAllVersions(btn.dataset.fighter));
+  });
 
   /* ── Breakthrough board renderer (profile) ── */
   function parseBtFen(fen) {
@@ -1127,6 +1358,7 @@
 
   /* ── Chessground: single board for static + replay ── */
   let boardInstance = null;
+  let isrViewer = null;  // read-only Israelis / Israelis Hold'em board, used instead of Chessground
   let currentReplayGameType = 'chess';  // track which game type is being replayed
 
   function initBoard() {
@@ -1139,7 +1371,7 @@
       }
       return;
     }
-    if (boardInstance) return;  // already initialised
+    if (boardInstance || isrViewer) return;  // already initialised
     const el = document.getElementById('profileBoard');
     if (!el || !window.Chessground) return;
     console.log('[profile] Initialising Chessground board');
@@ -1170,6 +1402,15 @@
   const replayHeader  = document.getElementById('replayHeader');
 
   function renderReplayPos() {
+    if (isrViewer) {
+      if (!replayFens.length) return;
+      isrViewer.render(replayFens[replayIdx]);
+      replayNumEl.textContent = `${replayIdx} / ${replayFens.length - 1}`;
+      replayMovesEl.querySelectorAll('.replay-hl').forEach(e => e.classList.remove('replay-hl', 'text-brand', 'font-bold'));
+      const hl = replayIdx > 0 ? replayMovesEl.querySelector(`[data-mi="${replayIdx - 1}"]`) : null;
+      if (hl) { hl.classList.add('replay-hl', 'text-brand', 'font-bold'); hl.scrollIntoView({ block: 'nearest' }); }
+      return;
+    }
     if (currentReplayGameType === 'breakthrough') {
       const el = document.getElementById('profileBoard');
       if (!el || !replayFens.length) return;
@@ -1228,12 +1469,43 @@
       }
       replayMovesEl.appendChild(r);
     }
-    /* Click a move to jump */
-    replayMovesEl.addEventListener('click', e => {
-      const mi = e.target.dataset.mi;
-      if (mi !== undefined) { replayIdx = parseInt(mi) + 1; renderReplayPos(); }
-    });
   }
+
+  /* Israelis games: one line per recorded step, in the same list as chess moves. */
+  const ISR_NAMES = { w: 'White', b: 'Black' };
+  function isrEventLabel(ev) {
+    const p = ev.split(':');
+    if (p[0] === 'n') return `Deal ${p[1]}`;
+    const who = ISR_NAMES[p[1]];
+    if (!who) return ev;
+    if (p[0] === 'p') return `${who} plays (${p[2][0]},${p[2][1]})`;
+    if (p[0] === 'd') return `${who} takes (${p[2][0]},${p[2][1]})`;
+    if (p[0] === 'm') return `${who} ${p[2]}/${p[3]}`;
+    if (p[0] === 'x') return `${who} is done`;
+    return ev;
+  }
+
+  function buildIsrMoveList(events, result) {
+    replayMovesEl.innerHTML = '';
+    events.forEach((ev, i) => {
+      const row = document.createElement('div');
+      row.className = 'move-row cursor-pointer hover:text-brand';
+      row.dataset.mi = i;
+      row.textContent = `${i + 1}. ${isrEventLabel(ev)}`;
+      replayMovesEl.appendChild(row);
+    });
+    if (result) {
+      const r = document.createElement('div');
+      r.className = 'text-center py-1 font-semibold text-gray-300';
+      r.textContent = result;
+      replayMovesEl.appendChild(r);
+    }
+  }
+
+  replayMovesEl.addEventListener('click', e => {
+    const mi = e.target.dataset.mi;
+    if (mi !== undefined) { replayIdx = parseInt(mi) + 1; renderReplayPos(); }
+  });
 
   function esc(s) { const d = document.createElement('span'); d.textContent = s; return d.innerHTML; }
 
@@ -1249,18 +1521,29 @@
     } else {
       url = MATCH_MOVES_URL.replace('/0/', `/${replayId}/`);
     }
-    fetch(url)
+    fetch(`${url}?user=${encodeURIComponent(PROFILE_OWNER)}`)
       .then(r => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
       .then(data => {
+        /* Israelis games are replayed from server-built board snapshots */
+        if (!data.replay_data_url) return data;
+        return fetch(data.replay_data_url, { credentials: 'same-origin' })
+          .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+          .then(s => Object.assign(data, { fens: s.snapshots, moves: s.events.slice(1) }));
+      })
+      .then(data => {
         console.log('[profile] loadReplay: received', data.moves?.length, 'moves,', data.fens?.length, 'fens');
-        if ((data.game_type === 'israelis' || data.game_type === 'israelis_holdem') && data.replay_url) {
-          window.location.href = data.replay_url;
-          return;
-        }
+        const previousType = currentReplayGameType;
         currentReplayGameType = data.game_type || 'chess';
+        const isIsr = !!data.replay_data_url;
+        const boardEl = document.getElementById('profileBoard');
+        if (isrViewer || isIsr || previousType !== currentReplayGameType) {
+          if (isrViewer) { isrViewer.destroy(); isrViewer = null; }
+          if (boardInstance) { boardInstance.destroy(); boardInstance = null; }
+          boardEl.innerHTML = '';
+        }
         replayFens = data.fens || [];
         replayMoves = data.moves || [];
         replayUciMoves = currentReplayGameType === 'breakthrough' ? (data.moves || []) : [];
@@ -1274,24 +1557,33 @@
         const whiteName = data.white || '?';
         const blackName = data.black || '?';
         const dateStr = data.date ? ` — ${data.date}` : '';
-        const gameTypeBadge = currentReplayGameType === 'breakthrough' ? ' [Breakthrough]' : '';
+        const typeNames = { breakthrough: 'Breakthrough', israelis: 'Israelis', israelis_holdem: "Israelis Hold'em" };
+        const gameTypeBadge = typeNames[currentReplayGameType] ? ` [${typeNames[currentReplayGameType]}]` : '';
         replayHeader.textContent = `${whiteName} vs ${blackName}${dateStr}${gameTypeBadge}`;
 
-        if (currentReplayGameType === 'breakthrough') {
-          // Destroy Chessground instance if it exists — we need the raw element
-          if (boardInstance) {
-            boardInstance.destroy();
-            boardInstance = null;
-          }
+        if (isIsr) {
+          ISR_NAMES.w = whiteName;
+          ISR_NAMES.b = blackName;
+          const UI = currentReplayGameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI;
+          isrViewer = UI.create(boardEl, {
+            readOnly: true, orientation: replayUserColor === 'black' ? 'b' : 'w',
+            names: { w: whiteName, b: blackName },
+          });
+          buildIsrMoveList(replayMoves, data.result);
+        } else {
+          buildMoveList(replayMoves, data.result);
+          initBoard();  // ensure board is ready before first render
         }
-        buildMoveList(replayMoves, data.result);
-        initBoard();  // ensure board is ready before first render
         renderReplayPos();
-        /* Scroll board into view on mobile */
-        document.getElementById('profileBoard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        /* On small screens the board sits above the tabs, so bring it to the top */
+        const small = window.matchMedia('(max-width: 1023px)').matches;
+        boardEl.scrollIntoView({ behavior: 'smooth', block: small ? 'start' : 'nearest' });
       })
       .catch(err => {
         console.error('[profile] loadReplay failed:', err);
+        if (replaySection) replaySection.classList.remove('hidden');
+        replayHeader.textContent = 'Game';
+        replayMovesEl.textContent = 'This game could not be loaded.';
       });
   }
 

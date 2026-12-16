@@ -77,7 +77,7 @@
 {% block extra_js %}
 <script>
 function confirmDelete() {
-  if (confirm('Are you absolutely sure? This will PERMANENTLY delete your account, all stats, ELO history, match records, and uploaded AI files. This action cannot be undone.')) {
+  if (confirm('Are you absolutely sure? This will PERMANENTLY delete your account, your stats, your fighters and all their versions, and your skill files. Games you played stay in your opponents\' history, shown as "Deleted user". This action cannot be undone.')) {
     document.getElementById('deleteForm').submit();
   }
 }

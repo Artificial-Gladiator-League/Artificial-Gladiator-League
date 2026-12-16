@@ -1,4 +1,4 @@
-{# Progress and history, for the profile. Needs skill_progress (mine.progress_rows) and version_log (mine.version_history). #}
+{# Progress, for the profile. Needs skill_progress (mine.progress_rows). #}
 <div class="card" id="skill-progress">
   <h2 class="text-xl font-semibold">Games counted for tournaments</h2>
   <p class="text-sm text-gray-400">
@@ -19,36 +19,4 @@
     {% if row.source %}<p class="text-xs text-gray-500">Following your {% if row.source == 'file' %}skill file{% else %}built fighter{% endif %}.</p>{% endif %}
   </div>
   {% endfor %}
-</div>
-
-<div class="card" id="skill-version-log">
-  <h2 class="text-xl font-semibold">Version history</h2>
-  {% if version_log %}
-  <p class="text-sm text-gray-400">Every save is kept: your built fighters, your skill files and the ones that were replaced.</p>
-  <div class="overflow-x-auto">
-    <table class="w-full text-sm">
-      <thead>
-        <tr class="text-left text-gray-400">
-          <th scope="col" class="py-1 pr-3">Saved</th><th scope="col" class="py-1 pr-3">Game</th>
-          <th scope="col" class="py-1 pr-3">Kind</th><th scope="col" class="py-1 pr-3">Name</th>
-          <th scope="col" class="py-1 pr-3">Version</th><th scope="col" class="py-1 pr-3">Skills ID</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for item in version_log %}
-        <tr class="border-t border-gray-800">
-          <td class="py-1 pr-3">{{ item.version.created_at|date:"j M Y H:i" }}</td>
-          <td class="py-1 pr-3">{{ item.game_label }}</td>
-          <td class="py-1 pr-3">{% if item.source == 'file' %}Skill file{% else %}Built fighter{% endif %}{% if item.fighter.slot_key is None %} (replaced){% endif %}</td>
-          <td class="py-1 pr-3">{{ item.version.loadout.name }}</td>
-          <td class="py-1 pr-3"><a href="{% url 'skills:version' item.fighter.pk item.version.number %}?next=profile">v{{ item.version.number }}</a></td>
-          <td class="py-1 pr-3"><code>{{ item.key }}</code></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="text-sm text-gray-400">You have not saved a fighter yet. Build one or upload a skill file.</p>
-  {% endif %}
 </div>

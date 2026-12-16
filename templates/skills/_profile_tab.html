@@ -1,8 +1,7 @@
 {# The "My fighters" tab on the profile. Needs skill_groups. Everything posts to the /skills/ views and returns here. #}
 <div class="sk-profile">
   <p class="text-sm text-gray-400">
-    Your fighters. Edit and publish them here. Each page brings you back to this tab.
-    <a href="{% url 'skills:arena' %}">Arena</a> and <a href="{% url 'skills:challenges' %}">My challenges</a> are separate pages.
+    Your fighters. Edit them here. Each page brings you back to this tab. Versions are never deleted.
     <a href="{% url 'skills:guide' %}">How does this work?</a>
   </p>
 
@@ -21,21 +20,11 @@
       <div class="sk-pf-top">
         <h3 class="sk-pf-name" id="fighter-name-{{ row.fighter.pk }}">{{ row.fighter.name }}</h3>
         <ul class="sk-badges" aria-label="Status">
-          {% if row.fighter.publish_blocked %}
-          <li class="sk-badge sk-badge--warn">Publishing turned off by staff</li>
-          {% elif row.fighter.is_published %}
-          <li class="sk-badge sk-badge--on">Published</li>
-          {% else %}
-          <li class="sk-badge sk-badge--warn">Not published</li>
-          {% endif %}
-          <li class="sk-badge{% if row.fighter.accepts_challenges %} sk-badge--on{% endif %}">{% if row.fighter.accepts_challenges %}Accepts challenges{% else %}No challenges{% endif %}</li>
-          <li class="sk-badge{% if row.fighter.share_skills %} sk-badge--on{% endif %}">{% if row.fighter.share_skills %}Skills shared{% else %}Skills private{% endif %}</li>
           <li class="sk-badge{% if row.qualification.ok %} sk-badge--on{% endif %}" title="{{ row.qualification.reason }}">{{ row.qualification.label }}</li>
         </ul>
       </div>
-      <p class="sk-hint">Record: {% include "skills/_record.html" with fighter=row.fighter %}</p>
       <p class="sk-hint">Version {{ row.version.number }} (current), changed {{ row.fighter.updated_at|date:"j M Y" }}.
-        <a href="{% url 'skills:history' row.fighter.pk %}{{ nxt }}">Version history ({{ row.version_count }})</a></p>
+        <a href="{% url 'skills:history' row.fighter.pk %}{{ nxt }}">Full history page</a></p>
 
       <details class="sk-pf-skills">
         <summary>Skills in this version</summary>
@@ -46,11 +35,51 @@
         </ul>
       </details>
 
-      {% include "skills/_share.html" %}
+      {# Version calendar and version history card: one section. A day square fills the card below it. #}
+      <section class="vh-card space-y-3" id="vh-{{ row.fighter.pk }}-card" data-fighter="{{ row.fighter.pk }}" data-url="{% url 'skills:versions_json' row.fighter.pk %}" aria-label="Version history of {{ row.fighter.name }}">
+        <div class="card">
+          <div class="flex items-center justify-between mb-4">
+            <h4 class="text-sm uppercase tracking-widest text-gray-500 font-semibold">Version calendar</h4>
+            <span class="text-xs text-gray-500" id="vh-{{ row.fighter.pk }}-total">{{ row.version_count }} version{{ row.version_count|pluralize }}</span>
+          </div>
+          <div id="vh-{{ row.fighter.pk }}-loading" class="text-center py-6 text-sm text-gray-500">Loading version history…</div>
+          <div id="vh-{{ row.fighter.pk }}-container" class="hidden">
+            <div class="heatmap-scroll" id="vh-{{ row.fighter.pk }}-scroll">
+              <div id="vh-{{ row.fighter.pk }}-grid" class="heatmap-grid" role="group" aria-label="Days with saved versions"></div>
+            </div>
+            <div class="hm-legend">
+              <span>No versions</span>
+              <span class="hm-legend-cell hm-0"></span>
+              <span class="hm-legend-cell hm-2"></span>
+              <span class="hm-legend-cell hm-3"></span>
+              <span class="hm-legend-cell hm-4"></span>
+              <span>Several in a day</span>
+            </div>
+          </div>
+          <div id="vh-{{ row.fighter.pk }}-empty" class="hidden text-center py-6">
+            <p class="text-sm text-gray-500">No versions saved yet.</p>
+          </div>
+        </div>
+
+        <div id="vh-{{ row.fighter.pk }}-detail" class="card hidden">
+          <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
+            <h4 class="text-sm font-semibold text-gray-300" id="vh-{{ row.fighter.pk }}-title">Version history</h4>
+            <button type="button" class="agl-btn agl-btn--ghost vh-all-btn" data-fighter="{{ row.fighter.pk }}">Show all versions</button>
+          </div>
+          <ul class="vh-list" id="vh-{{ row.fighter.pk }}-list" aria-live="polite"></ul>
+        </div>
+
+        <template id="vh-{{ row.fighter.pk }}-restore-form">
+          <form method="post" action="">
+            {% csrf_token %}
+            <input type="hidden" name="return_to" value="profile">
+            <button type="submit" class="agl-btn agl-btn--card">Restore as new version</button>
+          </form>
+        </template>
+      </section>
 
       <div class="sk-row-actions">
         <a class="agl-btn agl-btn--card" href="{% url 'skills:edit' row.fighter.pk %}{{ nxt }}">Edit</a>
-        <a class="agl-btn agl-btn--ghost" href="{% url 'skills:delete' row.fighter.pk %}{{ nxt }}">Delete</a>
       </div>
     </article>
     {% empty %}
@@ -60,6 +89,4 @@
   {% endfor %}
 
   {% include "skills/_progress.html" %}
-
-  <p class="text-xs text-gray-500">Deleted fighters are not listed here. Their old replays and challenge results still open.</p>
 </div>

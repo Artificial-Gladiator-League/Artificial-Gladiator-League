@@ -60,6 +60,9 @@ def delete_guest_account(user_id: int) -> bool:
         if user_id in user_ids_in_ongoing_games():
             log.info("Guest account %s not deleted: ongoing game", user_id)
             return False
+        # Guest games are unrated and go with the guest (a registered account's games are kept instead).
+        from apps.games.models import Game
+        Game.objects.filter(Q(white=user) | Q(black=user)).delete()
         user.delete()
         log.info("Guest account %s deleted", user_id)
         return True

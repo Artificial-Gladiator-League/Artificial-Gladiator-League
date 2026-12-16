@@ -2,6 +2,8 @@ import chess
 from django.conf import settings
 from django.db import models
 
+from apps.users.deleted import get_deleted_user
+
 
 STARTING_FEN = chess.STARTING_FEN
 
@@ -38,21 +40,22 @@ class Game(models.Model):
     }
 
     # ── Players ─────────────────────────────────
+    # Erasing an account keeps the games it played: that side becomes the "Deleted user" (apps.users.deleted).
     white = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET(get_deleted_user),
         related_name="games_as_white",
         null=True, blank=True,
     )
     black = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET(get_deleted_user),
         related_name="games_as_black",
         null=True, blank=True,
     )
     winner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
+        on_delete=models.SET(get_deleted_user),
         null=True, blank=True,
         related_name="won_games",
     )

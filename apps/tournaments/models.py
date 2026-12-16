@@ -12,6 +12,7 @@ from .countries import (
 )
 from .countries import is_open_to_all as _open_to_all
 from .sensitive import validate_no_sensitive_data
+from apps.users.deleted import get_deleted_user
 
 
 class TournamentTerms(models.Model):
@@ -810,19 +811,20 @@ class Match(models.Model):
         default=0,
         help_text="Position within the round (0‑indexed) for bracket rendering.",
     )
+    # Erasing an account keeps the matches it played: that side becomes the "Deleted user" (apps.users.deleted).
     player1 = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET(get_deleted_user),
         related_name="tournament_matches_as_p1",
     )
     player2 = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        on_delete=models.SET(get_deleted_user),
         related_name="tournament_matches_as_p2",
     )
     winner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
+        on_delete=models.SET(get_deleted_user),
         null=True,
         blank=True,
         related_name="tournament_match_wins",

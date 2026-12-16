@@ -155,7 +155,7 @@
                 <svg class="h-3 w-3 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M19 9l-7 7-7-7"/></svg>
               </button>
             </div>
-            <div id="playDropdownMenu" class="lp-menu hidden absolute left-0 mt-1 w-52 bg-white dark:bg-surfaceLight border border-gray-200 dark:border-borderDark rounded-xl shadow-xl py-1.5 z-50">
+            <div id="playDropdownMenu" class="lp-menu hidden absolute left-0 mt-1 w-82 bg-white dark:bg-surfaceLight border border-gray-200 dark:border-borderDark rounded-xl shadow-xl py-1.5 z-50">
               <button type="button" id="navCreateLobbyBtn" class="flex items-center gap-2 px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-surface transition w-full text-left cursor-pointer">
                 <span></span> Gladiate in Lobby Game
               </button>
@@ -167,7 +167,7 @@
               </a>
               {% if not user.is_authenticated or user.is_instant_guest %}
               <a href="{% url 'games:experimental' %}" class="flex items-center gap-2 px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-surface transition">
-                <span>  </span> Experimental Games
+                <span>  </span> Hatzar Grutaot - Experimental Games
               </a>
               {% endif %}
             </div>
@@ -282,7 +282,7 @@
       <a href="{% url 'tournaments:list' %}" class="block nav-link py-2.5 px-3 pl-6 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Arena Tournament</a>
       <a href="{% url 'games:shiri' %}" class="block nav-link{% if request.resolver_match.view_name == 'games:shiri' %} active{% endif %} py-2.5 px-3 pl-6 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Playing against ShiRi</a>
             {% if not user.is_authenticated or user.is_instant_guest %}
-            <a href="{% url 'games:experimental' %}" class="block nav-link{% if request.resolver_match.view_name == 'games:experimental' %} active{% endif %} py-2.5 px-3 pl-6 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Experimental Games</a>
+            <a href="{% url 'games:experimental' %}" class="block nav-link{% if request.resolver_match.view_name == 'games:experimental' %} active{% endif %} py-2.5 px-3 pl-6 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Hatzar Grutaot - Experimental Games</a>
             {% endif %}
       <a href="{% url 'core:leaderboard' %}" class="block nav-link{% if request.resolver_match.view_name == 'core:leaderboard' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Leaderboards</a>
       <a href="{% url 'forum:category_list' %}" class="block nav-link{% if request.resolver_match.app_name == 'forum' %} active{% endif %} py-2.5 px-3 rounded-lg hover:bg-gray-50 dark:hover:bg-surfaceLight">Forum</a>
@@ -411,7 +411,7 @@
     <div class="play-sheet-backdrop" data-play-sheet-close></div>
     <div class="play-sheet-panel">
       <div class="flex items-center justify-between gap-3 mb-3">
-        <h2 id="playSheetTitle" class="text-base font-bold">Experimental games</h2>
+        <h2 id="playSheetTitle" class="text-base font-bold">Hatzar Grutaot - Experimental games</h2>
         <button type="button" class="play-sheet-x" data-play-sheet-close aria-label="Close">
           <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
         </button>

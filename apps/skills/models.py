@@ -2,12 +2,22 @@ from django.conf import settings
 from django.db import models
 
 
+class FighterQuerySet(models.QuerySet):
+    def delete(self):
+        raise ValueError("Fighters are deleted softly (is_deleted). Only erasing the owner's account removes them.")
+
+
 class SkillFighter(models.Model):
     """A saved fighter. The skills themselves live in its versions, which are never changed.
 
     Deleting is soft: the row stays (with ``is_deleted``) so versions and old matches stay intact.
+    ``delete()`` and the queryset ``delete()`` raise, because a hard delete would take the versions with it.
+    The one allowed hard delete is the database cascade when the owner's account is erased (``user.delete()``),
+    which removes all of that user's fighters, including soft-deleted ones, and their versions.
     The record here is separate from the existing ratings.
     """
+
+    objects = FighterQuerySet.as_manager()
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="skill_fighters")
     game = models.CharField(max_length=20)
@@ -41,6 +51,9 @@ class SkillFighter(models.Model):
     def __str__(self):
         return f"{self.name} ({self.game})"
 
+    def delete(self, *args, **kwargs):
+        raise ValueError("Fighters are deleted softly (is_deleted). Only erasing the owner's account removes them.")
+
     @staticmethod
     def make_slot_key(owner_id: int, game: str, source: str) -> str:
         return f"{owner_id}:{game}:{source}"
@@ -53,14 +66,36 @@ class SkillFighter(models.Model):
         return self.wins + self.losses + self.draws
 
 
+class VersionQuerySet(models.QuerySet):
+    """Versions are permanent: no bulk delete, and the skills and the number never change."""
+
+    LOCKED_FIELDS = ("loadout", "number")
+
+    def delete(self):
+        raise ValueError("Fighter versions are permanent and cannot be deleted.")
+
+    def update(self, **kwargs):
+        locked = [name for name in self.LOCKED_FIELDS if name in kwargs]
+        if locked:
+            raise ValueError(f"A saved fighter version cannot be changed ({', '.join(locked)}). "
+                             "Save a new version instead.")
+        return super().update(**kwargs)
+
+
 class SkillFighterVersion(models.Model):
-    """One saved version of a fighter. Never edited after it is created."""
+    """One saved version of a fighter. Never edited and never deleted by a user.
+
+    ``delete()`` and the queryset ``delete()`` raise. The only way a version goes away is the database cascade
+    when the owner's whole account is erased (GDPR); deleting a fighter is soft and keeps every version.
+    """
 
     fighter = models.ForeignKey(SkillFighter, on_delete=models.CASCADE, related_name="versions")
     number = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
     loadout = models.JSONField(help_text="The normalized fighter.")
     sha256 = models.CharField(max_length=64, help_text="SHA-256 of the normalized loadout, set by the server.")
+
+    objects = VersionQuerySet.as_manager()
 
     class Meta:
         ordering = ["fighter_id", "number"]
@@ -72,6 +107,9 @@ class SkillFighterVersion(models.Model):
         if not self._state.adding:
             raise ValueError("A saved fighter version cannot be changed. Save a new version instead.")
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("A fighter version is permanent and cannot be deleted.")
 
     def __str__(self):
         return f"{self.fighter.name} v{self.number}"

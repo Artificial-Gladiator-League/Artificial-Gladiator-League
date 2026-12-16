@@ -44,8 +44,9 @@ class LobbyFighterGateTests(TestCase):
     def test_the_only_fighter_is_selected_and_pinned_to_the_hosts_side(self):
         for source in ("built", "file"):
             Game.objects.all().delete()
+            from django.db.models import QuerySet
             from apps.skills.models import SkillFighter
-            SkillFighter.objects.all().delete()
+            QuerySet.delete(SkillFighter.objects.all())     # SkillFighter's own delete() is refused on purpose
             version = give_fighter(self.host, "chess", source)
             response = self.create(self.host)
             self.assertEqual(response.status_code, 200, response.content)

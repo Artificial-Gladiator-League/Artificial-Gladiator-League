@@ -10,7 +10,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from apps.skills import fighters
-from apps.skills.tests.test_arena import ArenaTestCase
+from apps.skills.tests.support import PastChallengeTestCase
 from apps.skills.tests.test_fighters import loadout
 from apps.skills.tests.test_views import visible_text
 
@@ -51,17 +51,16 @@ class HomeBoardTests(TestCase):
             self.assertNotContains(response, gone)
 
 
-class NoCodePagesWordsTests(ArenaTestCase):
+class NoCodePagesWordsTests(PastChallengeTestCase):
     """No "endpoint", "repo", "JSON" or "hash" on the no-code pages. The upload drop zone is the one
     place a technical word is needed, and it explains it in plain words."""
 
     def test_pages_are_free_of_banned_words(self):
         fighters.save_version(self.mine, loadout(name="Queen Hunter Two", weight=-4), editor=self.owner)
-        self.open_up(self.theirs, share=True)
         match = self.challenge_and_run()
         pk = self.mine.pk
-        urls = ["/skills/", "/skills/new/", "/skills/new/?tab=ai", "/skills/new/?tab=upload", "/skills/arena/",
-                "/skills/challenges/", f"/skills/{pk}/edit/", f"/skills/{pk}/delete/", f"/skills/{pk}/history/",
+        urls = ["/skills/", "/skills/new/", "/skills/new/?tab=ai", "/skills/new/?tab=upload",
+                f"/skills/{pk}/edit/", f"/skills/{pk}/history/",
                 f"/skills/{pk}/versions/1/", f"/skills/match/{match.pk}/"]
         for url in urls:
             text = visible_text(self.owner_client.get(url), skip_drop_zone=True)
@@ -109,7 +108,7 @@ class HowItWorksSectionTests(TestCase):
             self.assertIn(title, path)
             self.assertEqual(len(re.findall(r'<li class="agl-step', path)), 3, name)
         no_code = self.text(self.path(section, "howNoCode"))
-        for step in ("Build", "Watch", "Improve and compete"):
+        for step in ("Build", "Watch", "Improve"):
             self.assertIn(step, no_code)
 
     def test_each_path_ends_with_a_button_to_the_right_place(self):
@@ -138,7 +137,7 @@ class HowItWorksSectionTests(TestCase):
     def test_every_picture_exists_and_has_alt_text(self):
         section = self.section()
         files = re.findall(r'(?:src|srcset)="([^"]+\.webp)"', section)
-        self.assertEqual(len(files), 6)   # per step: a desktop file (source) and a phone file (img)
+        self.assertEqual(len(files), 4)   # per picture: a desktop file (source) and a phone file (img)
         for url in files:
             found = finders.find(url.replace(settings.STATIC_URL, "", 1))
             self.assertTrue(found, url)
@@ -150,4 +149,4 @@ class HowItWorksSectionTests(TestCase):
         for tag in svgs:
             self.assertIn('role="img"', tag)
             self.assertRegex(tag, r'aria-label="[^"]{20,}"')
-        self.assertEqual(section.count("<figcaption>"), 6)
+        self.assertEqual(section.count("<figcaption>"), 5)

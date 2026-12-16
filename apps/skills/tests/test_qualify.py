@@ -15,7 +15,7 @@ from apps.skills.locks import lock_for
 from apps.skills.models import (SkillFighter, SkillFighterVersion, SkillMatch, SkillQualification,
                                 SkillQualificationReset, SkillQualifiedFight)
 from apps.skills.service import run_match_now
-from apps.skills.tests.test_arena import THEIRS, ArenaTestCase
+from apps.skills.tests.support import THEIRS, PastChallengeTestCase
 from apps.skills.tests.test_fighters import SkillsTestCase
 from apps.skills.tests.test_views import CHESS_FIGHTER, visible_text
 from apps.skills.validation import validate_loadout
@@ -62,9 +62,8 @@ class SkillsKeyTests(SkillsTestCase):
                                                                            {"rule": "give_check", "weight": 1})))
 
 
-@override_settings(SKILLS_RATE_LIMITS={"challenge": "500/h", "challenge_target": "500/h"},
-                   SKILLS_RECORD_PAIR_DAILY_LIMIT=100)
-class QualifyTestCase(ArenaTestCase):
+@override_settings(SKILLS_RECORD_PAIR_DAILY_LIMIT=100)
+class QualifyTestCase(PastChallengeTestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
@@ -82,10 +81,7 @@ class QualifyTestCase(ArenaTestCase):
             self.clients[user.pk].force_login(user)
 
     def fight(self, mine, target):
-        target.refresh_from_db()
-        if not target.is_published:
-            self.open_up(target)
-        return self.challenge_and_run(client=self.clients[mine.owner_id], mine=mine, target=target)
+        return self.challenge_and_run(mine=mine, target=target)
 
     def newest(self, fighter):
         return fighter.versions.order_by("-number").first()
@@ -121,7 +117,6 @@ class CountingTests(QualifyTestCase):
         self.assertEqual(self.row(self.theirs).fight_log.get().opponent_owner_id, self.owner.pk)
 
     def test_a_failed_fight_does_not_count(self):
-        self.open_up(self.theirs)
         self.challenge()
         with mock.patch("apps.skills.service.play_match", side_effect=RuntimeError("boom")):
             self.assertEqual(run_match_now(SkillMatch.objects.latest("pk").pk).status, Status.FAILED)
@@ -393,5 +388,7 @@ class OwnerPagesTests(QualifyTestCase):
         self.assertIn("Games counted for tournaments", page)
         self.assertIn("0/30 rated games", page)
         self.assertIn("Version history", page)
-        self.assertIn("v2", page)
+        self.assertNotIn("Every save is kept", page)
+        versions = client.get(f"/skills/{self.mine.pk}/versions.json").json()["versions"]
+        self.assertEqual([len(v["skills_id"]) for v in versions], [12, 12])
         self.assertIn("Skills changed", page)

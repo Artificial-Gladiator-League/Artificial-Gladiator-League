@@ -1,9 +1,9 @@
-"""My fighters on the profile page: who sees it, version history, restore, delete, and old replays."""
+"""My fighters on the profile page: who sees it, version history, restore, and old replays."""
 from django.test import Client, override_settings
 
 from apps.skills import fighters
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillMatch
-from apps.skills.tests.test_arena import ArenaTestCase, CHALLENGES
+from apps.skills.tests.support import PastChallengeTestCase
 from apps.skills.tests.test_fighters import loadout
 from apps.skills.tests.test_fights import page_url, status_url
 from apps.skills.tests.test_views import form, visible_text
@@ -19,7 +19,7 @@ def versions_of(fighter):
                 .values_list("number", "loadout", "sha256", "created_at"))
 
 
-class ProfileFightersTests(ArenaTestCase):
+class ProfileFightersTests(PastChallengeTestCase):
     def setUp(self):
         super().setUp()
         self.give_name(self.owner, "Gladiator Owl")     # a real account without a name is sent to choose one first
@@ -46,16 +46,9 @@ class ProfileFightersTests(ArenaTestCase):
             self.assertEqual([g["game"] for g in groups], ["chess", "breakthrough"])
             self.assertEqual([r["fighter"] for r in groups[0]["rows"]], [self.mine])
             self.assertEqual([r["fighter"] for r in groups[1]["rows"]], [bt])
-            self.assertContains(page, "Not published")
-            self.assertContains(page, "No challenges")
-            self.assertContains(page, "Skills private")
-            self.assertContains(page, "0 wins, 0 losses, 0 draws")
-
-            self.open_up(self.mine, share=True)
-            page = self.owner_client.get(PROFILE)
-            self.assertContains(page, "Published")
-            self.assertContains(page, "Accepts challenges")
-            self.assertContains(page, "Skills shared")
+            self.assertContains(page, "Wall Builder")
+            for gone in ("Publish", "Challenge", "Delete", "Accepts challenges", "Skills shared"):
+                self.assertNotContains(page, gone)
 
     def test_a_game_with_no_fighters_still_offers_build_and_upload(self):
         with override_settings(SKILLS_ENABLED_GAMES=["chess", "breakthrough"]):
@@ -70,7 +63,7 @@ class ProfileFightersTests(ArenaTestCase):
 
     def test_names_are_escaped_in_the_profile_section_and_history(self):
         SkillFighter.objects.filter(pk=self.mine.pk).update(name="<script>alert(1)</script>")
-        for url in (PROFILE, f"/skills/{self.mine.pk}/history/", f"/skills/{self.mine.pk}/delete/{NEXT}"):
+        for url in (PROFILE, f"/skills/{self.mine.pk}/history/"):
             body = self.owner_client.get(url).content.decode()
             self.assertNotIn("<script>alert(1)</script>", body, url)
             self.assertIn("&lt;script&gt;alert(1)", body, url)
@@ -78,13 +71,6 @@ class ProfileFightersTests(ArenaTestCase):
     def test_actions_from_the_profile_come_back_to_the_profile_tab(self):
         self.give_name(self.owner, "Renamed")      # a saved fighter always takes its owner's gladiator name
         pk = self.mine.pk
-        publish = self.owner_client.post(f"/skills/{pk}/sharing/", {"action": "publish", "next": "profile"})
-        self.assertRedirects(publish, PROFILE_TAB, fetch_redirect_response=False)
-        self.assertTrue(SkillFighter.objects.get(pk=pk).is_published)
-        # The same switch from /skills/ still returns to /skills/.
-        plain = self.owner_client.post(f"/skills/{pk}/sharing/", {"action": "unpublish"})
-        self.assertRedirects(plain, f"/skills/#fighter-{pk}", fetch_redirect_response=False)
-
         edit = self.owner_client.post(f"/skills/{pk}/edit/{NEXT}", form(name="Renamed"))
         self.assertRedirects(edit, PROFILE_TAB, fetch_redirect_response=False)
         self.assertEqual(SkillFighter.objects.get(pk=pk).name, "Renamed")
@@ -92,16 +78,16 @@ class ProfileFightersTests(ArenaTestCase):
                              fetch_redirect_response=False)
 
         # Only the profile tab is a valid way back, so ?next= cannot send anyone elsewhere.
-        evil = self.owner_client.post(f"/skills/{pk}/sharing/", {"action": "publish", "next": "https://evil.example/"})
-        self.assertEqual(evil["Location"], f"/skills/#fighter-{pk}")
+        evil = self.owner_client.post(f"/skills/{pk}/edit/", {**form(name="Renamed"), "next": "https://evil.example/"})
+        self.assertEqual(evil["Location"], "/skills/")
 
     def test_the_profile_buttons_point_at_the_existing_skills_pages(self):
         page = self.owner_client.get(PROFILE).content.decode()
         pk = self.mine.pk
-        for url in (f"/skills/{pk}/edit/{NEXT}", f"/skills/{pk}/delete/{NEXT}", f"/skills/{pk}/history/{NEXT}",
-                    f"/skills/{pk}/sharing/"):
+        for url in (f"/skills/{pk}/edit/{NEXT}", f"/skills/{pk}/history/{NEXT}"):
             self.assertIn(f'"{url}"', page)
-        self.assertIn('name="next" value="profile"', page)
+        for url in (f"/skills/{pk}/delete/", f"/skills/{pk}/sharing/"):
+            self.assertNotIn(url, page)
 
     def test_the_old_my_fighters_page_still_works_and_links_to_the_history(self):
         page = self.owner_client.get("/skills/")
@@ -111,7 +97,7 @@ class ProfileFightersTests(ArenaTestCase):
         self.assertNotContains(page, 'name="next"')
 
 
-class VersionHistoryTests(ArenaTestCase):
+class VersionHistoryTests(PastChallengeTestCase):
     def setUp(self):
         super().setUp()
         self.give_name(self.owner, "Queen Hunter")      # a restored version takes the owner's gladiator name
@@ -206,25 +192,22 @@ class VersionHistoryTests(ArenaTestCase):
             self.assertContains(again, "saving too quickly")
         self.assertEqual(len(versions_of(self.mine)), 4)
 
-    def test_a_deleted_fighters_history_is_closed(self):
-        fighters.delete_fighter(self.mine, user=self.owner)
+    def test_the_history_of_a_fighter_deleted_before_is_closed(self):
+        SkillFighter.objects.filter(pk=self.mine.pk).update(is_deleted=True)
         for url in (self.url, f"/skills/{self.mine.pk}/versions/1/"):
             self.assertEqual(self.owner_client.get(url).status_code, 404, url)
         self.assertEqual(self.owner_client.post(f"/skills/{self.mine.pk}/versions/1/restore/").status_code, 404)
         self.assertEqual(len(versions_of(self.mine)), 3)
 
 
-class OwnershipOnEveryActionTests(ArenaTestCase):
+class OwnershipOnEveryActionTests(PastChallengeTestCase):
     def test_another_user_gets_a_404_and_changes_nothing_on_every_action(self):
         pk = self.mine.pk
         before_fighter = SkillFighter.objects.filter(pk=pk).values().get()
         before_versions = versions_of(self.mine)
         actions = [
-            ("post", f"/skills/{pk}/sharing/{NEXT}", {"action": "publish", "next": "profile"}),
             ("get", f"/skills/{pk}/edit/{NEXT}", None),
             ("post", f"/skills/{pk}/edit/{NEXT}", form(name="Hijacked")),
-            ("get", f"/skills/{pk}/delete/{NEXT}", None),
-            ("post", f"/skills/{pk}/delete/{NEXT}", {}),
             ("get", f"/skills/{pk}/history/{NEXT}", None),
             ("get", f"/skills/{pk}/versions/1/{NEXT}", None),
             ("post", f"/skills/{pk}/versions/1/restore/{NEXT}", {}),
@@ -237,34 +220,11 @@ class OwnershipOnEveryActionTests(ArenaTestCase):
         self.assertFalse(SkillMatch.objects.exists())
 
 
-class DeleteFromTheProfileTests(ArenaTestCase):
-    def setUp(self):
-        super().setUp()
-        self.give_name(self.owner, "Gladiator Owl")     # a real account without a name is sent to choose one first
-
-    def test_delete_asks_first_and_then_the_fighter_leaves_the_list(self):
-        pk = self.mine.pk
-        confirm = self.owner_client.get(f"/skills/{pk}/delete/{NEXT}")
-        self.assertContains(confirm, "Delete Queen Hunter?")
-        self.assertContains(confirm, f'action="/skills/{pk}/delete/{NEXT}"')
-        self.assertContains(confirm, f'href="{PROFILE_TAB}"')  # "Keep it" returns to the profile
-        self.assertFalse(SkillFighter.objects.get(pk=pk).is_deleted)  # opening the page deletes nothing
-
-        done = self.owner_client.post(f"/skills/{pk}/delete/{NEXT}")
-        self.assertRedirects(done, PROFILE_TAB, fetch_redirect_response=False)
-        self.assertTrue(SkillFighter.objects.get(pk=pk).is_deleted)
-        page = self.owner_client.get(PROFILE_TAB)
-        self.assertNotIn("Queen Hunter", [r["fighter"].name for g in page.context["skill_groups"] for r in g["rows"]])
-        self.assertContains(page, "Deleted fighters are not listed here")
-        self.assertNotContains(self.owner_client.get("/skills/"), 'id="fighter-%d"' % pk)
-
-    def test_old_replays_and_challenge_results_still_open_after_either_fighter_is_deleted(self):
+class OldChallengeReplayTests(PastChallengeTestCase):
+    def test_old_challenge_replays_open_for_both_owners_even_if_a_fighter_was_soft_deleted_before(self):
         match = self.challenge_and_run()
         self.assertEqual(match.status, SkillMatch.Status.FINISHED)
-
-        self.owner_client.post(f"/skills/{self.mine.pk}/delete/{NEXT}")
-        fighters.delete_fighter(self.theirs, user=self.other)
-        self.assertTrue(SkillFighter.objects.get(pk=self.mine.pk).is_deleted)
+        SkillFighter.objects.filter(pk__in=[self.mine.pk, self.theirs.pk]).update(is_deleted=True, slot_key=None)
 
         for client in (self.owner_client, self.other_client):
             self.assertEqual(client.get(page_url(match)).status_code, 200)
@@ -273,18 +233,4 @@ class DeleteFromTheProfileTests(ArenaTestCase):
             self.assertTrue(body["replay"]["moves"])
             names = [f["name"] for f in body["replay"]["fighters"]]
             self.assertEqual(sorted(names), ["Queen Hunter", "Rook Roller"])
-            listing = client.get(CHALLENGES)
-            self.assertContains(listing, "Watch the replay")
-            self.assertContains(listing, page_url(match))
-        self.assertContains(self.owner_client.get(CHALLENGES), "You deleted Queen Hunter")
-        self.assertContains(self.owner_client.get(CHALLENGES), "Rook Roller was deleted by its owner")
-        self.assertContains(self.other_client.get(CHALLENGES), "You deleted Rook Roller")
-        # A deleted fighter cannot be fought or edited any more, but its record of the match is kept.
         self.assertEqual(self.owner_client.get(f"/skills/{self.mine.pk}/edit/").status_code, 404)
-
-    def test_a_deleted_fighter_cannot_be_challenged(self):
-        self.open_up(self.theirs)
-        fighters.delete_fighter(self.theirs, user=self.other)
-        response, _ = self.challenge()
-        self.assertNotEqual(response.status_code, 302)
-        self.assertFalse(SkillMatch.objects.exists())

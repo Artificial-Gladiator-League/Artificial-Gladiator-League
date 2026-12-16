@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from django.db.models import Prefetch
 
-from apps.skills import builder, conf, fighters, qualify, registry
+from apps.skills import builder, fighters, qualify, registry
 from apps.skills.models import SkillFighter, SkillFighterVersion
 
 SUMMARY_SKILLS = 3
@@ -48,16 +48,35 @@ def version_summary(loadout: dict) -> dict:
     return {"lines": skills[:SUMMARY_SKILLS], "more": max(0, len(skills) - SUMMARY_SKILLS), "total": len(skills)}
 
 
-def history(fighter: SkillFighter, limit: int = 100) -> tuple[list[dict], bool]:
-    """The newest ``limit`` versions, newest first, and whether older ones were left out.
+def history(fighter: SkillFighter, versions=None) -> list[dict]:
+    """Every version of the fighter, newest first (or just ``versions``, one page of them).
 
     A row's ``qualification`` is the owner's count if that version is the one that plays (the counter only counts
     for its own content), so an older version with other skills shows 0."""
-    versions = list(fighter.versions.order_by("-number")[:limit + 1])
-    rows = [{"version": v, "summary": version_summary(v.loadout), "name": v.loadout["name"],
+    if versions is None:
+        versions = fighter.versions.order_by("-number")
+    return [{"version": v, "summary": version_summary(v.loadout), "name": v.loadout["name"],
              "qualification": qualify.standing_of_version(fighter.owner, v), "source": fighter.source}
-            for v in versions[:limit]]
-    return rows, len(versions) > limit
+            for v in versions]
+
+
+def version_timeline(fighter: SkillFighter) -> list[dict]:
+    """Every version, oldest first, for the profile's version history card.
+
+    ``source`` is "builder" or "file" (where the fighter comes from), or "restore" when the skills match an
+    earlier version: ``restored_from`` is the first version that had them."""
+    own = "file" if fighter.source == SkillFighter.Source.FILE else "builder"
+    first_seen: dict[str, int] = {}
+    rows = []
+    for v in fighter.versions.order_by("number"):
+        key = qualify.skills_key(v.loadout)
+        earlier = first_seen.setdefault(key, v.number)
+        rows.append({"number": v.number, "created_at": v.created_at.isoformat(), "name": v.loadout["name"],
+                     "source": "restore" if earlier != v.number else own,
+                     "restored_from": earlier if earlier != v.number else None,
+                     "skills_id": key[:12],
+                     "skills": builder.describe_loadout(v.loadout)})
+    return rows
 
 
 def progress_rows(user) -> list[dict]:
@@ -69,13 +88,3 @@ def progress_rows(user) -> list[dict]:
         rows.append({"game": code, "label": label, "standing": standing,
                      "source": counter.source if counter else "", "has_fighter": bool(fighters.list_fighters(user, code))})
     return rows
-
-
-def version_history(user) -> list[dict]:
-    """Every saved version of every fighter the user has ever had (built fighters, skill files and replaced
-    fighters), newest first: game, source, content hash and time. Versions are permanent records."""
-    versions = (SkillFighterVersion.objects.filter(fighter__owner=user, fighter__game__in=conf.enabled_games())
-                .select_related("fighter").order_by("-created_at", "-pk")[:200])
-    return [{"version": v, "fighter": v.fighter, "game_label": registry.GAME_LABELS[v.fighter.game],
-             "source": v.fighter.source, "hash": v.sha256[:12], "key": qualify.skills_key(v.loadout)[:12]}
-            for v in versions]

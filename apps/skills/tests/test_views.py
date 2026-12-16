@@ -62,8 +62,7 @@ class PagesTests(ViewTestCase):
     def test_pages_use_no_json_wording_outside_the_upload_drop_zone(self):
         self.sign_in()
         fighter = self.make()
-        for url in (NEW, f"{NEW}?tab=ai", f"{NEW}?tab=upload", LIST, f"/skills/{fighter.pk}/edit/",
-                    f"/skills/{fighter.pk}/delete/"):
+        for url in (NEW, f"{NEW}?tab=ai", f"{NEW}?tab=upload", LIST, f"/skills/{fighter.pk}/edit/"):
             text = visible_text(self.client.get(url), skip_drop_zone=True)
             self.assertNotIn("json", text.lower(), url)
             self.assertNotIn("capture_value", text, url)
@@ -86,13 +85,10 @@ class PagesTests(ViewTestCase):
         self.sign_in()
         fighter = self.make()
         SkillFighter.objects.filter(pk=fighter.pk).update(name="<script>alert(1)</script>")
-        for url in (LIST, f"/skills/{fighter.pk}/delete/"):
+        for url in (LIST, f"/skills/{fighter.pk}/edit/"):
             body = self.client.get(url).content.decode()
             self.assertNotIn("<script>alert(1)</script>", body, url)
             self.assertIn("&lt;script&gt;alert(1)", body, url)
-        body = self.client.post(f"/skills/{fighter.pk}/delete/", follow=True).content.decode()
-        self.assertNotIn("<script>alert(1)</script>", body)
-        self.assertIn("Deleted &lt;script&gt;", body)
 
 
 class SaveAndEditTests(ViewTestCase):
@@ -149,46 +145,29 @@ class SaveAndEditTests(ViewTestCase):
         self.assertEqual([v.number for v in fighter.versions.all()], [1, 2, 3])
         self.assertEqual(fighter.versions.get(number=1).loadout["name"], "Queen Hunter")   # history is not rewritten
 
-    def test_other_users_cannot_edit_or_delete(self):
+    def test_other_users_cannot_edit(self):
         fighter = self.make()
         self.sign_in(self.other)
-        for url in (f"/skills/{fighter.pk}/edit/", f"/skills/{fighter.pk}/delete/"):
-            self.assertEqual(self.client.get(url).status_code, 404, url)
+        self.assertEqual(self.client.get(f"/skills/{fighter.pk}/edit/").status_code, 404)
         self.assertEqual(self.client.post(f"/skills/{fighter.pk}/edit/", form(name="Stolen")).status_code, 404)
-        self.assertEqual(self.client.post(f"/skills/{fighter.pk}/delete/").status_code, 404)
         fighter.refresh_from_db()
         self.assertEqual((fighter.name, fighter.is_deleted, fighter.versions.count()), ("Queen Hunter", False, 1))
 
-    def test_visitors_cannot_edit_or_delete(self):
+    def test_visitors_cannot_edit(self):
         fighter = self.make()
-        self.assertEqual(self.client.post(f"/skills/{fighter.pk}/delete/").status_code, 302)
         self.assertEqual(self.client.get(f"/skills/{fighter.pk}/edit/").status_code, 302)
         fighter.refresh_from_db()
         self.assertFalse(fighter.is_deleted)
-
-    def test_delete_asks_first_and_then_soft_deletes(self):
-        self.sign_in()
-        fighter = self.make()
-        confirm = self.client.get(f"/skills/{fighter.pk}/delete/")
-        self.assertContains(confirm, "Delete Queen Hunter?")
-        fighter.refresh_from_db()
-        self.assertFalse(fighter.is_deleted)
-        self.assertRedirects(self.client.post(f"/skills/{fighter.pk}/delete/"), LIST)
-        fighter.refresh_from_db()
-        self.assertTrue(fighter.is_deleted)
-        self.assertEqual(fighter.versions.count(), 1)
-        self.assertNotContains(self.client.get(LIST), "Queen Hunter")
-        self.assertEqual(self.client.get(f"/skills/{fighter.pk}/edit/").status_code, 404)
 
     def test_every_form_needs_its_csrf_token(self):
         fighter = self.make()
         strict = Client(enforce_csrf_checks=True)
         strict.force_login(self.owner)
-        for url in (NEW, "/skills/ai/", "/skills/upload/", f"/skills/{fighter.pk}/edit/", f"/skills/{fighter.pk}/delete/"):
+        for url in (NEW, "/skills/ai/", "/skills/upload/", f"/skills/{fighter.pk}/edit/"):
             self.assertEqual(strict.post(url, form()).status_code, 403, url)
         self.assertEqual(SkillFighter.objects.count(), 1)
         self.assertFalse(SkillFighter.objects.get().is_deleted)
-        for url in (NEW, f"/skills/{fighter.pk}/edit/", f"/skills/{fighter.pk}/delete/"):
+        for url in (NEW, f"/skills/{fighter.pk}/edit/"):
             self.assertContains(strict.get(url), "csrfmiddlewaretoken", msg_prefix=url)
         self.assertContains(strict.get(f"{NEW}?tab=ai"), 'action="/skills/ai/"')
 
@@ -210,12 +189,11 @@ class DisabledGameTests(ViewTestCase):
         self.assertContains(self.client.post("/skills/upload/", {"file": upload}),
                             "This game is not open yet", status_code=400)
 
-    def test_a_fighter_whose_game_was_switched_off_cannot_be_edited_or_deleted(self):
+    def test_a_fighter_whose_game_was_switched_off_cannot_be_edited(self):
         self.sign_in()
         with override_settings(SKILLS_ENABLED_GAMES=["chess", "breakthrough"]):
             fighter, _ = fighters.create_fighter(self.owner, loadout(game="breakthrough"))
         self.assertEqual(self.client.get(f"/skills/{fighter.pk}/edit/").status_code, 404)
-        self.assertEqual(self.client.post(f"/skills/{fighter.pk}/delete/").status_code, 404)
 
     @override_settings(SKILLS_ENABLED_GAMES=["chess", "breakthrough"])
     def test_an_enabled_game_shows_its_own_rules(self):

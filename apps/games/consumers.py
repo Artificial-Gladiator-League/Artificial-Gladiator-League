@@ -1212,6 +1212,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             else:
                 game.save()
 
+        moving_user = game.white if moving_color == chess.WHITE else game.black
         target_secs = self._resolve_thinking_target(
             game, moving_user, moving_color == chess.WHITE,
         )
@@ -1362,7 +1363,8 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                 await asyncio.sleep(MOVE_DELAY * 2)
             if result["played"] and not game.is_finished:
                 user = game.white if result["color"] == "w" else game.black
-                target = self._resolve_thinking_target(game, user, result["color"] == "w")
+                target = await database_sync_to_async(self._resolve_thinking_target)(
+                    game, user, result["color"] == "w")
                 delay = self._pad_to_target(time.monotonic() - turn_started, target)
                 if delay > 0:
                     await asyncio.sleep(delay)
@@ -1484,6 +1486,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             else:
                 game.save()
 
+        current_user = game.white if turn == bt.WHITE else game.black
         target_secs = self._resolve_thinking_target(game, current_user, turn == bt.WHITE)
         total_elapsed = time.monotonic() - turn_started  # wall-clock for the whole turn
         result["thinking_delay"] = self._pad_to_target(total_elapsed, target_secs)
@@ -1511,9 +1514,8 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
 
         now = timezone.now()
         if client_clock is not None:
-            # thinking time was already subtracted by the bot
-            elapsed = max(0.0, client_clock - bt_elapsed)
-            log.debug("Using client-reported clock time after subtracting thinking: %.3f seconds", elapsed)
+            elapsed = max(0.0, client_clock)
+            log.debug("Using client-reported clock time for move: %.3f seconds", elapsed)
         else:
             elapsed = (now - game.last_move_at).total_seconds() if game.last_move_at else 0.0
 

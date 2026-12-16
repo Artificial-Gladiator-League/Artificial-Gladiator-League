@@ -1,4 +1,4 @@
-﻿"""Every enabled game, end to end: build, fight, replay, challenge. Plus the rule words, and that a game that
+﻿"""Every enabled game, end to end: build, fight, replay, old challenge. Plus the rule words, and that a game that
 is switched off is not offered anywhere."""
 import re
 from unittest import mock
@@ -15,12 +15,11 @@ from apps.skills.models import SkillFighter, SkillMatch
 from apps.skills.service import queue_match, run_match_now
 from apps.skills.tests.test_fighters import SkillsTestCase
 from apps.skills.tests.test_fights import page_url, status_url
+from apps.skills.tests.support import queue_challenge
 from apps.skills.tests.test_views import NEW, form, visible_text
 from apps.skills.tests import samples
 
 ALL_GAMES = ["chess", "breakthrough", "israelis", "israelis_holdem"]
-CHALLENGE = "/skills/challenge/"
-ARENA = "/skills/arena/"
 Status = SkillMatch.Status
 
 # What the page of each game must contain (and the others must not).
@@ -69,15 +68,6 @@ class GameFlowTestCase(SkillsTestCase):
                 match = queue_match(fighter.owner, fighter.game, pair, fighter_ids=(fighter.pk, None))
         return run_match_now(match.pk)
 
-    def post_and_run(self, client, url, data):
-        """Post a fight or challenge, then play it as the worker would."""
-        with mock.patch("apps.skills.tasks.run_skill_match.delay"):
-            with self.captureOnCommitCallbacks(execute=True):
-                response = client.post(url, data)
-        self.assertEqual(response.status_code, 302, (getattr(response, "context", None) and response.context.get("errors"),
-                                                     list(SkillMatch.objects.values_list("pk", "game", "status", "owner_id"))))
-        return run_match_now(SkillMatch.objects.latest("pk").pk)
-
 
 class EveryEnabledGameTests(GameFlowTestCase):
     def test_the_shipped_settings_turn_all_four_games_on(self):
@@ -86,7 +76,7 @@ class EveryEnabledGameTests(GameFlowTestCase):
         self.assertLessEqual(set(conf.enabled_games()), set(views.REPLAY_GAMES))
         self.assertEqual([game for game, _ in registry.enabled_game_choices()], ALL_GAMES)
 
-    def test_build_fight_replay_and_challenge_for_each_game(self):
+    def test_build_fight_replay_and_old_challenge_for_each_game(self):
         for game in ALL_GAMES:
             with self.subTest(game=game):
                 mine, first = self.build(self.owner_client, game, f"{game} mine")
@@ -99,10 +89,7 @@ class EveryEnabledGameTests(GameFlowTestCase):
                 self.assertEqual((match.game, match.status), (game, Status.FINISHED))
                 self.check_the_replay(self.owner_client, match)
 
-                from apps.skills import fighters
-                fighters.set_sharing(theirs, "publish", user=self.other)
-                fighters.set_sharing(theirs, "accept_on", user=self.other)
-                challenge = self.post_and_run(self.owner_client, CHALLENGE, {"mine": mine.pk, "target": theirs.pk})
+                challenge = run_match_now(queue_challenge(self, mine, theirs).pk)    # challenges can no longer be sent
                 self.assertEqual((challenge.game, challenge.status), (game, Status.FINISHED))
                 self.assertTrue(challenge.record_applied)
                 for client in (self.owner_client, self.other_client):          # both owners get the replay
@@ -253,8 +240,7 @@ class BannedWordsInEveryGameTests(GameFlowTestCase):
                 mine, first = self.build(self.owner_client, game, f"{game} mine")
                 pk = mine.pk
                 urls = [f"{NEW}?game={game}", f"{NEW}?game={game}&tab=ai", f"{NEW}?game={game}&tab=upload", "/skills/",
-                        ARENA, "/skills/challenges/", f"/skills/{pk}/edit/", f"/skills/{pk}/delete/",
-                        f"/skills/{pk}/history/", f"/skills/{pk}/versions/1/", page_url(first)]
+                        f"/skills/{pk}/edit/", f"/skills/{pk}/history/", f"/skills/{pk}/versions/1/", page_url(first)]
                 for url in urls:
                     text = visible_text(self.owner_client.get(url), skip_drop_zone=True)
                     self.assertIsNone(BANNED.search(text), f"{url}: {BANNED.search(text)}")
@@ -272,16 +258,13 @@ class DisabledGamesTests(GameFlowTestCase):
 
     def test_nothing_about_a_switched_off_game_is_offered(self):
         fighters = {game: self.build(self.owner_client, game, f"{game} mine")[0] for game in ALL_GAMES}
-        theirs = {game: self.build(self.other_client, game, f"{game} theirs")[0] for game in ALL_GAMES}
-        from apps.skills import fighters as fighter_api
-        for fighter in theirs.values():
-            fighter_api.set_sharing(fighter, "publish", user=self.other)
-            fighter_api.set_sharing(fighter, "accept_on", user=self.other)
+        for game in ALL_GAMES:
+            self.build(self.other_client, game, f"{game} theirs")
         match = self.play(fighters["breakthrough"])
 
         with override_settings(SKILLS_ENABLED_GAMES=["chess", "israelis"]):
             self.assertEqual([game for game, _ in registry.enabled_game_choices()], ["chess", "israelis"])
-            pages = [NEW, f"{NEW}?tab=ai", f"{NEW}?tab=upload", "/skills/", ARENA, "/skills/challenges/"]
+            pages = [NEW, f"{NEW}?tab=ai", f"{NEW}?tab=upload", "/skills/"]
             for url in pages:
                 text = visible_text(self.owner_client.get(url), skip_drop_zone=True)
                 for game, label in self.LABELS.items():
@@ -295,14 +278,8 @@ class DisabledGamesTests(GameFlowTestCase):
             for game in self.LABELS:
                 self.assertEqual(self.owner_client.get(f"/skills/{game}/instructions.txt").status_code, 404)
                 self.assertEqual(self.owner_client.get(f"/skills/{fighters[game].pk}/edit/").status_code, 404)
-                before = SkillMatch.objects.count()
-                refused = self.owner_client.post(CHALLENGE, {"mine": fighters[game].pk, "target": theirs[game].pk})
-                self.assertIn(refused.status_code, (400, 404))
-                self.assertEqual(SkillMatch.objects.count(), before)
             self.assertEqual(self.owner_client.get(page_url(match)).status_code, 404)
             self.assertEqual(self.owner_client.get(status_url(match)).status_code, 404)
-            # A challenge to a game that is on still works.
-            self.post_and_run(self.owner_client, CHALLENGE, {"mine": fighters["israelis"].pk, "target": theirs["israelis"].pk})
 
     def test_the_fight_page_only_serves_games_it_can_replay(self):
         self.assertEqual(set(views.REPLAY_GAMES), set(ALL_GAMES))
