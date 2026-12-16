@@ -264,30 +264,21 @@
         </div>
       </div>
 
-      <!-- Statistics -->
-      <div class="lp-box">
-        <h2 class="lp-title">Statistics</h2>
-        <div class="lp-body">
-          <div class="lp-row"><span>Chess ELO</span><span>{{ user_profile.elo_chess }}</span></div>
-          <div class="lp-row"><span>Breakthrough ELO</span><span>{{ user_profile.elo_breakthrough }}</span></div>
-          <div class="lp-row"><span>Israelis ELO</span><span>{{ user_profile.elo_israelis }}</span></div>
-          <div class="lp-row"><span>Israelis Hold'em ELO</span><span>{{ user_profile.elo_israelis_holdem }}</span></div>
-          <div class="lp-row"><span>Chess Category</span><span class="{{ category_chess.css }}">{{ category_chess.tier }}</span></div>
-          <div class="lp-row"><span>Breakthrough Category</span><span class="{{ category_breakthrough.css }}">{{ category_breakthrough.tier }}</span></div>
-          <div class="lp-row"><span>Israelis Category</span><span class="{{ category_israelis.css }}">{{ category_israelis.tier }}</span></div>
-          <div class="lp-row"><span>Israelis Hold'em Category</span><span class="{{ category_israelis_holdem.css }}">{{ category_israelis_holdem.tier }}</span></div>
-        </div>
-      </div>
-
       <!-- Tournament Readiness: one counter per game, "12/30 rated games" -->
       <div class="lp-box">
         <h2 class="lp-title">Tournament Readiness</h2>
         <div class="lp-body">
+        <p class="text-xs text-gray-500 mb-3">
+          You need 30 rated games after the last change to the skills of your built fighter or your skill file.
+          A rename does not count as a change.
+        </p>
         {% for tr in tournament_readiness %}
-        <div class="mb-2 last:mb-0">
+        <div class="mb-3 last:mb-0" data-readiness="{{ tr.game_type }}">
           <div class="flex items-center justify-between mb-1.5">
             <span class="text-xs font-semibold text-gray-300">{{ tr.label }}</span>
-            {% if tr.ready %}
+            {% if tr.disqualified %}
+              <span class="text-xs font-bold text-red-400">Disqualified</span>
+            {% elif tr.ready %}
               <span class="text-xs font-bold text-green-400">Eligible</span>
             {% elif tr.changed %}
               <span class="text-xs font-bold text-yellow-400">Skills changed</span>
@@ -297,7 +288,7 @@
           </div>
           {% if not tr.ready %}
             <div class="text-xs {% if tr.changed %}text-yellow-300{% else %}text-gray-400{% endif %} mb-1">
-              {% if tr.changed %}Your fighter's skills changed. {% endif %}Play <span class="font-semibold">{{ tr.remaining }}</span>
+              {% if tr.changed %}Your skills changed. {% endif %}Play <span class="font-semibold">{{ tr.remaining }}</span>
               more rated game{{ tr.remaining|pluralize }} to unlock tournaments
               <span class="text-gray-500">({{ tr.standing.label }})</span>
             </div>
@@ -306,6 +297,15 @@
                    style="width: {{ tr.standing.percent }}%"></div>
             </div>
           {% endif %}
+          {% for t in tr.disqualified %}
+            <div class="text-xs text-red-300 mt-1">You were disqualified from {{ t.name }} because you changed your skills during the tournament.</div>
+          {% endfor %}
+          {% for t in tr.running %}
+            <div class="text-xs text-red-300 mt-1">{{ t.name }} is running. Changing your skills now disqualifies you.</div>
+          {% endfor %}
+          {% for t in tr.waiting %}
+            <div class="text-xs text-yellow-300 mt-1">Changing your skills removes you from {{ t.name }}.</div>
+          {% endfor %}
         </div>
         {% endfor %}
         </div>
@@ -342,7 +342,7 @@
       <div class="lp-box lp-tabs">
         {% if is_own_profile %}
         <button class="profile-tab active" data-tab="edit">Profile</button>
-        {% if skill_groups %}<button class="profile-tab" data-tab="fighters">My fighters</button>{% endif %}
+        {% if skill_groups %}<button class="profile-tab" data-tab="fighters">My Artificial Gladiators</button>{% endif %}
         {% if not user_profile.is_guest %}<button class="profile-tab" data-tab="skill-files">My skill files</button>{% endif %}
         <button class="profile-tab" data-tab="rivalries">Rivalries</button>
         <button class="profile-tab" data-tab="stats">Activity</button>
@@ -1095,12 +1095,12 @@
   })();
 
   /* ══════════════════════════════════════════
-     Version history (My fighters tab: a calendar of days and a card for the picked day)
+     Version history (My Artificial Gladiators tab: a calendar of days and a card for the picked day)
      ══════════════════════════════════════════ */
   const _versionsLoadedFor = {};
   const _versionsDataFor   = {};
   const _versionStateFor   = {};
-  const VERSION_SOURCES    = { builder: 'Builder', file: 'File', restore: 'Restore' };
+  const VERSION_SOURCES    = { builder: 'Builder', file: 'Uploaded file', restore: 'Restore' };
 
   function versionDate(iso, withTime) {
     const dt   = new Date(iso);

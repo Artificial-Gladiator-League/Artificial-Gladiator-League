@@ -445,6 +445,17 @@ def resign_match(request, pk, match_id):
     return redirect("tournaments:live_match", pk=pk, match_id=match_id)
 
 
+@login_required
+def skill_disqualified(request, pk):
+    """Tells a player why they were disqualified from a tournament after changing their skills."""
+    from . import disqualify
+
+    entry = get_object_or_404(
+        TournamentParticipant.objects.select_related("tournament"),
+        tournament_id=pk, user=request.user, eliminated=True, disqualified_reason=disqualify.REASON)
+    return render(request, "tournaments/skill_disqualified.html", {"tournament": entry.tournament})
+
+
 def _profile_country_stop(request, tournament, return_path):
     """Early profile-country filter; returns a redirect response or None to carry on.
 

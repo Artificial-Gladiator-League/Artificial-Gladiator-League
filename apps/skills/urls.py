@@ -11,6 +11,7 @@ urlpatterns = [
     path("ai/", views.read_ai_answer, name="ai"),
     path("upload/", views.read_upload, name="upload"),
     path("files/upload/", views.upload_skill_file, name="file_upload"),
+    path("confirm-change/", views.confirm_change, name="confirm_change"),
     path("<int:pk>/download/", views.download_skill_file, name="download"),
     path("match/<int:pk>/", views.match_page, name="match"),
     path("match/<int:pk>/status/", views.match_status, name="match_status"),

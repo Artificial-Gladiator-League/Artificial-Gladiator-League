@@ -143,24 +143,22 @@ def generate_pairings(tournament: Tournament, round_num: int) -> list[Match]:
         )
         players = [p.user for p in participants]
     else:
-        # Collect eliminated user ids so disqualified players are skipped.
+        # Keep every winner in the slot of the match they won, so a winner who was disqualified between rounds
+        # leaves an empty slot (the opponent gets a bye) and nobody else moves to another pairing.
         eliminated_ids = set(
             tournament.participants
             .filter(eliminated=True)
             .values_list("user_id", flat=True)
         )
-        # Get winners from the previous round (skip disqualified ones)
-        prev_matches = (
+        prev_matches = list(
             tournament.matches
             .filter(round_num=round_num - 1, is_armageddon=False)
-            .exclude(winner__isnull=True)
-            .order_by("bracket_position")
             .select_related("winner")
         )
+        slots = {m.bracket_position: m.winner for m in prev_matches}
         players = [
-            m.winner
-            for m in prev_matches
-            if m.winner and m.winner_id not in eliminated_ids
+            (slots.get(pos) if slots.get(pos) and slots[pos].pk not in eliminated_ids else None)
+            for pos in range(max(slots) + 1 if slots else 0)
         ]
 
     # Pad to even count with byes (should not happen with power-of-2 brackets)
@@ -461,16 +459,22 @@ def handle_game_result(game: Game) -> None:
         )
 
     # Check if the round is complete
-    round_num = match.round_num
-    if is_round_complete(tournament, round_num):
+    _advance_if_round_complete(tournament, match.round_num)
+
+
+def _advance_if_round_complete(tournament: Tournament, round_num: int) -> None:
+    """Advance the bracket while the round is complete. A round made only of byes (opponents who were
+    disqualified) is complete as soon as it is created, so it is advanced here too."""
+    while is_round_complete(tournament, round_num):
         advance_winners(tournament, round_num)
 
         # Is this the final round?
         active_players = tournament.participants.filter(eliminated=False).count()
         if active_players <= 1:
             _complete_tournament(tournament)
-        else:
-            generate_pairings(tournament, round_num + 1)
+            return
+        generate_pairings(tournament, round_num + 1)
+        round_num += 1
 
 
 def _create_prize_claim(tournament: Tournament, champion) -> None:

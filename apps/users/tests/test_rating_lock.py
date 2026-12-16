@@ -76,24 +76,27 @@ class JoinRuleTests(TestCase):
                                         | {"skills": [{"rule": "give_check", "weight": 2}]}, editor=self.user)
         ok, reason = rating_lock.can_join_tournament(self.user, "chess", version=changed)
         self.assertFalse(ok)
-        self.assertIn("Your fighter's skills changed", reason)
+        self.assertIn("Your skills changed", reason)
         self.assertIn("0 so far, 30 to go", reason)
 
-    def test_a_rename_or_identical_save_keeps_eligibility(self):
+    def test_a_rename_or_identical_save_does_not_start_over(self):
         version = give_fighter(self.user, "chess")
         count_games(self.user, version, 30)
         fighter = fighters.slot_fighter(self.user, "chess")
-        fighters.save_version(fighter, version.loadout, editor=self.user)
+        saved = fighters.save_version(fighter, version.loadout, editor=self.user)
+        self.assertTrue(rating_lock.can_join_tournament(self.user, "chess", version=saved)[0])
+        self.assertEqual(rating_lock.progress(self.user, "chess").done, 30)
         renamed = fighters.save_version(fighter, {**version.loadout, "name": self.user.ai_name}, editor=self.user)
         self.assertTrue(rating_lock.can_join_tournament(self.user, "chess", version=renamed)[0])
 
-    def test_switching_between_the_built_fighter_and_a_different_file_cannot_borrow_games(self):
+    def test_changing_the_other_fighter_starts_over_and_the_counter_follows_what_plays(self):
         built = give_fighter(self.user, "chess", "built")
         count_games(self.user, built, 30)
         file = give_fighter(self.user, "chess", "file", weight=9)
         file = fighters.save_version(file.fighter, {**file.loadout, "skills": [{"rule": "give_check", "weight": 2}]},
                                      editor=self.user)
-        self.assertTrue(rating_lock.can_join_tournament(self.user, "chess", version=built)[0])
+        self.assertEqual(rating_lock.progress(self.user, "chess").done, 0)       # the file changed: back to 0
+        self.assertFalse(rating_lock.can_join_tournament(self.user, "chess", version=built)[0])
         self.assertFalse(rating_lock.can_join_tournament(self.user, "chess", version=file)[0])
         count_games(self.user, file, 1)                          # the file played: the counter follows it
         self.assertEqual(rating_lock.progress(self.user, "chess").done, 1)
@@ -141,26 +144,24 @@ class TournamentFighterTests(TestCase):
         participant = TournamentParticipant.objects.get(user=self.a)
         self.assertEqual((participant.fighter_version, participant.fighter_source), (version, "built"))
 
-    def test_editing_the_fighter_while_registered_never_changes_the_version_that_plays(self, mail):
+    def test_a_rename_while_registered_keeps_the_entry_and_the_version_that_plays(self, mail):
         version = give_fighter(self.a, "chess")
         count_games(self.a, version, 30)
         t = tournament(type=Tournament.Type.GAUNTLET)
         self.join(self.a, t)
         fighters.save_version(fighters.slot_fighter(self.a, "chess"),
-                              {**version.loadout, "skills": [{"rule": "give_check", "weight": 2}]}, editor=self.a)
+                              {**version.loadout, "name": self.a.ai_name}, editor=self.a)
         participant = TournamentParticipant.objects.get(user=self.a)
         self.assertEqual(engine._fighter_for(self.a, "chess", participant), version)
 
-    def test_a_player_who_changed_their_skills_after_registering_is_removed_before_the_start(self, mail):
+    def test_a_player_who_changed_their_skills_after_registering_leaves_a_tournament_that_has_not_started(self, mail):
         version = give_fighter(self.a, "chess")
         count_games(self.a, version, 30)
         t = tournament(type=Tournament.Type.GAUNTLET)
         self.join(self.a, t)
         fighters.save_version(fighters.slot_fighter(self.a, "chess"),
                               {**version.loadout, "skills": [{"rule": "give_check", "weight": 2}]}, editor=self.a)
-        with mock.patch("django.core.mail.mail_admins"):
-            removed = engine._disqualify_ineligible_participants(t)
-        self.assertEqual([name for name, _ in removed], ["alice"])
+        self.assertFalse(TournamentParticipant.objects.filter(user=self.a).exists())
 
     def test_with_two_fighters_the_join_form_asks_and_the_choice_is_kept(self, mail):
         built = give_fighter(self.a, "chess", "built")

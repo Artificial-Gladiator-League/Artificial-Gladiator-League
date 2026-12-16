@@ -1,6 +1,7 @@
 """The two fighter slots per user and game (one built fighter, one skill file) and the skill-file upload."""
 import json
 
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import Client, TestCase, override_settings
@@ -95,6 +96,7 @@ class BuiltFighterSaveTests(SkillsTestCase):
 @override_settings(SKILLS_ENABLED_GAMES=ALL_GAMES)
 class SkillFileUploadTests(SkillsTestCase):
     def setUp(self):
+        cache.clear()      # the upload limit is per person
         self.give_name(self.owner, "Gladiator Owl")
         self.client = Client()
         self.client.force_login(self.owner)
@@ -136,13 +138,32 @@ class SkillFileUploadTests(SkillsTestCase):
             "unknown rule": ({**named("Gladiator Owl"), "skills": [{"rule": "no_such_rule", "weight": 3}]}, "no_such_rule"),
             "weight too big": ({**named("Gladiator Owl"), "skills": [{"rule": next(iter(registry.catalog("chess"))),
                                                                        "weight": 99}]}, "weight"),
-            "wrong name": (named("Somebody Else"), "gladiator"),
         }
         for label, (data, expected) in cases.items():
             response = self.upload(data, follow=True)
             self.assertIn(expected.lower(), self.messages(response).lower(), label)
         self.assertFalse(SkillFighter.objects.exists())
 
+    def test_a_file_with_any_name_is_stored_under_the_gladiator_name(self):
+        for name in ("Somebody Else", "", "  "):
+            self.upload({**named("x"), "name": name})
+        self.upload({k: v for k, v in named("x").items() if k != "name"})
+        fighter = SkillFighter.objects.get(owner=self.owner, source="file")
+        self.assertEqual(fighter.name, "Gladiator Owl")
+        self.assertEqual({v.loadout["name"] for v in fighter.versions.all()}, {"Gladiator Owl"})
+        self.assertEqual(fighter.versions.count(), 4)      # an identical upload is a new version, never skipped
+
+    def test_the_uploaded_file_shows_in_my_fighters_with_its_version_calendar(self):
+        self.upload({**named("x"), "name": "Somebody Else"}, follow=True)
+        self.upload(named("Gladiator Owl", weight=2))
+        fighter = SkillFighter.objects.get(owner=self.owner, source="file")
+        page = self.client.get(reverse("users:profile") + "?tab=fighters")
+        rows = [r for g in page.context["skill_groups"] for r in g["rows"] if r["fighter"].game == "chess"]
+        self.assertEqual([r["fighter"] for r in rows], [fighter])
+        self.assertContains(page, "Uploaded file")
+        self.assertContains(page, f'id="vh-{fighter.pk}-card"')
+        data = self.client.get(reverse("skills:versions_json", args=[fighter.pk])).json()
+        self.assertEqual([(v["number"], v["source"]) for v in data["versions"]], [(1, "file"), (2, "file")])
     def test_size_extension_and_junk_are_refused(self):
         too_big = b" " * (conf.max_file_bytes() + 1)
         for label, body, name in (("size", too_big, "f.json"), ("extension", b"{}", "f.txt"), ("junk", b"not json", "f.json"),

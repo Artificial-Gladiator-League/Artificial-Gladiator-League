@@ -186,7 +186,7 @@ def _run_chess_game(game) -> None:
             elapsed = (now - game.last_move_at).total_seconds()
             apply_time_spent(game, moving_color, elapsed)
             if game.is_finished:
-                game.save()
+                _save_unless_finished(game)
                 _broadcast_game_over(group_name, game)
                 break
 
@@ -217,11 +217,13 @@ def _run_chess_game(game) -> None:
         if game.is_finished:
             if game.armageddon_of is not None and game.result == Game.Result.DRAW:
                 resolve_armageddon_draw(game)
-            game.save()
-            _broadcast_state(group_name, game)
+            if _save_unless_finished(game):
+                _broadcast_state(group_name, game)
             _broadcast_game_over(group_name, game)
         else:
-            game.save()
+            if not _save_unless_finished(game):
+                _broadcast_game_over(group_name, game)
+                break
             target_secs = game.white_thinking_seconds if moving_color == chess.WHITE else game.black_thinking_seconds
             enforce_thinking_time(time.monotonic() - turn_started, max(target_secs, MOVE_DELAY), label=forfeit_color)
             _broadcast_state(group_name, game)
@@ -271,7 +273,7 @@ def _run_breakthrough_game(game) -> None:
             elapsed = (now - game.last_move_at).total_seconds()
             bt.apply_time_spent(game, turn, elapsed)
             if game.is_finished:
-                game.save()
+                _save_unless_finished(game)
                 _broadcast_game_over(group_name, game)
                 break
 
@@ -301,11 +303,13 @@ def _run_breakthrough_game(game) -> None:
             game.status = Game.Status.ONGOING
 
         if game.is_finished:
-            game.save()
-            _broadcast_state(group_name, game)
+            if _save_unless_finished(game):
+                _broadcast_state(group_name, game)
             _broadcast_game_over(group_name, game)
         else:
-            game.save()
+            if not _save_unless_finished(game):
+                _broadcast_game_over(group_name, game)
+                break
             target_secs = game.white_thinking_seconds if turn == bt.WHITE else game.black_thinking_seconds
             enforce_thinking_time(time.monotonic() - turn_started, max(target_secs, MOVE_DELAY), label=forfeit_color)
             _broadcast_state(group_name, game)
@@ -437,8 +441,26 @@ def _run_israelis_game(game) -> None:
              game.pk, game.result, getattr(game, 'result_reason', ''))
 
 
+def _save_unless_finished(game) -> bool:
+    """Save the state the bot just played, unless the game was finished meanwhile (a disqualification, a resignation).
+
+    The bot thinks for seconds with an old copy of the game: a plain ``save()`` would overwrite the stored result.
+    The row is locked and checked first. False means the game was already over: nothing is written and ``game`` now
+    holds the stored result."""
+    from django.db import transaction
+    from apps.games.models import Game
+
+    with transaction.atomic():
+        status = Game.objects.select_for_update().filter(pk=game.pk).values_list("status", flat=True).first()
+        if status not in Game.TERMINAL_STATUSES:
+            game.save()
+            return True
+    game.refresh_from_db()
+    return False
+
+
 def _forfeit_game(game, forfeit_color: str) -> None:
-    """Mark a game as forfeited due to bot error."""
+    """Mark a game as forfeited due to bot error (never over a result that is already stored)."""
     from apps.games.models import Game
 
     if forfeit_color == "white":
@@ -451,7 +473,7 @@ def _forfeit_game(game, forfeit_color: str) -> None:
         game.result = Game.Result.WHITE_WIN
         game.result_reason = "bot_error"
         game.winner = game.white
-    game.save()
+    _save_unless_finished(game)
 
 
 def _israelis_payload(game, viewer=None) -> dict:

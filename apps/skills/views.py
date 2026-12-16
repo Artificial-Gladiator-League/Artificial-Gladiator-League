@@ -24,10 +24,12 @@ from apps.skills import (aiparse, builder, conf, fighters, guide as guide_page, 
                          registry, replay, service)
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillMatch
 from apps.skills.validation import SkillValidationError, canonical_json, parse_loadout_text, validate_loadout
+from apps.tournaments import disqualify
 from apps.users.guests import guest_blocked_response, is_guest
 
 NOT_OPEN = "This game is not open yet. Choose a game from the list."
 TABS = ("build", "ai", "upload")
+PENDING_CHANGE = "skills_pending_change"
 
 # Games whose fight page has a board and a replay (chess, Breakthrough and the two Israelis games each draw their own).
 REPLAY_GAMES = ("chess", "breakthrough", "israelis", "israelis_holdem")
@@ -131,6 +133,83 @@ def _check_form(game, post, owner=None):
     return data, draft, problems
 
 
+# ── A save that changes the skills while a tournament is on ─────────────────────────────────────
+def _confirm_first(request, *, kind, game, source, loadout, back, fighter=None, from_version=None):
+    """If this save changes the skills and would end the player's tournament entries, keep the change in the session
+    and show the confirm page instead of saving. Returns that response, or None when the save can go on."""
+    if fighter is not None and fighter.slot_key is None:
+        return None
+    try:
+        clean = validate_loadout(loadout, game=game)
+    except SkillValidationError:
+        return None
+    if not fighters.is_skill_change(request.user, game, source, clean):
+        return None
+    entries = disqualify.at_risk(request.user, game)
+    if not entries:
+        return None
+    request.session[PENDING_CHANGE] = {
+        "user": request.user.pk, "kind": kind, "game": game, "source": source, "loadout": clean, "back": back,
+        "fighter": fighter.pk if fighter is not None else None, "from_version": from_version}
+    return render(request, "skills/confirm_change.html", {
+        "game_label": registry.GAME_LABELS[game], "entries": entries, "back_url": back,
+        "ongoing": [e for e in entries if e.tournament.status == e.tournament.Status.ONGOING]})
+
+
+def _finish_save(request, *, kind, fighter, version, back, from_version=None):
+    """The messages and the redirect after a save. A player disqualified by it goes to the explanation page."""
+    effect = version.effect
+    label = registry.GAME_LABELS[fighter.game]
+    for tournament in effect.removed:
+        messages.info(request, format_html(
+            "You left {} because you changed your skills before it started.", tournament.name))
+    if effect.disqualified:
+        return redirect("tournaments:skill_disqualified", pk=effect.disqualified[0].pk)
+    if kind == "new":
+        messages.success(request, format_html(
+            "Saved {} as your {} fighter (version {}). Earlier versions stay in its history.",
+            fighter.name, label, version.number))
+    elif kind == "upload":
+        messages.success(request, format_html(
+            "Uploaded {} as your {} skill file (version {}). Earlier versions stay in its history.",
+            fighter.name, label, version.number))
+    elif kind == "restore":
+        messages.success(request, format_html("Saved version {} of {} with the skills of version {}.",
+                                              version.number, fighter.name, from_version))
+    else:
+        messages.success(request, format_html("Saved {} as version {}.", fighter.name, version.number))
+    return redirect(back)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def confirm_change(request):
+    """The player confirmed (or cancelled) a save that ends their tournament entries."""
+    pending = request.session.get(PENDING_CHANGE)
+    if not pending or pending.get("user") != request.user.pk:
+        return redirect("skills:list")
+    if request.method == "GET":
+        return redirect(pending["back"])
+    request.session.pop(PENDING_CHANGE, None)
+    back = pending["back"]
+    if "cancel" in request.POST:
+        messages.info(request, "Nothing was saved. Your skills and your tournament entries are unchanged.")
+        return redirect(back)
+    try:
+        if pending["kind"] in ("new", "upload"):
+            fighter, version = fighters.save_to_slot(
+                request.user, pending["loadout"], game=pending["game"], source=pending["source"])
+        else:
+            fighter = _owned_fighter(request, pending["fighter"], fighters.can_edit)
+            version = fighters.save_version(fighter, pending["loadout"], editor=request.user)
+    except (SkillValidationError, fighters.NotAllowed) as exc:
+        for line in getattr(exc, "messages", [str(exc)]):
+            messages.error(request, line)
+        return redirect(back)
+    return _finish_save(request, kind=pending["kind"], fighter=fighter, version=version, back=back,
+                        from_version=pending.get("from_version"))
+
+
 # ── The guide ────────────────────────────────────────────────────────────────────────────────────
 @require_GET
 def guide(request):
@@ -185,14 +264,15 @@ def new_fighter(request):
                                errors=[ratelimit.TOO_FAST["save"]], status=429)
     if problems:
         return _render_builder(request, game=game, draft=draft, name=name, errors=problems, status=400)
+    back = _fighters_home(request, profile=True)
+    blocked = _confirm_first(request, kind="new", game=game, source=SkillFighter.Source.BUILT, loadout=data, back=back)
+    if blocked is not None:
+        return blocked
     try:
         fighter, version = fighters.save_to_slot(request.user, data, game=game)
     except SkillValidationError as exc:
         return _render_builder(request, game=game, draft=draft, name=name, errors=exc.messages, status=400)
-    messages.success(request, format_html(
-        "Saved {} as your {} fighter (version {}). Earlier versions stay in its history.",
-        fighter.name, registry.GAME_LABELS[game], version.number))
-    return redirect(_fighters_home(request, profile=True))
+    return _finish_save(request, kind="new", fighter=fighter, version=version, back=back)
 
 
 @login_required
@@ -211,12 +291,16 @@ def edit_fighter(request, pk):
         return _render_builder(request, errors=[ratelimit.TOO_FAST["save"]], status=429, **show)
     if problems:
         return _render_builder(request, errors=problems, status=400, **show)
+    back = _fighters_home(request)
+    blocked = _confirm_first(request, kind="edit", game=fighter.game, source=fighter.source, loadout=data,
+                             back=back, fighter=fighter)
+    if blocked is not None:
+        return blocked
     try:
         saved = fighters.save_version(fighter, data, editor=request.user)
     except (SkillValidationError, fighters.NotAllowed) as exc:
         return _render_builder(request, errors=getattr(exc, "messages", [str(exc)]), status=400, **show)
-    messages.success(request, format_html("Saved {} as version {}.", fighter.name, saved.number))
-    return redirect(_fighters_home(request))
+    return _finish_save(request, kind="edit", fighter=fighter, version=saved, back=back)
 
 
 # ── Version history ──────────────────────────────────────────────────────────────────────────────
@@ -277,14 +361,18 @@ def restore_fighter_version(request, pk, number):
         messages.error(request, ratelimit.TOO_FAST["save"])
         return redirect(history)
     try:
-        saved = fighters.restore_version(fighter, version, user=request.user,
-                                         name=_gladiator_name_or_raise(request.user))
+        name = _gladiator_name_or_raise(request.user)
+        blocked = _confirm_first(request, kind="restore", game=fighter.game, source=fighter.source,
+                                 loadout={**version.loadout, "name": name}, back=history, fighter=fighter,
+                                 from_version=version.number)
+        if blocked is not None:
+            return blocked
+        saved = fighters.restore_version(fighter, version, user=request.user, name=name)
     except (SkillValidationError, fighters.NotAllowed) as exc:
         messages.error(request, format_html("{}", " ".join(getattr(exc, "messages", [str(exc)]))))
-    else:
-        messages.success(request, format_html("Saved version {} of {} with the skills of version {}.",
-                                              saved.number, fighter.name, version.number))
-    return redirect(history)
+        return redirect(history)
+    return _finish_save(request, kind="restore", fighter=fighter, version=saved, back=history,
+                        from_version=version.number)
 
 
 # ── Open a fighter in the builder from the AI tab or a file ──────────────────────────────────────
@@ -302,9 +390,9 @@ def _gladiator_name_or_raise(user) -> str:
 
 def _enforce_for_review(request, loadout: dict) -> dict:
     """Pasted or uploaded fighters are reviewed in the builder first. A signed-in person who has a gladiator
-    name always gets that name (a different one is refused); anyone else keeps the name in the file."""
+    name always gets that name, whatever name the file or answer carries; anyone else keeps the name in the file."""
     if service.gladiator_name_of(request.user):
-        return service.enforce_gladiator_name(loadout, request.user)
+        return service.enforce_gladiator_name(loadout, request.user, adopt=True)
     return loadout
 
 
@@ -356,7 +444,7 @@ def _read_fighter_file(request, upload, game: str) -> dict:
         raise SkillValidationError(
             f"That file is too large. A fighter file is under {_size_label()}. Make sure you picked the fighter file.")
     loadout = parse_loadout_text(upload.read(conf.max_file_bytes() + 1), validate=False)
-    loadout = validate_loadout(service.enforce_gladiator_name(loadout, request.user))
+    loadout = validate_loadout(service.enforce_gladiator_name(loadout, request.user, adopt=True))
     if loadout["game"] != game:
         raise SkillValidationError(
             f"This file is for {registry.GAME_LABELS.get(loadout['game'], loadout['game'])}, "
@@ -381,15 +469,16 @@ def upload_skill_file(request):
         return redirect(back)
     try:
         loadout = _read_fighter_file(request, request.FILES.get("file"), game)
+        blocked = _confirm_first(request, kind="upload", game=game, source=SkillFighter.Source.FILE,
+                                 loadout=loadout, back=back)
+        if blocked is not None:
+            return blocked
         fighter, version = fighters.save_to_slot(request.user, loadout, game=game, source=SkillFighter.Source.FILE)
     except (SkillValidationError, fighters.NotAllowed) as exc:
         for line in getattr(exc, "messages", [str(exc)]):
             messages.error(request, line)
         return redirect(back)
-    messages.success(request, format_html(
-        "Uploaded {} as your {} skill file (version {}). Earlier versions stay in its history.",
-        fighter.name, registry.GAME_LABELS[game], version.number))
-    return redirect(back)
+    return _finish_save(request, kind="upload", fighter=fighter, version=version, back=back)
 
 
 @login_required

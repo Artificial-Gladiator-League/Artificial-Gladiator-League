@@ -104,11 +104,10 @@ class SavePathsTests(SkillsTestCase):
         self.assertEqual(blank.status_code, 302)
         self.assertEqual(SkillFighter.objects.get().name, NAME)
 
-    def test_a_pasted_answer_with_another_name_is_refused_and_a_missing_name_is_filled(self):
+    def test_a_pasted_answer_with_any_name_gets_the_gladiator_name(self):
         different = self.client.post("/skills/ai/", {"game": "chess", "answer": json.dumps(CHESS_FIGHTER)})
-        self.assertContains(different, "The name in this file is &quot;Queen Hunter&quot; but your gladiator is "
-                                       "&quot;Night Owl&quot;. Change it to &quot;Night Owl&quot; or delete the name line.",
-                            status_code=400)
+        self.assertContains(different, 'value="Night Owl"')
+        self.assertNotContains(different, "Queen Hunter")
         no_name = {k: v for k, v in CHESS_FIGHTER.items() if k != "name"}
         ok = self.client.post("/skills/ai/", {"game": "chess", "answer": f"Here:\n```json\n{json.dumps(no_name)}\n```"})
         self.assertContains(ok, 'value="Night Owl"')
@@ -116,10 +115,12 @@ class SavePathsTests(SkillsTestCase):
         self.assertContains(same, 'value="Night Owl"')
         self.assertFalse(SkillFighter.objects.exists())
 
-    def test_an_uploaded_file_with_another_name_is_refused_and_a_missing_name_is_filled(self):
+    def test_an_uploaded_file_with_any_name_gets_the_gladiator_name(self):
         def upload(data):
             return self.client.post("/skills/upload/", {"file": SimpleUploadedFile("f.json", json.dumps(data).encode())})
-        self.assertContains(upload(CHESS_FIGHTER), "but your gladiator is &quot;Night Owl&quot;", status_code=400)
+        different = upload(CHESS_FIGHTER)
+        self.assertContains(different, 'value="Night Owl"')
+        self.assertNotContains(different, "Queen Hunter")
         no_name = {k: v for k, v in CHESS_FIGHTER.items() if k != "name"}
         self.assertContains(upload(no_name), 'value="Night Owl"')
 

@@ -74,7 +74,8 @@ def enforce_gladiator_name(loadout, user, *, adopt: bool = False):
     * A missing (or blank) name is filled in.
     * A name that is the same is kept.
     * A different name is refused with a friendly message, unless ``adopt`` is True. ``adopt`` is for a fighter
-      that is not the person's own writing: one restored from an old version.
+      that is not the person's own writing (one restored from an old version) and for an uploaded skill file,
+      which is stored under the gladiator name whatever name the file has.
 
     Raises ``GladiatorNameMissing`` for an account that has not chosen a name yet (it cannot save a fighter).
     Call this on the raw loadout BEFORE ``validate_loadout``, so a missing name does not fail validation first.

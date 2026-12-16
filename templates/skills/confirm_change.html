@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Confirm your change | Artificial Gladiator League{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap sk-wrap--narrow">
+  <header class="sk-head">
+    <h1 class="sk-title">Changing your skills ends your tournament entry</h1>
+    <p class="agl-sub sk-sub">This change affects your {{ game_label }} tournaments.</p>
+  </header>
+
+  <div class="agl-card">
+    <div class="agl-card-body">
+      <ul class="sk-lines">
+        {% for entry in entries %}
+        <li>
+          <span class="sk-line-text">{{ entry.tournament.name }}</span>
+          <span class="sk-line-strength">
+            {% if entry.tournament.status == 'ongoing' %}You are disqualified and your live match is lost{% else %}You leave it before it starts{% endif %}
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="sk-hint">Your count of rated games for {{ game_label }} also starts again at 0. Renaming your fighter or saving the same skills changes nothing.</p>
+      <form method="post" action="{% url 'skills:confirm_change' %}" class="sk-row-actions">
+        {% csrf_token %}
+        <button type="submit" name="confirm" value="1" class="agl-btn agl-btn--card">Save and {% if ongoing %}accept the disqualification{% else %}leave the tournament{% endif %}</button>
+        <button type="submit" name="cancel" value="1" class="agl-btn agl-btn--ghost">Keep my skills</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

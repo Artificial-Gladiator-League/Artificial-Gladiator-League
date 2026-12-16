@@ -3,12 +3,12 @@
 ONE counter per user and game (``SkillQualification``), shared by the built fighter and the skill file:
 
 * Rated games and counted skill fights both add one. A tournament game never does.
-* The counter follows the CONTENT of the version that actually plays: the game and the normalized skills, never
-  the name (``skills_key``). The same content keeps the count (an identical save, a rename, a restore, a built
-  fighter and a skill file with the same skills). A different content starts it over at 0, so switching between a
-  built fighter and a file with different skills cannot borrow the other one's games.
-* It starts over when the content is saved (``on_save``) and, for a version that was never played since, when it
-  plays (``note_play``). Both give the same answer: the count is always about the content that plays.
+* Every change of the SKILLS of the built fighter or of the skill file (edit, upload, replacing the file, restoring an
+  old version) starts it over at 0, whichever of the two the counter follows (``on_skills_changed``). A rename
+  or a save with the same skills is not a change.
+* The counter also follows the CONTENT of the version that actually plays: the game and the normalized skills,
+  never the name (``skills_key``). When a different content plays (``note_play``) it starts over at 0, so switching
+  between a built fighter and a file with different skills cannot borrow the other one's games.
 * A user needs ``conf.qualify_fights()`` (30) counted games for the same content before a tournament.
 
 Skill fights: a finished challenge between fighters of two different owners that also changed the records (so the
@@ -136,23 +136,27 @@ def _restart(counter: SkillQualification, key: str, fighter: SkillFighter) -> No
     log.info("SKILL_COUNTER_RESTART | Owner: %s | Game: %s | Counted before: %s", counter.owner_id, counter.game, before)
 
 
-def on_save(fighter: SkillFighter, version: SkillFighterVersion) -> None:
-    """A fighter was saved. If it holds the content the counter follows and the content changed, start over.
+def on_skills_changed(fighter: SkillFighter, version: SkillFighterVersion) -> None:
+    """The skills of the built fighter OR the skill file changed: start the game's counter over at 0.
 
-    The same content (an identical save, a rename) changes nothing. Saving the OTHER fighter of the user changes
-    nothing either: the counter follows the version that plays, and starts over if that one plays different content.
+    It does not matter which of the two fighters the counter follows, and it does not matter if the counter had
+    not reached 30. A rename or a save with the same skills is not a change (``fighters.is_skill_change``).
     """
     key = skills_key(version.loadout)
     with transaction.atomic():
         counter = SkillQualification.objects.select_for_update().filter(
             counter_key=SkillQualification.make_counter_key(fighter.owner_id, fighter.game)).first()
-        if counter is None or counter.source != fighter.source:
+        if counter is None:
             return
-        if counter.skills_key != key:
+        if counter.source == fighter.source:
             _restart(counter, key, fighter)
-        elif counter.fighter_id != fighter.pk:
-            counter.fighter = fighter
-            counter.save(update_fields=["fighter", "updated_at"])
+            return
+        before = counter.fights
+        counter.fight_log.filter(voided=False).update(voided=True)
+        counter.fights = 0
+        counter.save(update_fields=["fights", "updated_at"])
+        log.info("SKILL_COUNTER_RESTART | Owner: %s | Game: %s | Counted before: %s | Changed: %s",
+                 counter.owner_id, counter.game, before, fighter.source)
 
 
 def note_play(owner, loadout: dict, fighter: SkillFighter, *, kind: str, live_game_id: int | None = None,

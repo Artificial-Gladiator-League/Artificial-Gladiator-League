@@ -38,13 +38,29 @@ def _check_game_enabled(loadout: dict) -> None:
         raise GameNotEnabled("This game is not open yet. Choose a game from the list.")
 
 
+def is_skill_change(owner, game: str, source: str, loadout: dict) -> bool:
+    """True if saving ``loadout`` into the owner's slot changes the SKILLS there. A first save into an empty slot is a
+    change (a new upload); a rename or a save with the same skills is not."""
+    fighter = slot_fighter(owner, game, source)
+    latest = fighter.versions.order_by("-number").first() if fighter is not None else None
+    return latest is None or qualify.skills_key(latest.loadout) != qualify.skills_key(loadout)
+
+
 def _add_version(fighter: SkillFighter, loadout: dict) -> SkillFighterVersion:
-    last = fighter.versions.order_by("-number").values_list("number", flat=True).first() or 0
+    """The one place every save goes through (builder, edit, restore, upload, replacing the file)."""
+    from apps.tournaments import disqualify
+
+    previous = fighter.versions.order_by("-number").first()
+    changed = previous is None or qualify.skills_key(previous.loadout) != qualify.skills_key(loadout)
+    last = previous.number if previous else 0
     version = SkillFighterVersion.objects.create(
         fighter=fighter, number=last + 1, loadout=loadout, sha256=loadout_sha256(loadout))
     fighter.name = loadout["name"]
     fighter.save(update_fields=["name", "updated_at"])
-    qualify.on_save(fighter, version)       # different content starts the user's counter over for this game
+    version.effect = disqualify.Effect()
+    if changed:
+        qualify.on_skills_changed(fighter, version)     # the user's counter for this game starts over at 0
+        version.effect = disqualify.apply_skill_change(fighter.owner, fighter.game)
     return version
 
 

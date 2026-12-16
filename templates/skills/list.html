@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% load static %}
 {% block body_theme %} agl-theme{% endblock %}
-{% block title %}My fighters | Artificial Gladiator League{% endblock %}
+{% block title %}My Artificial Gladiators | Artificial Gladiator League{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
 
 {% block content %}
 <div class="sk-wrap">
   <header class="sk-head sk-head--row">
     <div>
-      <h1 class="sk-title">My fighters</h1>
+      <h1 class="sk-title">My Artificial Gladiators</h1>
       <p class="agl-sub sk-sub">Fighters you built from skills. Edit one to save a new version. <a href="{% url 'skills:guide' %}">How does this work?</a></p>
     </div>
     <div class="sk-row-actions">

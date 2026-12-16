@@ -952,17 +952,18 @@ class ProfileView(LoginRequiredMixin, UpdateView):
 
         # No-code skill fighters (My fighters tab): a real account only, and only while a game is open.
         ctx["skill_groups"] = [] if user.is_guest else skill_mine.groups_by_game(user)
-        ctx["skill_progress"] = [] if user.is_guest else skill_mine.progress_rows(user)
 
         ctx.update(_game_history_context(user))
 
         # ── Tournament readiness per game: the user's counter ("12/30 rated games") ─────────────
+        from apps.tournaments import disqualify
         from apps.users import rating_lock
 
         tournament_readiness = []
         if not is_guest(user):
             for g in GAME_TYPES:
                 standing = rating_lock.progress(user, g["type"])
+                entries = disqualify.at_risk(user, g["type"])
                 tournament_readiness.append({
                     "game_type": g["type"],
                     "label": g["label"],
@@ -970,6 +971,10 @@ class ProfileView(LoginRequiredMixin, UpdateView):
                     "ready": standing.ok,
                     "changed": (not standing.ok) and rating_lock.has_played_before(user, g["type"]),
                     "remaining": standing.needed - standing.done,
+                    "running": [e.tournament for e in entries if e.tournament.status == e.tournament.Status.ONGOING],
+                    "waiting": [e.tournament for e in entries if e.tournament.status != e.tournament.Status.ONGOING],
+                    "disqualified": [e.tournament for e in disqualify.disqualified_entries(user, g["type"])
+                                     .select_related("tournament")],
                 })
         ctx["tournament_readiness"] = tournament_readiness
 

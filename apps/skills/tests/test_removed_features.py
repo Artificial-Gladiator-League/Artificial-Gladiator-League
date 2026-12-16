@@ -67,7 +67,7 @@ class PagesOfferNothingRemovedTests(PastChallengeTestCase):
         page = self.owner_client.get(page_url(match)).content.decode()
         self.assertNotIn("/skills/arena/", page)
         self.assertNotIn("/skills/challenges/", page)
-        self.assertIn("Back to My fighters", page)
+        self.assertIn("Back to My Artificial Gladiators", page)
 
 
 class VersionHistorySectionTests(PastChallengeTestCase):

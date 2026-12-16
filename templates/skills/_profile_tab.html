@@ -1,4 +1,4 @@
-{# The "My fighters" tab on the profile. Needs skill_groups. Everything posts to the /skills/ views and returns here. #}
+{# The "My Artificial Gladiators" tab on the profile. Needs skill_groups. Everything posts to the /skills/ views and returns here. #}
 <div class="sk-profile">
   <p class="text-sm text-gray-400">
     Your fighters. Edit them here. Each page brings you back to this tab. Versions are never deleted.
@@ -21,6 +21,7 @@
         <h3 class="sk-pf-name" id="fighter-name-{{ row.fighter.pk }}">{{ row.fighter.name }}</h3>
         <ul class="sk-badges" aria-label="Status">
           <li class="sk-badge{% if row.qualification.ok %} sk-badge--on{% endif %}" title="{{ row.qualification.reason }}">{{ row.qualification.label }}</li>
+          {% if row.fighter.source == 'file' %}<li class="sk-badge">Uploaded file</li>{% endif %}
         </ul>
       </div>
       <p class="sk-hint">Version {{ row.version.number }} (current), changed {{ row.fighter.updated_at|date:"j M Y" }}.
@@ -79,7 +80,11 @@
       </section>
 
       <div class="sk-row-actions">
+        {% if row.fighter.source == 'file' %}
+        <a class="agl-btn agl-btn--card" href="{% url 'users:profile' %}?tab=skill-files">Replace file</a>
+        {% else %}
         <a class="agl-btn agl-btn--card" href="{% url 'skills:edit' row.fighter.pk %}{{ nxt }}">Edit</a>
+        {% endif %}
       </div>
     </article>
     {% empty %}
@@ -87,6 +92,4 @@
     {% endfor %}
   </div>
   {% endfor %}
-
-  {% include "skills/_progress.html" %}
 </div>

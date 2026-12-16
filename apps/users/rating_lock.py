@@ -7,8 +7,9 @@
 # ─────────────────────────────────────────────────────────────────────
 # 1. Every user has ONE counter per game (apps.skills.qualify). It counts their rated lobby games and their
 #    counted skill fights, with the fighter version that played.
-# 2. The counter follows the content (the skills, never the name) of the fighter that plays. A different content
-#    starts it over at 0; the same content (identical save, rename, restore) keeps it.
+# 2. Every change to the SKILLS of the built fighter or the skill file starts it over at 0 (a rename or a save with
+#    the same skills does not). A different content that plays starts it over at 0 too.
+#    During an ONGOING tournament of the same game the same change disqualifies the player (apps.tournaments.disqualify).
 # 3. A user must have 30 counted games for the content they play before they can join a tournament.
 #    Casual play is never blocked. Rated games stay open, because they are what fills the counter.
 # 4. Tournament games never count.
@@ -58,7 +59,7 @@ def can_join_tournament(user, game_type: str, *, version=None, tournament_type: 
     if not has_played_before(user, game_type):
         return False, (f"Welcome! As a new player you must complete {best.needed} rated {game_type} games "
                        f"before you can join tournaments. You have played {best.done} so far, {remaining} to go.")
-    return False, (f"Your fighter's skills changed. You must play {best.needed} rated {game_type} games with them "
+    return False, (f"Your skills changed. You must play {best.needed} rated {game_type} games with them "
                    f"before you can join tournaments again. You have played {best.done} so far, {remaining} to go.")
 
 

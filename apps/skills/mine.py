@@ -23,8 +23,9 @@ def fighter_rows(user) -> list[dict]:
 
 
 def groups_by_game(user) -> list[dict]:
-    """The user's built fighters grouped by game. Every open game is listed, even with no fighters yet."""
-    rows = [r for r in fighter_rows(user) if r["fighter"].source == SkillFighter.Source.BUILT]
+    """The user's fighters grouped by game, built ones first, then the uploaded skill file. Every open game is
+    listed, even with no fighters yet."""
+    rows = sorted(fighter_rows(user), key=lambda r: r["fighter"].source == SkillFighter.Source.FILE)
     return [{"game": code, "label": label, "rows": [r for r in rows if r["fighter"].game == code]}
             for code, label in registry.enabled_game_choices()]
 

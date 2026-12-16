@@ -185,25 +185,27 @@ class RatedGameTests(QualifyTestCase):
         self.game(white_fighter=None, black_fighter=None)
         self.assertEqual(SkillQualification.objects.count(), 0)
 
-    def test_the_content_that_played_decides_and_different_content_starts_over(self):
-        """The built fighter has 2 games. The user then plays their file, which has other skills: it starts at 1."""
+    def test_saving_the_other_fighter_starts_over_and_the_content_that_plays_is_then_followed(self):
+        """The built fighter has 2 games. Saving the file starts the counter over; the file then plays and it counts."""
         self.game()
         self.game()
         self.assertEqual(self.done(self.mine), 2)
         file, version = fighters.save_to_slot(self.owner, make("Gladiator Owl", OTHER_SKILLS), game="chess", source="file")
-        self.assertEqual(self.done(self.mine), 2)                  # saving the unused file changes nothing yet
+        self.assertEqual(self.done(self.mine), 0)                  # a new file is a change of skills
         self.game(white_fighter=version)
         self.assertEqual(self.done(self.mine), 1)                  # it played: the counter followed the new content
         self.assertEqual(self.row(self.mine).source, "file")
 
-    def test_a_file_with_the_same_skills_as_the_built_fighter_keeps_the_count(self):
+    def test_a_file_with_the_same_skills_as_the_built_fighter_counts_together_with_it(self):
         self.game()
         self.game()
         _, version = fighters.save_to_slot(self.owner, {**CHESS_FIGHTER, "name": "Gladiator Owl"}, game="chess",
                                            source="file")
         self.assertEqual(qualify.skills_key(version.loadout), qualify.skills_key(self.newest(self.mine).loadout))
+        self.assertEqual(self.done(self.mine), 0)                  # the upload itself started the count over
         self.game(white_fighter=version)
-        self.assertEqual(self.done(self.mine), 3)
+        self.game()
+        self.assertEqual(self.done(self.mine), 2)
 
 
 class FarmingTests(QualifyTestCase):
@@ -239,13 +241,13 @@ class FarmingTests(QualifyTestCase):
 
 
 class ContentChangeTests(QualifyTestCase):
-    def test_a_name_only_edit_keeps_the_count(self):
+    def test_a_name_only_edit_does_not_start_over(self):
         self.fight(self.mine, self.theirs)
         renamed = fighters.save_version(self.mine, {**CHESS_FIGHTER, "name": "Renamed"}, editor=self.owner)
         self.assertEqual(qualify.standing_of_version(self.owner, renamed).done, 1)
         self.assertEqual(self.done(self.mine), 1)
 
-    def test_saving_identical_content_keeps_the_count(self):
+    def test_saving_identical_content_does_not_start_over(self):
         self.fight(self.mine, self.theirs)
         latest = self.newest(self.mine)
         fighters.save_version(self.mine, latest.loadout, editor=self.owner)
@@ -270,12 +272,15 @@ class ContentChangeTests(QualifyTestCase):
         self.assertNotEqual(restored.pk, v1.pk)
         self.assertEqual(self.done(self.mine), 0)
 
-    def test_editing_the_other_fighter_does_not_touch_the_count_of_the_one_that_plays(self):
+    def test_editing_the_other_fighter_also_starts_the_count_over(self):
         self.fight(self.mine, self.theirs)
         fighters.save_to_slot(self.owner, make("Gladiator Owl", OTHER_SKILLS), game="chess", source="file")
+        self.assertEqual(self.done(self.mine), 0)
+        self.fight(self.mine, self.theirs)
+        self.assertEqual(self.done(self.mine), 1)
         fighters.save_to_slot(self.owner, make("Gladiator Owl", {"rule": "give_check", "weight": 2}), game="chess",
                               source="file")
-        self.assertEqual(self.done(self.mine), 1)
+        self.assertEqual(self.done(self.mine), 0)
 
     def test_a_change_in_one_game_never_touches_another_game(self):
         self.fight(self.mine, self.theirs)
@@ -367,7 +372,7 @@ class StaffResetTests(QualifyTestCase):
 
 class OwnerPagesTests(QualifyTestCase):
     def test_the_builder_and_edit_pages_say_what_saving_does(self):
-        text = "If the skills change, the games counted for tournaments start over from 0 and you need 30 again."
+        text = "Changing the skills starts the games counted for tournaments over from 0, and you need 30 again."
         for url in ("/skills/new/", f"/skills/{self.mine.pk}/edit/"):
             self.assertIn(text, " ".join(visible_text(self.clients[self.owner.pk].get(url)).split()), url)
 
@@ -385,7 +390,7 @@ class OwnerPagesTests(QualifyTestCase):
         self.fight(self.mine, self.theirs)
         fighters.save_version(self.mine, make("Gladiator Owl", OTHER_SKILLS), editor=self.owner)
         page = visible_text(client.get("/users/profile/?tab=fighters"))
-        self.assertIn("Games counted for tournaments", page)
+        self.assertNotIn("Games counted for tournaments", page)
         self.assertIn("0/30 rated games", page)
         self.assertIn("Version history", page)
         self.assertNotIn("Every save is kept", page)
