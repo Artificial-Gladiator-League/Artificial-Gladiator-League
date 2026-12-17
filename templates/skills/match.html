@@ -6,7 +6,7 @@
 {% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
 
 {% block content %}
-<div class="sk-wrap sk-wrap--wide" id="fm" data-game="{{ match.game }}" data-status-url="{{ status_url }}">
+<div class="sk-wrap sk-wrap--wide" id="fm" data-game="{{ match.game }}" data-status-url="{{ status_url }}"{% if quick %} data-quick="1"{% endif %}>
 
   <header class="sk-head">
     <h1 class="sk-title">{{ names.0 }} vs {{ names.1 }}</h1>
@@ -30,8 +30,12 @@
   <section class="sk-alert sk-alert--error fm-fail" id="fm-fail" role="alert" hidden>
     <p class="sk-alert-title">The fight didn't finish. Try again.</p>
     <div class="sk-row-actions">
+      {% if quick %}
+      <a class="agl-btn agl-btn--main" href="{{ new_url }}">New challenge</a>
+      {% else %}
       <a class="agl-btn agl-btn--main" href="{{ elsewhere_url }}">Back to My Artificial Gladiators</a>
       <a class="agl-btn agl-btn--ghost" href="{{ change_url }}">Change a skill</a>
+      {% endif %}
     </div>
   </section>
 
@@ -48,7 +52,7 @@
           <button type="button" class="agl-btn agl-btn--main fm-btn fm-play" id="fm-play" aria-pressed="false">Play</button>
           <button type="button" class="agl-btn agl-btn--card fm-btn" id="fm-next" aria-label="Step forward one move">&#x25B6;</button>
           <button type="button" class="agl-btn agl-btn--card fm-btn" id="fm-last" aria-label="Skip to the end">&#x23ED;</button>
-          <label class="fm-speed"><span>Speed</span>
+          <label class="fm-speed"{% if quick %} hidden{% endif %}><span>Speed</span>
             <select class="sk-input sk-select" id="fm-speed">
               <option value="slow">Slow</option>
               <option value="normal" selected>Normal</option>
@@ -73,8 +77,12 @@
     </div>
 
     <div class="fm-after">
+      {% if quick %}
+      <a class="agl-btn agl-btn--main" href="{{ new_url }}">New challenge</a>
+      {% else %}
       <a class="agl-btn agl-btn--card" href="{{ change_url }}">Change a skill</a>
       <a class="agl-btn agl-btn--main" href="{{ elsewhere_url }}">Back to My Artificial Gladiators</a>
+      {% endif %}
     </div>
   </div>
 </div>

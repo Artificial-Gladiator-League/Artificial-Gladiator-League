@@ -176,6 +176,44 @@ class SkillMatch(models.Model):
         return f"Skill match #{self.pk} ({self.game}, {self.status})"
 
 
+class QuickChallenge(models.Model):
+    """A Quick Challenge link: one friendly, never-rated match between two browser sessions.
+
+    No accounts, ``SkillFighter`` rows or ``games.Game`` rows are involved. Both players are known only by a
+    hash of a random secret kept in their Django session. Every deadline is stored here and judged by the
+    server's clock (``apps.skills.quick.settle``); the browser's countdown is only a display.
+    """
+
+    class State(models.TextChoices):
+        BUILDING = "building", "Creator is building"
+        OPEN = "open", "Waiting for a friend"
+        ACCEPTED = "accepted", "Friend is building"
+        MATCHED = "matched", "Match made"
+        EXPIRED = "expired", "Ended without a match"
+
+    token = models.CharField(max_length=64, unique=True)
+    game = models.CharField(max_length=20)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.BUILDING)
+    creator_hash = models.CharField(max_length=64)
+    friend_hash = models.CharField(max_length=64, blank=True, default="")
+    creator_loadout = models.JSONField(null=True, blank=True)
+    friend_loadout = models.JSONField(null=True, blank=True)
+    creator_side = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="0 or 1: the side of the match the creator plays (side 0 moves first).")
+    build_deadline = models.DateTimeField(help_text="The creator's time to build.")
+    open_deadline = models.DateTimeField(null=True, blank=True, help_text="The friend's time to accept.")
+    friend_deadline = models.DateTimeField(null=True, blank=True, help_text="The friend's time to build.")
+    match = models.OneToOneField(SkillMatch, null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name="quick_challenge")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["state", "created_at"], name="skills_quick_state_created")]
+
+    def __str__(self):
+        return f"Quick challenge #{self.pk} ({self.game}, {self.state})"
+
+
 class SkillQualification(models.Model):
     """One user's counter for one game: how many real games the skills they play with have been through.
 

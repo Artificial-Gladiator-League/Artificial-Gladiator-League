@@ -30,6 +30,7 @@
     <a class="sk-tab" role="tab" id="tab-build" href="?game={{ game }}&amp;tab=build" data-panel="panel-build" aria-selected="{% if tab == 'build' %}true{% else %}false{% endif %}" aria-controls="panel-build">Build it here</a>
     <a class="sk-tab" role="tab" id="tab-ai" href="?game={{ game }}&amp;tab=ai" data-panel="panel-ai" aria-selected="{% if tab == 'ai' %}true{% else %}false{% endif %}" aria-controls="panel-ai">Make it with your own AI</a>
     <a class="sk-tab" role="tab" id="tab-upload" href="?game={{ game }}&amp;tab=upload" data-panel="panel-upload" aria-selected="{% if tab == 'upload' %}true{% else %}false{% endif %}" aria-controls="panel-upload">Upload a file</a>
+    <a class="sk-tab" role="tab" id="tab-cobol" href="?game={{ game }}&amp;tab=cobol" data-panel="panel-cobol" aria-selected="{% if tab == 'cobol' %}true{% else %}false{% endif %}" aria-controls="panel-cobol">COBOL Code</a>
   </div>
   {% endif %}
 
@@ -69,48 +70,7 @@
         <p class="sk-hint">Skills for {{ game_label }}. Choose from one to {{ max_skills }}.</p>
         {% endif %}
 
-        <ul class="sk-cards" aria-labelledby="sk-skills-title">
-          {% for card in cards %}
-          <li class="agl-card sk-card" data-rule="{{ card.name }}">
-            <div class="agl-card-body">
-              <label class="sk-use">
-                <input class="sk-use-input" type="checkbox" name="skill" value="{{ card.name }}"{% if card.chosen %} checked{% endif %}>
-                <span class="sk-sentence">{{ card.sentence }}</span>
-                <span class="sk-toggle" aria-hidden="true"><span class="sk-toggle-add">Add</span><span class="sk-toggle-remove">Remove</span></span>
-              </label>
-
-              <div class="sk-controls">
-                <div class="sk-strength">
-                  <label for="w-{{ card.name }}">How strongly</label>
-                  <div class="sk-slider">
-                    <span class="sk-end">Avoid</span>
-                    <input class="sk-range" type="range" id="w-{{ card.name }}" name="{{ card.weight_field }}" min="-10" max="10" step="{{ card.step }}" value="{{ card.weight }}">
-                    <span class="sk-end">Do</span>
-                  </div>
-                  <p class="sk-strength-out" data-for="w-{{ card.name }}"></p>
-                </div>
-
-                {% for opt in card.options %}
-                  {% if opt.kind == "bool" %}
-                  <label class="sk-check"><input type="checkbox" name="{{ opt.field }}"{% if opt.checked %} checked{% endif %} data-sentence="{{ opt.sentence }}" data-kind="bool"><span>{{ opt.sentence }}</span></label>
-                  {% else %}
-                  <label class="sk-number"><span>{{ opt.sentence }}</span><input class="sk-input" type="number" inputmode="numeric" name="{{ opt.field }}" value="{{ opt.value }}" min="{{ opt.min }}" max="{{ opt.max }}" data-sentence="{{ opt.sentence }}" data-kind="int"></label>
-                  {% endif %}
-                {% endfor %}
-
-                {% if card.limits %}
-                <details class="sk-limits"{% if card.limits_open %} open{% endif %}>
-                  <summary>Only use it on some turns</summary>
-                  {% for opt in card.limits %}
-                  <label class="sk-number"><span>{{ opt.sentence }}</span><input class="sk-input" type="number" inputmode="numeric" name="{{ opt.field }}" value="{{ opt.value }}" min="{{ opt.min }}" max="{{ opt.max }}" placeholder="Any" data-sentence="{{ opt.sentence }}" data-kind="int"></label>
-                  {% endfor %}
-                </details>
-                {% endif %}
-              </div>
-            </div>
-          </li>
-          {% endfor %}
-        </ul>
+{% include "skills/_builder_cards.html" %}
       </div>
 
       {% if can_save %}<p class="sk-hint sk-save-note">Saving makes a new version. Changing the skills starts the games counted for tournaments over from 0, and you need {{ qualify_fights }} again. If a tournament of this game is running, you are disqualified.</p>{% endif %}
@@ -169,6 +129,71 @@
       <p class="sk-file-error" id="sk-file-error" role="alert"></p>
       <button type="submit" class="agl-btn agl-btn--main">Open in the builder</button>
     </form>
+  </section>
+
+  <!-- ═══ COBOL Code (SYLBOL) ═══ -->
+  <section class="sk-panel" id="panel-cobol" role="tabpanel" aria-labelledby="tab-cobol"{% if tab != 'cobol' %} hidden{% endif %}>
+    <form method="post" action="{% url 'skills:cobol' %}" class="sk-cobol" id="sk-cobol-form">
+      {% csrf_token %}
+      <input type="hidden" name="game" value="{{ game }}">
+      <h2 class="sk-h2">Write your {{ game_label }} fighter in SYLBOL</h2>
+      <p class="sk-hint">SYLBOL is a COBOL-style English language. One statement per line, for example <code>{{ cobol_vocabulary.0.phrase }} WITH HIGH PRIORITY.</code> Up to {{ max_skills }} skills, each used once.</p>
+      {% if game_choices|length > 1 %}
+      <p class="sk-hint">Game:
+        {% for code, label in game_choices %}<a class="sk-game{% if code == game %} is-current{% endif %}" href="?game={{ code }}&amp;tab=cobol">{{ label }}</a>{% endfor %}
+      </p>
+      {% endif %}
+      <label class="sk-sr" for="sk-code">Your SYLBOL script</label>
+      <textarea class="sk-input sk-code" id="sk-code" name="code" rows="18" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="{{ max_bytes }}">{{ cobol_text }}</textarea>
+
+      {% if cobol_preview %}
+      <div class="sk-sum-box" aria-live="polite">
+        <h3 class="sk-h2">What this fighter does</h3>
+        <ul class="sk-sum-list">
+          {% for row in cobol_preview %}<li><span class="sk-sum-text">{{ row.text }}</span> <span class="sk-sum-strength">{{ row.strength }}</span></li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if can_save %}<p class="sk-hint sk-save-note">Compiling makes a new version of your built {{ game_label }} fighter. Changing the skills starts the games counted for tournaments over from 0, and you need {{ qualify_fights }} again. If a tournament of this game is running, you are disqualified.</p>{% endif %}
+      <div class="sk-actions">
+        <button type="submit" name="action" value="check" class="agl-btn agl-btn--card">Check code</button>
+        {% if can_save and needs_name %}
+          <a class="agl-btn agl-btn--main" href="{% url 'users:choose_gladiator_name' %}?next={{ request.get_full_path|urlencode }}">Choose your gladiator name to save</a>
+        {% elif can_save %}
+          <button type="submit" name="action" value="save" class="agl-btn agl-btn--main">Compile &amp; Save</button>
+        {% else %}
+          <a class="agl-btn agl-btn--main" href="{{ login_url }}">Sign in to save</a>
+        {% endif %}
+      </div>
+    </form>
+
+    <details class="sk-ref">
+      <summary>Syntax &amp; Vocabulary (skills.md)</summary>
+      <div class="sk-ref-body">
+        <p>Start with <code>IDENTIFICATION DIVISION.</code> (the <code>FIGHTER-NAME.</code> and <code>GAME-TYPE.</code> lines), then <code>STRATEGY DIVISION.</code> with phase headings and statements.</p>
+        <ul class="sk-ref-list">
+          <li><strong>Phases:</strong> <code>IN OPENING:</code> (turns 1 to 10), <code>IN MIDDLEGAME:</code> (11 to 25), <code>IN ENDGAME:</code> (26 on), <code>IN ALL-TURNS:</code>, or <code>FROM TURN 5 UNTIL TURN 20:</code></li>
+          <li><strong>Priority:</strong> <code>LOW</code> (2), <code>MEDIUM</code> (5), <code>HIGH</code> (8), <code>MAX</code> (10), <code>AVOID</code> (-6), or <code>WITH WEIGHT 3.5</code> for any number from -10 to 10.</li>
+          <li><strong>Statement:</strong> <code>&lt;SKILL&gt; [OPTIONS] WITH &lt;PRIORITY&gt; PRIORITY.</code></li>
+        </ul>
+        <table class="sk-vocab">
+          <caption>{{ game_label }} skills</caption>
+          <thead><tr><th scope="col">Write</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+          {% for row in cobol_vocabulary %}
+            <tr><th scope="row"><code>{{ row.phrase }}</code>{% for option in row.options %} <code>[{{ option }}]</code>{% endfor %}</th><td>{{ row.sentence }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <div class="sk-actions">
+          <button type="button" class="agl-btn agl-btn--card" id="sk-copy-spec" data-src="{% url 'skills:sylbol_spec' %}" disabled>Copy skills.md for AI</button>
+          <a class="agl-btn agl-btn--ghost" href="{% url 'skills:sylbol_spec' %}" target="_blank" rel="noopener">Open skills.md as text</a>
+        </div>
+        <p class="sk-copy-note" id="sk-copy-spec-status" role="status"></p>
+        <p class="sk-hint">Paste skills.md into ChatGPT, Claude or Gemini and describe the fighter you want. Ask it to answer with only the script, then paste it above.</p>
+      </div>
+    </details>
   </section>
   {% endif %}
 

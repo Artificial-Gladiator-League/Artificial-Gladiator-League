@@ -168,6 +168,31 @@ def enqueue_snapshots(owner, game: str, snapshots: list[dict], *, seed=None,
     return match
 
 
+def enqueue_open_match(game: str, snapshots: list[dict], *, seed=None) -> SkillMatch:
+    """Queue a match for a Quick Challenge: two fighter snapshots and no owners.
+
+    The match has no owner and no challenged owner, so it is never counted in a record or a qualification
+    counter (``_finish`` only does that for a challenge). Which fighter moves first is chosen at random here.
+    Raises GameNotEnabled, or TooManyQueued when the whole site already has too many quick matches waiting.
+    """
+    require_enabled(game)
+    if len(snapshots) != 2 or any(snap["loadout"]["game"] != game for snap in snapshots):
+        raise ValueError("Both fighters must be for the same game.")
+    order = list(snapshots)
+    if secrets.randbelow(2):
+        order.reverse()
+    expire_stale_matches()
+    with transaction.atomic():
+        busy = SkillMatch.objects.filter(owner__isnull=True, challenged_owner__isnull=True,
+                                         status__in=ACTIVE).count()
+        if busy >= conf.max_queued_quick():
+            raise TooManyQueued("A lot of quick challenges are waiting right now. Try again in a minute.")
+        match = SkillMatch.objects.create(
+            game=game, fighters=order, seed=str(seed if seed is not None else secrets.token_hex(8)))
+        transaction.on_commit(lambda: dispatch(match.pk))
+    return match
+
+
 def dispatch(match_id: int) -> None:
     from apps.skills.tasks import run_skill_match
     try:

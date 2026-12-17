@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Challenge a friend | Artificial Gladiator League{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap sk-wrap--narrow" id="qc-home">
+  <header class="sk-head">
+    <h1 class="sk-title">Challenge a friend</h1>
+    <p class="agl-sub sk-sub">Pick a game and build a fighter in {{ build_span }}. Then send your friend a link. They build a fighter too and the fight starts. No account needed, and the result is never rated.</p>
+  </header>
+
+  {% if errors %}
+  <div class="sk-alert sk-alert--error" role="alert">
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  {% if games %}
+  <form method="post" action="{% url 'skills:quick_start' %}" class="qc-form">
+    {% csrf_token %}
+    <fieldset class="qc-games">
+      <legend class="sk-h2">Game</legend>
+      {% for code, label in games %}
+      <label class="qc-game">
+        <input type="radio" name="game" value="{{ code }}"{% if forloop.first %} checked{% endif %}>
+        <span>{{ label }}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+    <div class="sk-actions">
+      <button type="submit" class="agl-btn agl-btn--main">Start</button>
+    </div>
+  </form>
+  {% else %}
+  <div class="sk-alert sk-alert--error" role="status">
+    <p class="sk-alert-title">No games are open for challenges yet.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -88,5 +88,21 @@
     return { side: null, text: String(event), quiet: true };
   }
 
+  // Profile tab: the game title opens and closes that game's fighter cards.
+  document.addEventListener('click', function (e) {
+    var toggle = e.target.closest ? e.target.closest('.game-toggle') : null;
+    if (!toggle) return;
+    e.preventDefault();
+    var panel = document.getElementById(toggle.getAttribute('aria-controls'));
+    if (!panel) return;
+    var open = panel.hidden;
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      // Calendars rendered while hidden had no width, so jump them to the latest day again.
+      panel.querySelectorAll('.heatmap-scroll').forEach(function (s) { s.scrollLeft = s.scrollWidth; });
+    }
+  });
+
   root.AglBoards = { btBuild: btBuild, btDraw: btDraw, israelisRow: israelisRow };
 })(window);

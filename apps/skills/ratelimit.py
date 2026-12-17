@@ -11,6 +11,8 @@ TOO_FAST = {
     "upload": "You have uploaded a lot of files. Wait a few minutes, then try again.",
     "paste": "You have pasted a lot of answers. Wait a few minutes, then try again.",
     "report": "You have sent a lot of reports. Wait a few minutes, then try again.",
+    "quick_create": "Too many challenge links were made from this network. Wait a few minutes, then try again.",
+    "quick_accept": "Too many challenges were accepted from this network. Wait a few minutes, then try again.",
 }
 
 
@@ -18,3 +20,8 @@ def allowed(request, action: str) -> bool:
     user = request.user
     who = f"user:{user.pk}" if user.is_authenticated else f"ip:{client_ip(request)}"
     return rate_allowed(f"skills-{action}", who, conf.rate_limit(action))
+
+
+def allowed_by_ip(request, action: str) -> bool:
+    """Quick Challenge limits count per IP address for everyone, signed in or not (there are no accounts to count)."""
+    return rate_allowed(f"skills-{action}", f"ip:{client_ip(request)}", conf.rate_limit(action))

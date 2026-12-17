@@ -37,6 +37,10 @@
           <p class="agl-path-label" id="pathCoders">Already have a fighter file?</p>
           <a href="{% url 'users:profile' %}?tab=skill-files" class="agl-btn agl-btn--ghost" aria-describedby="pathCoders">Upload a fighter file</a>
         </div>
+        <div class="agl-path">
+          <p class="agl-path-label" id="pathQuick">No account needed</p>
+          <a href="{% url 'skills:quick_home' %}" class="agl-btn agl-btn--ghost" aria-describedby="pathQuick">Quick Challenge Link</a>
+        </div>
       </div>
       <ul class="agl-links">
         <li><a href="{% url 'games:lobby' %}">Open the lobby</a></li>

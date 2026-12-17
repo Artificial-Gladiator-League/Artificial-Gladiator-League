@@ -1,0 +1,42 @@
+        <ul class="sk-cards" aria-labelledby="sk-skills-title">
+          {% for card in cards %}
+          <li class="agl-card sk-card" data-rule="{{ card.name }}">
+            <div class="agl-card-body">
+              <label class="sk-use">
+                <input class="sk-use-input" type="checkbox" name="skill" value="{{ card.name }}"{% if card.chosen %} checked{% endif %}>
+                <span class="sk-sentence">{{ card.sentence }}</span>
+                <span class="sk-toggle" aria-hidden="true"><span class="sk-toggle-add">Add</span><span class="sk-toggle-remove">Remove</span></span>
+              </label>
+
+              <div class="sk-controls">
+                <div class="sk-strength">
+                  <label for="w-{{ card.name }}">How strongly</label>
+                  <div class="sk-slider">
+                    <span class="sk-end">Avoid</span>
+                    <input class="sk-range" type="range" id="w-{{ card.name }}" name="{{ card.weight_field }}" min="-10" max="10" step="{{ card.step }}" value="{{ card.weight }}">
+                    <span class="sk-end">Do</span>
+                  </div>
+                  <p class="sk-strength-out" data-for="w-{{ card.name }}"></p>
+                </div>
+
+                {% for opt in card.options %}
+                  {% if opt.kind == "bool" %}
+                  <label class="sk-check"><input type="checkbox" name="{{ opt.field }}"{% if opt.checked %} checked{% endif %} data-sentence="{{ opt.sentence }}" data-kind="bool"><span>{{ opt.sentence }}</span></label>
+                  {% else %}
+                  <label class="sk-number"><span>{{ opt.sentence }}</span><input class="sk-input" type="number" inputmode="numeric" name="{{ opt.field }}" value="{{ opt.value }}" min="{{ opt.min }}" max="{{ opt.max }}" data-sentence="{{ opt.sentence }}" data-kind="int"></label>
+                  {% endif %}
+                {% endfor %}
+
+                {% if card.limits %}
+                <details class="sk-limits"{% if card.limits_open %} open{% endif %}>
+                  <summary>Only use it on some turns</summary>
+                  {% for opt in card.limits %}
+                  <label class="sk-number"><span>{{ opt.sentence }}</span><input class="sk-input" type="number" inputmode="numeric" name="{{ opt.field }}" value="{{ opt.value }}" min="{{ opt.min }}" max="{{ opt.max }}" placeholder="Any" data-sentence="{{ opt.sentence }}" data-kind="int"></label>
+                  {% endfor %}
+                </details>
+                {% endif %}
+              </div>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>

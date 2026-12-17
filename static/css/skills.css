@@ -97,6 +97,19 @@ textarea.sk-input { min-height: 12rem; line-height: 1.45; resize: vertical; }
 .sk-check input { flex: none; width: 1.4rem; height: 1.4rem; margin-top: .1rem; accent-color: var(--agl-yellow); }
 .sk-number { display: grid; gap: .35rem; }
 .sk-number .sk-input { max-width: 9rem; }
+
+/* Quick Challenge */
+.qc-games { border: 0; margin: 0 0 1.25rem; padding: 0; display: grid; gap: .6rem; }
+.qc-games legend { margin-bottom: .6rem; }
+.qc-game { display: flex; align-items: center; gap: .75rem; min-height: 48px; padding: .5rem 1rem; background: var(--agl-panel); border: 1px solid var(--agl-line); border-radius: 10px; cursor: pointer; font-weight: 700; }
+.qc-game input { width: 1.25rem; height: 1.25rem; accent-color: var(--agl-yellow); }
+.qc-game:has(input:checked) { border-color: var(--agl-yellow); }
+.qc-game:has(input:focus-visible) { outline: 3px solid var(--agl-yellow); outline-offset: 3px; }
+.qc-clock { margin: 0; text-align: right; }
+.qc-clock-num { display: block; font-family: var(--font-display); font-weight: 800; font-size: 2.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.qc-clock-note { color: var(--agl-muted); font-size: .9375rem; }
+.qc-link { display: grid; gap: .8rem; margin-bottom: 1.25rem; }
+.qc-link .sk-hint, .qc-link .sk-copy-note { margin: 0; }
 .sk-limits { border: 1px solid var(--agl-line); border-radius: 8px; padding: .25rem .9rem .8rem; }
 .sk-limits summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: #7DB4FF; }
 .sk-limits .sk-number { margin-top: .6rem; }
@@ -254,6 +267,13 @@ textarea.sk-input { min-height: 12rem; line-height: 1.45; resize: vertical; }
 .sk-profile .sk-hint a { color: #7DB4FF; }
 .sk-pf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin-bottom: .6rem; }
 .sk-pf-head h2 { margin: 0; }
+.game-toggle { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.25rem; color: var(--agl-text); text-decoration: none; cursor: pointer; border-radius: 4px; }
+.game-toggle:hover, .game-toggle:focus-visible { color: #7DB4FF; text-decoration: underline; text-underline-offset: .2em; }
+.game-toggle:focus-visible { outline: 2px solid #7DB4FF; outline-offset: 2px; }
+.game-toggle-chevron { display: inline-block; font-size: .9em; transition: transform .15s ease; }
+.game-toggle[aria-expanded="true"] .game-toggle-chevron { transform: rotate(90deg); }
+.game-cards-panel[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .game-toggle-chevron { transition: none; } }
 .sk-pf { display: grid; gap: .6rem; padding: .9rem 0; border-top: 1px solid var(--lp-border, var(--agl-line)); min-width: 0; }
 .sk-pf-top { display: grid; gap: .4rem; }
 .sk-pf-name { margin: 0; font-size: 1.15rem; line-height: 1.2; overflow-wrap: anywhere; }
@@ -263,7 +283,40 @@ textarea.sk-input { min-height: 12rem; line-height: 1.45; resize: vertical; }
 .sk-pf .sk-switch { min-height: 44px; }
 .sk-profile .sk-input { min-height: 2.5rem; }
 
+/* Version calendar: the table of the picked day's versions */
+.sk-profile .vh-table-wrap { overflow-x: auto; }
+.sk-profile .vh-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.sk-profile .vh-table th { padding: .35rem .75rem .35rem 0; text-align: left; font-weight: 600; font-size: .8125rem; color: var(--agl-muted); border-bottom: 1px solid var(--lp-border, var(--agl-line)); white-space: nowrap; }
+.sk-profile .vh-table td { padding: .55rem .75rem .55rem 0; border-top: 1px solid var(--lp-border, var(--agl-line)); vertical-align: middle; }
+.sk-profile .vh-table tbody tr:first-child td { border-top: 0; }
+.sk-profile .vh-table td:nth-child(2) { white-space: nowrap; }
+.sk-profile .vh-table td:nth-child(3) { font-variant-numeric: tabular-nums; color: var(--agl-muted); }
+.sk-profile .vh-table tr.is-current td:first-child { color: #6FD08C; font-weight: 700; }
+.sk-profile .vh-table td.vh-empty { padding: .25rem 0; }
+.sk-profile .vh-table a.vh-link { color: #7DB4FF; text-decoration: none; white-space: nowrap; }
+.sk-profile .vh-table a.vh-link:hover, .sk-profile .vh-table a.vh-link:focus-visible { text-decoration: underline; }
+
 @media (prefers-reduced-motion: reduce) {
   .sk-card, .fm-card, .sk-switch-track, .sk-switch-knob { transition: none; }
   .fm-spinner { animation: none; }
 }
+
+
+
+/* COBOL Code (SYLBOL) tab */
+.sk-cobol { display: grid; gap: .9rem; max-width: 52rem; }
+.sk-cobol .sk-h2, .sk-cobol .sk-hint { margin: 0; }
+.sk-cobol code, .sk-ref code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .92em; color: var(--agl-yellow); }
+textarea.sk-code { min-height: 22rem; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .95rem; line-height: 1.55; tab-size: 4; white-space: pre; overflow: auto; resize: vertical; }
+.sk-sum-box { background: var(--agl-panel); border: 1px solid var(--agl-line); border-radius: 12px; padding: 1rem 1.1rem; }
+.sk-sum-box .sk-h2 { margin-bottom: .6rem; }
+.sk-ref { max-width: 52rem; margin-top: 2rem; border: 1px solid var(--agl-line); border-radius: 12px; background: var(--agl-panel); }
+.sk-ref > summary { cursor: pointer; padding: .9rem 1.1rem; min-height: 48px; font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; }
+.sk-ref-body { padding: 0 1.1rem 1.1rem; display: grid; gap: .9rem; }
+.sk-ref-body p { margin: 0; }
+.sk-ref-list { margin: 0; padding-left: 1.2rem; list-style: disc; display: grid; gap: .35rem; }
+.sk-vocab { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.sk-vocab caption { text-align: left; font-weight: 700; padding-bottom: .4rem; }
+.sk-vocab th, .sk-vocab td { text-align: left; vertical-align: top; padding: .5rem .6rem; border-top: 1px solid var(--agl-line); }
+.sk-vocab thead th { color: var(--agl-muted); font-weight: 700; }
+.sk-vocab tbody th { font-weight: 400; }

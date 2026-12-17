@@ -43,7 +43,7 @@
       })
       .then(function (body) {
         pollErrors = 0;
-        if (body.state === 'done') whenBoardReady(function () { start(body.replay); });
+        if (body.state === 'done') whenBoardReady(function () { start(body.replay, body.watch); });
         else if (body.state === 'failed') show('fail');
         else setTimeout(poll, POLL_MS);
       })
@@ -113,7 +113,10 @@
   var DRIVERS = { chess: chessDriver, breakthrough: breakthroughDriver, israelis: israelisDriver, israelis_holdem: israelisDriver };
 
   // ── Replay ──────────────────────────────────────────────────────────────
-  function start(data) {
+  // With `watch` (a Quick Challenge) the server's clock decides which move is on the board, so both players see the
+  // same move at the same time: watch = { elapsed_ms, limit_ms, step_ms } says how long ago the replay began, when the
+  // viewing ends (the result is shown then) and how long each move stays. Any control pauses the live view.
+  function start(data, watch) {
     var total = (data.moves || []).length;
     var why = window.AglReplay.messagesByMove(data.messages);
     var privateSides = data.private_sides || [];
@@ -183,6 +186,7 @@
 
     var pos = 0;
     var timer = null;
+    var following = false;
     var speed = $('fm-speed');
     var playButton = $('fm-play');
     var buttons = { first: $('fm-first'), prev: $('fm-prev'), next: $('fm-next'), last: $('fm-last') };
@@ -219,6 +223,7 @@
       timer = setTimeout(tick, SPEEDS[speed.value] || SPEEDS.normal);
     }
     function play() {
+      if (watch) { following = true; goTo(liveTarget()); label(); return; }
       if (!total) return;
       if (pos >= total) goTo(0);
       playButton.textContent = 'Pause';
@@ -228,11 +233,23 @@
     function pause() {
       clearTimeout(timer);
       timer = null;
-      playButton.textContent = 'Play';
-      playButton.setAttribute('aria-pressed', 'false');
+      following = false;
+      label();
+    }
+    function label() {
+      var on = !!timer || following;
+      playButton.textContent = on ? 'Pause' : (watch ? 'Follow live' : 'Play');
+      playButton.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
 
-    playButton.addEventListener('click', function () { if (timer) pause(); else play(); });
+    // Quick Challenge: the position the server's clock says it is now.
+    var startedAt = watch ? performance.now() - watch.elapsed_ms : 0;
+    function liveTarget() {
+      var elapsed = Math.min(watch.limit_ms, performance.now() - startedAt);
+      return elapsed >= watch.limit_ms ? total : Math.min(total, Math.floor(elapsed / Math.max(1, watch.step_ms)));
+    }
+
+    playButton.addEventListener('click', function () { if (timer || following) pause(); else play(); });
     buttons.first.addEventListener('click', function () { pause(); goTo(0); });
     buttons.prev.addEventListener('click', function () { pause(); goTo(pos - 1); });
     buttons.next.addEventListener('click', function () { pause(); goTo(pos + 1); });
@@ -245,6 +262,25 @@
     });
 
     show('replay');
+    if (watch) {
+      var finished = false;
+      var follow = function () {
+        var target = liveTarget();
+        if (target >= total && Math.min(watch.limit_ms, performance.now() - startedAt) >= watch.limit_ms && !finished) {
+          finished = true;      // the viewing time is over: everyone jumps to the result
+          pause();
+          goTo(total);
+        } else if (following && target !== pos) {
+          goTo(target);
+        }
+      };
+      following = true;
+      goTo(liveTarget());
+      label();
+      follow();
+      setInterval(follow, 250);
+      return;
+    }
     goTo(0);
     if (!reduceMotion) setTimeout(play, 600);
   }

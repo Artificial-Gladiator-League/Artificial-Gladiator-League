@@ -38,6 +38,9 @@ INSTANT_ALLOWED_VIEWS: dict[str, frozenset | None] = {
     "forum:category_list": GET, "forum:topic_list": GET, "forum:topic_detail": GET,
     # no-code Skills: guests only read the guide (building, saving and fighting need an account)
     "skills:guide": GET,
+    # Quick Challenge: a link match for anyone, no account (the pages check who is who with the session)
+    "skills:quick_home": GET, "skills:quick_start": frozenset({"POST"}), "skills:quick_challenge": GET,
+    "skills:quick_accept": frozenset({"POST"}), "skills:quick_build": frozenset({"POST"}), "skills:quick_status": GET,
     # leave guest mode, and the instant-guest endpoint itself
     "users:logout": ANY, "users:instant_start": frozenset({"POST"}),
 }

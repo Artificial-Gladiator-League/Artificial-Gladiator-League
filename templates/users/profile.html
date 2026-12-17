@@ -5,7 +5,7 @@
 {% block title %}Artificial Gladiator League – {{ user_profile.ai_name }} Profile | agladiator.com{% endblock %}
 
 {% block extra_head %}
-{% if is_own_profile and skill_groups %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endif %}
+{% if is_own_profile and skill_groups %}<link rel="stylesheet" href="{% static 'css/skills.css' %}?v=2">{% endif %}
 <style>
   /* Profile-only rules. Theme variables, the page background, links, headings, cards, buttons,
      fields and tables come from lichess.css; this block only adds what is specific to this page. */
@@ -48,7 +48,8 @@
 
   /* Two-column layout: sidebar first on mobile */
   .lichess-profile .lp-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  @media (min-width: 1024px) { .lichess-profile .lp-layout { grid-template-columns: 300px minmax(0, 1fr); align-items: start; } }
+  /* The sidebar width is adjustable for the Israelis boards (--lp-side-w, set by the board size slider). */
+  @media (min-width: 1024px) { .lichess-profile .lp-layout { grid-template-columns: min(var(--lp-side-w, 300px), 60%) minmax(0, 1fr); align-items: start; } }
   .lichess-profile .lp-side, .lichess-profile .lp-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .lichess-profile .lp-main .tab-panel > * + * { margin-top: 12px; }
 
@@ -89,6 +90,11 @@
   /* Chessground board (sidebar width) */
   .lichess-profile .profile-board { width: 100%; height: auto; aspect-ratio: 1 / 1; }
   .lichess-profile .lp-board-wrap { padding: 8px; }
+  /* Israelis boards are a board plus two hands, so they grow with their content instead of being square. */
+  .lichess-profile .lp-board-wrap.isr-mode .profile-board { aspect-ratio: auto; }
+  .lichess-profile .lp-board-size { display: none; align-items: center; gap: 0.5rem; padding: 0 0 8px; font-size: 0.8rem; color: var(--lp-muted); }
+  .lichess-profile .lp-board-size input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--lp-green); padding: 0; }
+  @media (min-width: 1024px) { .lichess-profile .lp-board-wrap.isr-mode .lp-board-size { display: flex; } }
 
   /* Tabs: flat strip, 3px green underline on the active tab, never wraps */
   .lichess-profile .lp-tabs { display: flex; overflow-x: auto; scrollbar-width: thin; padding: 0; }
@@ -165,11 +171,8 @@
   .lichess-profile .heatmap-dow span:nth-child(even) { visibility: hidden; }
   .lichess-profile .hm-legend { display: flex; align-items: center; gap: 3px; font-size: 0.7rem; color: var(--lp-muted); margin-top: 6px; }
   .lichess-profile .hm-legend-cell { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
-  /* Version history: a selected day, and the list of that day's versions */
+  /* Version history: a selected day */
   .lichess-profile .heatmap-cell:focus-visible { outline: 2px solid var(--lp-link); outline-offset: 1px; }
-  .lichess-profile .vh-list { list-style: none; margin: 0; padding: 0; }
-  .lichess-profile .vh-item { padding: 0.6rem 0; border-top: 1px solid var(--lp-border); }
-  .lichess-profile .vh-item:first-child { border-top: 0; padding-top: 0; }
 
   /* Tooltip is appended to <body> by the script, so it cannot be scoped */
   .hm-tooltip {
@@ -312,7 +315,12 @@
       </div>
 
       <!-- Chessground board (also used for replay) -->
-      <div class="lp-box lp-board-wrap">
+      <div class="lp-box lp-board-wrap" id="profileBoardWrap">
+        <div class="lp-board-size">
+          <label for="boardSize">Board size</label>
+          <input type="range" id="boardSize" min="300" max="700" step="10" value="300" aria-label="Board size">
+          <button type="button" id="boardSizeReset" class="btn-outline text-xs py-1 px-2">Reset</button>
+        </div>
         <div id="profileBoard" class="profile-board"></div>
       </div>
 
@@ -846,7 +854,12 @@
     btn.classList.add('active');
     const panel = document.getElementById('tab-' + tabName);
     if (panel) panel.classList.remove('hidden');
-    if (tabName === 'stats') loadHeatmapForType('chess');
+    if (tabName === 'stats') {
+      const activeSub = document.querySelector('.stats-subtab.active');
+      const gtype = activeSub ? activeSub.dataset.gtype : 'chess';
+      syncBoardToGameType(gtype);
+      loadHeatmapForType(gtype);
+    }
     if (tabName === 'fighters') loadVersionHistories();
   }
 
@@ -874,29 +887,8 @@
       const gtype = btn.dataset.gtype;
       const panel = document.getElementById('stats-game-' + gtype);
       if (panel) panel.classList.remove('hidden');
-      /* Switch board to match game type (only when not replaying) */
-      if (!replayFens.length) {
-        if (gtype === 'breakthrough') {
-          if (boardInstance) { boardInstance.destroy(); boardInstance = null; }
-          const el = document.getElementById('profileBoard');
-          if (el) el.innerHTML = renderBtBoardHtml(
-            'BBBBBBBB/BBBBBBBB/8/8/8/8/WWWWWWWW/WWWWWWWW w', null, false);
-        } else {
-          const el = document.getElementById('profileBoard');
-          if (el) {
-            el.innerHTML = '';  // clear any BT content
-            if (!boardInstance && window.Chessground) {
-              boardInstance = window.Chessground(el, {
-                fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-                viewOnly: true, coordinates: true,
-                animation: { enabled: true, duration: 200 },
-              });
-            } else if (boardInstance) {
-              boardInstance.set({ fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' });
-            }
-          }
-        }
-      }
+      /* Switch the board to the game type; a replay of another game type is closed first */
+      syncBoardToGameType(gtype);
       /* Lazy-load heatmap for this game type */
       loadHeatmapForType(gtype);
     });
@@ -1100,7 +1092,6 @@
   const _versionsLoadedFor = {};
   const _versionsDataFor   = {};
   const _versionStateFor   = {};
-  const VERSION_SOURCES    = { builder: 'Builder', file: 'Uploaded file', restore: 'Restore' };
 
   function versionDate(iso, withTime) {
     const dt   = new Date(iso);
@@ -1235,69 +1226,29 @@
     showVersionList(fid, `All versions (${n})`, data.versions, true);
   }
 
-  /* The version history card: newest first, with the skills of each version. */
+  /* The version table: one row per version, newest first. Each row links to the version page, where it can be restored. */
   function showVersionList(fid, title, versions, scroll) {
-    const data = _versionsDataFor[fid];
     document.getElementById(`vh-${fid}-title`).textContent = title;
-    const list = document.getElementById(`vh-${fid}-list`);
-    list.innerHTML = '';
+    const body = document.getElementById(`vh-${fid}-list`);
+    body.innerHTML = '';
     if (!versions.length) {
-      const li = document.createElement('li');
-      li.className = 'sk-hint';
-      li.textContent = 'No version was saved on this day. Pick another day, or show all versions.';
-      list.appendChild(li);
+      const tr = body.insertRow();
+      const td = tr.insertCell();
+      td.colSpan = 4;
+      td.className = 'vh-empty sk-hint';
+      td.textContent = 'No version was saved on this day. Pick another day, or show all versions.';
     }
-    versions.slice().sort((a, b) => b.number - a.number).forEach(v => {
-      const isCurrent = v.number === data.current;
-      const li = document.createElement('li');
-      li.className = 'vh-item';
-      const head = document.createElement('p');
-      head.className = 'text-sm font-semibold';
-      head.textContent = `Version ${v.number}${isCurrent ? ' (current)' : ''}, ${versionDate(v.created_at, true)}`;
-      const meta = document.createElement('p');
-      meta.className = 'sk-hint';
-      let source = VERSION_SOURCES[v.source] || v.source;
-      if (v.restored_from) source += `, same skills as version ${v.restored_from}`;
-      meta.textContent = `Source: ${source}`;
-      const skillsId = document.createElement('p');
-      skillsId.className = 'sk-hint';
-      skillsId.append('Skills ID: ');
-      const idCode = document.createElement('code');
-      idCode.textContent = v.skills_id;
-      skillsId.appendChild(idCode);
-      const skills = document.createElement('ul');
-      skills.className = 'sk-lines my-2';
-      v.skills.forEach(s => {
-        const item = document.createElement('li');
-        const text = document.createElement('span');
-        text.className = 'sk-line-text';
-        text.textContent = s.text;
-        const strength = document.createElement('span');
-        strength.className = 'sk-line-strength';
-        strength.textContent = ' ' + s.strength;
-        item.append(text, strength);
-        skills.appendChild(item);
-      });
-      if (!v.skills.length) {
-        const item = document.createElement('li');
-        item.className = 'sk-hint';
-        item.textContent = 'No skills.';
-        skills.appendChild(item);
-      }
-      const actions = document.createElement('div');
-      actions.className = 'sk-row-actions';
-      const view = document.createElement('a');
-      view.className = 'agl-btn agl-btn--ghost';
-      view.href = v.view_url;
-      view.textContent = 'View';
-      actions.appendChild(view);
-      if (!isCurrent) {
-        const form = document.getElementById(`vh-${fid}-restore-form`).content.firstElementChild.cloneNode(true);
-        form.action = v.restore_url;
-        actions.appendChild(form);
-      }
-      li.append(head, meta, skillsId, skills, actions);
-      list.appendChild(li);
+    versions.slice().sort((a, b) => b.version_number - a.version_number).forEach(v => {
+      const tr = body.insertRow();
+      tr.insertCell().textContent = `Version ${v.version_number}${v.is_current ? ' (current)' : ''}`;
+      tr.insertCell().textContent = versionDate(v.created_at, true);
+      tr.insertCell().textContent = `#${v.skill_id}`;
+      const link = document.createElement('a');
+      link.className = 'vh-link';
+      link.href = v.url;
+      link.textContent = 'View / Restore';
+      tr.insertCell().appendChild(link);
+      if (v.is_current) tr.classList.add('is-current');
     });
     const detail = document.getElementById(`vh-${fid}-detail`);
     detail.classList.remove('hidden');
@@ -1400,6 +1351,68 @@
   const replayMovesEl = document.getElementById('replayMoves');
   const replayNumEl   = document.getElementById('replayMoveNum');
   const replayHeader  = document.getElementById('replayHeader');
+
+  /* ── Board for the selected game type: an idle board until a game is picked to replay ── */
+  const ISR_UIS = { israelis: () => window.IsraelisUI, israelis_holdem: () => window.IsraelisHoldemUI };
+  const ISR_START = { 24: 2, 13: 5, 8: 3, 6: 5, 1: -2, 12: -5, 17: -3, 19: -5 };
+  const SIDE_W_KEY = 'agl.profile.isrBoardWidth', SIDE_W_DEFAULT = 480;
+  const layoutEl = document.querySelector('.lp-layout');
+  const boardWrapEl = document.getElementById('profileBoardWrap');
+  const sizeInput = document.getElementById('boardSize');
+
+  function isrStartView() {
+    const points = new Array(25).fill(0);
+    Object.keys(ISR_START).forEach(p => { points[p] = ISR_START[p]; });
+    return {
+      phase: 'play', turn: 'w', turns: 0, points, bar: { w: 0, b: 0 }, off: { w: 0, b: 0 },
+      hands: { w: [], b: [] }, hand_counts: { w: 0, b: 0 }, pips: { w: 167, b: 167 },
+      played: [], draft_log: [], draft_round: 0, deal: 0, starter: 'w',
+      pending: null, selected: null, result: null, legal_steps: [], can_done: false,
+    };
+  }
+
+  function storedSideWidth() {
+    let w = NaN;
+    try { w = parseInt(localStorage.getItem(SIDE_W_KEY), 10); } catch (e) { /* storage blocked */ }
+    return w >= +sizeInput.min && w <= +sizeInput.max ? w : SIDE_W_DEFAULT;
+  }
+  function setSideWidth(px, save) {
+    layoutEl.style.setProperty('--lp-side-w', px + 'px');
+    sizeInput.value = px;
+    if (save) { try { localStorage.setItem(SIDE_W_KEY, px); } catch (e) { /* storage blocked */ } }
+  }
+  /* The Israelis boards (board + two hands) need more room than the 300px sidebar. */
+  function applyBoardLayout(gtype) {
+    const isr = !!ISR_UIS[gtype];
+    boardWrapEl.classList.toggle('isr-mode', isr);
+    if (isr) setSideWidth(storedSideWidth(), false); else layoutEl.style.removeProperty('--lp-side-w');
+  }
+  sizeInput.addEventListener('input', () => setSideWidth(+sizeInput.value, true));
+  document.getElementById('boardSizeReset').addEventListener('click', () => setSideWidth(SIDE_W_DEFAULT, true));
+
+  function syncBoardToGameType(gtype) {
+    if (replayFens.length) {
+      if (currentReplayGameType === gtype) return;  // keep the game being replayed
+      replayFens = []; replayMoves = []; replayUciMoves = []; replayIdx = 0;
+      if (replaySection) replaySection.classList.add('hidden');
+    }
+    const el = document.getElementById('profileBoard');
+    if (!el) return;
+    if (isrViewer) { isrViewer.destroy(); isrViewer = null; }
+    if (boardInstance) { boardInstance.destroy(); boardInstance = null; }
+    el.innerHTML = '';
+    currentReplayGameType = gtype;
+    applyBoardLayout(gtype);
+    const UI = ISR_UIS[gtype] && ISR_UIS[gtype]();
+    if (UI) {
+      isrViewer = UI.create(el, { readOnly: true, orientation: 'w', names: { w: 'White', b: 'Black' } });
+      isrViewer.render(isrStartView());
+      const status = el.querySelector('[data-ref="status"]');
+      if (status) status.textContent = 'Starting position. Pick a game from the calendar to replay it.';
+    } else {
+      initBoard();
+    }
+  }
 
   function renderReplayPos() {
     if (isrViewer) {
@@ -1560,6 +1573,7 @@
         const typeNames = { breakthrough: 'Breakthrough', israelis: 'Israelis', israelis_holdem: "Israelis Hold'em" };
         const gameTypeBadge = typeNames[currentReplayGameType] ? ` [${typeNames[currentReplayGameType]}]` : '';
         replayHeader.textContent = `${whiteName} vs ${blackName}${dateStr}${gameTypeBadge}`;
+        applyBoardLayout(currentReplayGameType);
 
         if (isIsr) {
           ISR_NAMES.w = whiteName;
@@ -1603,6 +1617,7 @@
 })();
 </script>
 {% if is_own_profile and skill_groups %}
+<script src="{% static 'js/skills_boards.js' %}?v=2"></script>
 <script>
 /* The skills pages send people back here with ?tab=fighters or ?tab=skill-files. */
 (function () {

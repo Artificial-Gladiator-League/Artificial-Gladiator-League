@@ -96,6 +96,10 @@ class VersionHistorySectionTests(PastChallengeTestCase):
             self.assertRegex(version["created_at"], r"^\d{4}-\d\d-\d\dT")
             self.assertTrue(version["view_url"])
             self.assertTrue(version["restore_url"])
+        first, second = data["versions"]
+        self.assertEqual((first["version_number"], first["is_current"], second["is_current"]), (1, False, True))
+        self.assertEqual(first["skill_id"], self.mine.versions.get(number=1).pk)
+        self.assertEqual(second["url"], reverse("skills:version", args=[self.mine.pk, 2]) + "?next=profile")
 
 
 class OldChallengeTests(PastChallengeTestCase):

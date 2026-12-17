@@ -95,38 +95,49 @@
   update();
 
   // ── Copy instructions ────────────────────────────────
+  var copyText = function (text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(area);
+      ok ? resolve() : reject();
+    });
+  };
+
+  // Loads a text once, enables the button when it is ready and copies it on click.
+  var wireCopy = function (button, status, loadFailed, copied, copyFailed) {
+    var loaded = null;
+    fetch(button.dataset.src, { credentials: 'same-origin' })
+      .then(function (response) { if (!response.ok) throw new Error(); return response.text(); })
+      .then(function (text) { loaded = text; button.disabled = false; })
+      .catch(function () { status.textContent = loadFailed; });
+    button.addEventListener('click', function () {
+      copyText(loaded).then(function () { status.textContent = copied; },
+                            function () { status.textContent = copyFailed; });
+    });
+  };
+
   var copyButton = document.getElementById('sk-copy');
   if (copyButton) {
-    var status = document.getElementById('sk-copy-status');
-    var instructions = null;
-    fetch(copyButton.dataset.src, { credentials: 'same-origin' })
-      .then(function (response) { if (!response.ok) throw new Error(); return response.text(); })
-      .then(function (text) { instructions = text; copyButton.disabled = false; })
-      .catch(function () { status.textContent = 'The instructions did not load. Use the link below to open them as text.'; });
-
-    var copyText = function (text) {
-      if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
-      return new Promise(function (resolve, reject) {
-        var area = document.createElement('textarea');
-        area.value = text;
-        area.setAttribute('readonly', '');
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.appendChild(area);
-        area.select();
-        var ok = false;
-        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-        document.body.removeChild(area);
-        ok ? resolve() : reject();
-      });
-    };
-    copyButton.addEventListener('click', function () {
-      copyText(instructions).then(function () {
-        status.textContent = 'Copied. Now paste it into your assistant.';
-      }, function () {
-        status.textContent = 'Your browser did not allow copying. Open the instructions as text with the link below and copy them there.';
-      });
-    });
+    wireCopy(copyButton, document.getElementById('sk-copy-status'),
+      'The instructions did not load. Use the link below to open them as text.',
+      'Copied. Now paste it into your assistant.',
+      'Your browser did not allow copying. Open the instructions as text with the link below and copy them there.');
+  }
+  var specButton = document.getElementById('sk-copy-spec');
+  if (specButton) {
+    wireCopy(specButton, document.getElementById('sk-copy-spec-status'),
+      'skills.md did not load. Use the link to open it as text.',
+      'Copied. Now paste it into your assistant.',
+      'Your browser did not allow copying. Open skills.md as text with the link and copy it there.');
   }
 
   // ── Upload drop zone ─────────────────────────────────

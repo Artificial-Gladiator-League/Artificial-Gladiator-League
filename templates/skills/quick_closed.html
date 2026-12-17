@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}{{ title }} | Artificial Gladiator League{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap sk-wrap--narrow" id="qc-closed">
+  <header class="sk-head">
+    <h1 class="sk-title">{{ title }}</h1>
+    <p class="agl-sub sk-sub">{{ detail }}</p>
+  </header>
+  {% if offer_new %}
+  <div class="sk-row-actions">
+    {% if game %}
+    <form method="post" action="{% url 'skills:quick_start' %}">
+      {% csrf_token %}
+      <input type="hidden" name="game" value="{{ game }}">
+      <button type="submit" class="agl-btn agl-btn--main">New link for {{ game_label }}</button>
+    </form>
+    {% if shiri_url %}<a class="agl-btn agl-btn--card" href="{{ shiri_url }}">Play ShiRi at {{ game_label }}</a>{% endif %}
+    {% endif %}
+    <a class="agl-btn agl-btn--ghost" href="{{ new_url }}">New challenge</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

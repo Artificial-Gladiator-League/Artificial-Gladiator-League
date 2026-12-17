@@ -166,10 +166,13 @@ def visible_sides(match, viewer=None) -> list[bool]:
 
 def outcome_text(match, viewer=None) -> dict:
     """The result in plain words, from the viewer's side: win, loss or draw, and how it ended."""
+    return _outcome(match, your_side(match, viewer))
+
+
+def _outcome(match, you: int | None) -> dict:
     result = match.result or {}
     winner = result.get("winner")
     how = HOW_IT_ENDED.get(result.get("reason"), "")
-    you = your_side(match, viewer)
     if winner is None:
         return {"kind": "draw", "title": "Draw",
                 "detail": DRAW_DETAIL.format(how=how) if how else DRAW_DETAIL_PLAIN}
@@ -190,9 +193,21 @@ def skill_cards(game: str, loadout: dict) -> list[dict]:
 def fight_payload(match, viewer=None) -> dict:
     """The replay page's data: the public replay, plus the skill cards this viewer may see."""
     visible = visible_sides(match, viewer)
+    return _payload(match, visible, your_side(match, viewer))
+
+
+def seat_payload(match, you: int) -> dict:
+    """The replay for a Quick Challenge player, who is known only by the side they play (no account).
+
+    Only that side's skills and hash are included: ``your_side`` cannot be used here because these matches
+    have no owners, and it would treat side 0 as the viewer's for everyone."""
+    return _payload(match, [i == you for i in range(len(match.fighters))], you)
+
+
+def _payload(match, visible: list[bool], you: int | None) -> dict:
     payload = build_replay_payload(match, visible=visible, include_frames=True)
-    payload["you"] = your_side(match, viewer)
-    payload["outcome"] = outcome_text(match, viewer)
+    payload["you"] = you
+    payload["outcome"] = _outcome(match, you)
     payload["cards"] = [skill_cards(match.game, f["loadout"]) if visible[i] else []
                         for i, f in enumerate(match.fighters)]
     return payload

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Accept a {{ game_label }} challenge | Artificial Gladiator League{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap sk-wrap--narrow" id="qc-accept">
+  <header class="sk-head">
+    <h1 class="sk-title">A friend challenges you to {{ game_label }}</h1>
+    <p class="agl-sub sk-sub">When you press Accept, you have {{ build_span }} to build a {{ game_label }} fighter. The fight starts as soon as you send it. No account needed, and the result is never rated.</p>
+  </header>
+  <form method="post" action="{{ accept_url }}">
+    {% csrf_token %}
+    <div class="sk-actions">
+      <button type="submit" class="agl-btn agl-btn--main">Accept</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

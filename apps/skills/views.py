@@ -7,6 +7,8 @@ deleted, so there is no delete page.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -20,7 +22,7 @@ from django.utils.http import urlencode
 from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from apps.skills import (aiparse, builder, conf, fighters, guide as guide_page, mine, ratelimit,
+from apps.skills import (aiparse, builder, cobol_parse, conf, fighters, guide as guide_page, mine, ratelimit,
                          registry, replay, service)
 from apps.skills.models import SkillFighter, SkillFighterVersion, SkillMatch
 from apps.skills.validation import SkillValidationError, canonical_json, parse_loadout_text, validate_loadout
@@ -28,8 +30,9 @@ from apps.tournaments import disqualify
 from apps.users.guests import guest_blocked_response, is_guest
 
 NOT_OPEN = "This game is not open yet. Choose a game from the list."
-TABS = ("build", "ai", "upload")
+TABS = ("build", "ai", "upload", "cobol")
 PENDING_CHANGE = "skills_pending_change"
+SPEC_PATH = Path(__file__).resolve().parent / "skills.md"
 
 # Games whose fight page has a board and a replay (chess, Breakthrough and the two Israelis games each draw their own).
 REPLAY_GAMES = ("chess", "breakthrough", "israelis", "israelis_holdem")
@@ -72,16 +75,21 @@ def _size_label() -> str:
 
 
 def _render_builder(request, *, game, draft=None, name="", errors=(), notice="", tab="build",
-                    fighter=None, version=None, status=200):
+                    fighter=None, version=None, status=200, cobol_text=None, cobol_preview=None):
     user = request.user
     gladiator_name = service.gladiator_name_of(user)
     can_save = user.is_authenticated and not is_guest(user)
+    if cobol_text is None:
+        cobol_text = cobol_parse.starter_script(game, gladiator_name or name)
     return render(request, "skills/builder.html", {
         "game": game,
         "game_label": registry.GAME_LABELS[game],
         "game_choices": registry.enabled_game_choices(),
         "ai_example": registry.AI_EXAMPLES[game],
         "cards": builder.card_views(game, draft or {}),
+        "cobol_text": cobol_text,
+        "cobol_preview": cobol_preview,
+        "cobol_vocabulary": cobol_parse.vocabulary(game),
         "name": gladiator_name or name,
         "gladiator_name": gladiator_name,
         "needs_name": can_save and not gladiator_name,
@@ -275,6 +283,64 @@ def new_fighter(request):
     return _finish_save(request, kind="new", fighter=fighter, version=version, back=back)
 
 
+def _compile_cobol(request, code: str, game: str, *, saving: bool) -> dict:
+    """Compile a SYLBOL script for ``game`` into a checked loadout. Raises SkillValidationError.
+
+    Anyone with a gladiator name gets that name whatever the script says (like a pasted answer); saving needs one.
+    A visitor previewing a script keeps the name written in it.
+    """
+    if saving or service.gladiator_name_of(request.user):
+        loadout = cobol_parse.parse_cobol_script(code, game=game, validate=False)
+        loadout = service.enforce_gladiator_name(loadout, request.user, adopt=True)
+        return validate_loadout(loadout, game=game)
+    return cobol_parse.parse_cobol_script(code, game=game, validate=True)
+
+
+@require_POST
+def save_cobol(request):
+    """The COBOL Code tab: "Check code" shows what the script does, "Compile and save" saves it as a new version."""
+    game = request.POST.get("game") or _default_game()
+    code = request.POST.get("code", "")
+    if not conf.is_game_enabled(game):
+        return _render_builder(request, game=_default_game(), errors=[NOT_OPEN], tab="cobol", status=400)
+    show = dict(game=game, tab="cobol", cobol_text=code)
+    if request.POST.get("action") == "check":
+        if not ratelimit.allowed(request, "paste"):
+            return _render_builder(request, errors=[ratelimit.TOO_FAST["paste"]], status=429, **show)
+        try:
+            loadout = _compile_cobol(request, code, game, saving=False)
+        except SkillValidationError as exc:
+            return _render_builder(request, errors=exc.messages, status=400, **show)
+        return _render_builder(request, notice="The script is valid. This is what your fighter does.",
+                               cobol_preview=builder.describe_loadout(loadout), **show)
+
+    if is_guest(request.user):
+        return guest_blocked_response(request)
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
+    if not ratelimit.allowed(request, "save"):
+        return _render_builder(request, errors=[ratelimit.TOO_FAST["save"]], status=429, **show)
+    try:
+        data = _compile_cobol(request, code, game, saving=True)
+    except SkillValidationError as exc:
+        return _render_builder(request, errors=exc.messages, status=400, **show)
+    back = _fighters_home(request, profile=True)
+    blocked = _confirm_first(request, kind="new", game=game, source=SkillFighter.Source.BUILT, loadout=data, back=back)
+    if blocked is not None:
+        return blocked
+    try:
+        fighter, version = fighters.save_to_slot(request.user, data, game=game)
+    except SkillValidationError as exc:
+        return _render_builder(request, errors=exc.messages, status=400, **show)
+    return _finish_save(request, kind="new", fighter=fighter, version=version, back=back)
+
+
+@require_GET
+def sylbol_spec(request):
+    """skills.md as plain text, for the Copy skills.md button and for pasting into an AI assistant."""
+    return HttpResponse(SPEC_PATH.read_text(encoding="utf-8"), content_type="text/plain; charset=utf-8")
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def edit_fighter(request, pk):
@@ -324,11 +390,13 @@ def fighter_versions_json(request, pk):
     """Every version of one of the owner's fighters, oldest first, for the profile's version history card."""
     fighter = _owned_fighter(request, pk, fighters.can_edit)
     versions = mine.version_timeline(fighter)
+    current = versions[-1]["number"] if versions else None
     for row in versions:
         row["view_url"] = reverse("skills:version", args=[fighter.pk, row["number"]]) + "?next=profile"
+        row["url"] = row["view_url"]
         row["restore_url"] = reverse("skills:restore", args=[fighter.pk, row["number"]])
-    response = JsonResponse({"fighter": fighter.name, "current": versions[-1]["number"] if versions else None,
-                             "versions": versions})
+        row["is_current"] = row["number"] == current
+    response = JsonResponse({"fighter": fighter.name, "current": current, "versions": versions})
     response["Cache-Control"] = "no-store"
     return response
 

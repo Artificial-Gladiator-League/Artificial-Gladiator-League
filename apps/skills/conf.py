@@ -12,6 +12,11 @@ SKILLS_ENABLED_GAMES          games users can see, save fighters for and fight i
 SKILLS_RATE_LIMITS            how often one person may save, upload or paste, as {"save": "30/h", ...}.
                               "challenge" is per account, "challenge_target" per challenged fighter, "report" per account.
                               Signed-in users are counted per account, everyone else per IP address.
+SKILLS_QUICK_BUILD_SECONDS    time to build a fighter in a Quick Challenge, for the creator and for the friend (default 120)
+SKILLS_QUICK_ACCEPT_SECONDS   time a friend has to accept, counted from when the link is shown (default 300)
+SKILLS_QUICK_GRACE_SECONDS    extra server time for an auto-submitted builder to arrive (default 5)
+SKILLS_QUICK_REPLAY_SECONDS   how long both players watch a Quick Challenge replay before the result is shown (default 180)
+SKILLS_MAX_QUEUED_QUICK       Quick Challenge matches waiting or running on the whole site at once (default 20)
 SKILLS_RECORD_PAIR_DAILY_LIMIT  how many challenges between the same two fighters may change their records in
                               24 hours (default 3). Later matches are still played and shown, but not counted.
 SKILLS_RECORD_MIN_GAMES       the arena shows a fighter's record only after this many counted games (default 3);
@@ -23,7 +28,8 @@ SKILLS_QUALIFY_DAILY_CAP      skill fights that may count for one user's counter
 from django.conf import settings
 
 DEFAULT_RATE_LIMITS = {"save": "30/h", "upload": "20/h", "paste": "30/h",
-                       "challenge": "10/h", "challenge_target": "10/h", "report": "10/h"}
+                       "challenge": "10/h", "challenge_target": "10/h", "report": "10/h",
+                       "quick_create": "20/h", "quick_accept": "30/h"}
 
 DEFAULT_MOVE_LIMITS = {
     "chess": 200,
@@ -73,6 +79,27 @@ def max_queued_per_user() -> int:
 def max_queued_challenges() -> int:
     """Challenges waiting or running across the whole site at once."""
     return int(getattr(settings, "SKILLS_MAX_QUEUED_CHALLENGES", 20))
+
+
+def quick_build_seconds() -> int:
+    return int(getattr(settings, "SKILLS_QUICK_BUILD_SECONDS", 120))
+
+
+def quick_accept_seconds() -> int:
+    return int(getattr(settings, "SKILLS_QUICK_ACCEPT_SECONDS", 300))
+
+
+def quick_grace_seconds() -> int:
+    return int(getattr(settings, "SKILLS_QUICK_GRACE_SECONDS", 5))
+
+
+def quick_replay_seconds() -> int:
+    return int(getattr(settings, "SKILLS_QUICK_REPLAY_SECONDS", 180))
+
+
+def max_queued_quick() -> int:
+    """Quick Challenge matches waiting or running across the whole site at once."""
+    return int(getattr(settings, "SKILLS_MAX_QUEUED_QUICK", 20))
 
 
 def record_pair_daily_limit() -> int:

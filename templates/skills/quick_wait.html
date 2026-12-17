@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Waiting for your friend | Artificial Gladiator League{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap sk-wrap--narrow" id="qc-wait" data-status-url="{{ status_url }}" data-phase="{{ challenge.state }}">
+  <header class="sk-head">
+    <h1 class="sk-title">{% if challenge.state == 'open' %}Send this link to a friend{% else %}Your friend is building{% endif %}</h1>
+    <p class="agl-sub sk-sub">{{ game_label }}. Never rated.</p>
+  </header>
+
+  {% if challenge.state == 'open' %}
+  <section class="qc-link" aria-labelledby="qc-link-title">
+    <h2 class="sk-h2" id="qc-link-title">Challenge link</h2>
+    <input class="sk-input" type="text" id="qc-link" value="{{ link }}" readonly aria-label="Challenge link">
+    <div class="sk-row-actions">
+      <button type="button" class="agl-btn agl-btn--main" id="qc-copy">Copy link</button>
+    </div>
+    <p class="sk-copy-note" id="qc-copy-status" role="status"></p>
+    <p class="sk-hint">Your friend has <strong role="timer" id="qc-clock" data-seconds-left="{{ seconds_left }}">{{ seconds_left }}</strong> to accept. Opening the link doesn't accept it; your friend has to press Accept.</p>
+    <p class="sk-hint">The game starts when your friend accepts and builds a fighter. Your friend needs their own device or browser. If you open the link in this browser, it knows it's you and the game won't start. To try it alone, open the link in a private window.</p>
+  </section>
+  {% else %}
+  <section class="fm-state" role="status" aria-live="polite">
+    <span class="fm-spinner" aria-hidden="true"></span>
+    <div>
+      <p class="fm-state-title">Your friend accepted.</p>
+      <p class="sk-hint">They have <strong role="timer" id="qc-clock" data-seconds-left="{{ seconds_left }}">{{ seconds_left }}</strong> to build a fighter. The fight starts as soon as they send it, and it opens here.</p>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/skills_quick.js' %}" defer></script>{% endblock %}

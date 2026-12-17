@@ -72,7 +72,8 @@ def version_timeline(fighter: SkillFighter) -> list[dict]:
     for v in fighter.versions.order_by("number"):
         key = qualify.skills_key(v.loadout)
         earlier = first_seen.setdefault(key, v.number)
-        rows.append({"number": v.number, "created_at": v.created_at.isoformat(), "name": v.loadout["name"],
+        rows.append({"number": v.number, "version_number": v.number, "skill_id": v.pk,
+                     "created_at": v.created_at.isoformat(), "name": v.loadout["name"],
                      "source": "restore" if earlier != v.number else own,
                      "restored_from": earlier if earlier != v.number else None,
                      "skills_id": key[:12],

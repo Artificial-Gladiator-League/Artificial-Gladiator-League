@@ -8,12 +8,16 @@
   {% for group in skill_groups %}
   <div class="card" id="skill-game-{{ group.game }}">
     <div class="sk-pf-head">
-      <h2 class="text-xl font-semibold">{{ group.label }}</h2>
+      <h2 class="text-xl font-semibold">
+        <a href="#" class="game-toggle" role="button" aria-expanded="false" aria-controls="game-cards-{{ group.game }}"><span class="game-toggle-chevron" aria-hidden="true">▸</span>{{ group.label }}</a>
+      </h2>
       <div class="sk-row-actions">
         <a class="agl-btn agl-btn--main" href="{% url 'skills:new' %}?game={{ group.game }}">Build a fighter</a>
         <a class="agl-btn agl-btn--ghost" href="{% url 'users:profile' %}?tab=skill-files">My skill file</a>
       </div>
     </div>
+
+    <div class="game-cards-panel" id="game-cards-{{ group.game }}" hidden>
 
     {% for row in group.rows %}
     <article class="sk-pf" id="fighter-{{ row.fighter.pk }}" aria-labelledby="fighter-name-{{ row.fighter.pk }}">
@@ -21,7 +25,7 @@
         <h3 class="sk-pf-name" id="fighter-name-{{ row.fighter.pk }}">{{ row.fighter.name }}</h3>
         <ul class="sk-badges" aria-label="Status">
           <li class="sk-badge{% if row.qualification.ok %} sk-badge--on{% endif %}" title="{{ row.qualification.reason }}">{{ row.qualification.label }}</li>
-          {% if row.fighter.source == 'file' %}<li class="sk-badge">Uploaded file</li>{% endif %}
+          {% if row.fighter.source == 'file' %}<li class="sk-badge" title="This version came from a skill file you uploaded.">Uploaded file</li>{% else %}<li class="sk-badge" title="This version was made with the site's fighter builder.">Site builder</li>{% endif %}
         </ul>
       </div>
       <p class="sk-hint">Version {{ row.version.number }} (current), changed {{ row.fighter.updated_at|date:"j M Y" }}.
@@ -67,16 +71,15 @@
             <h4 class="text-sm font-semibold text-gray-300" id="vh-{{ row.fighter.pk }}-title">Version history</h4>
             <button type="button" class="agl-btn agl-btn--ghost vh-all-btn" data-fighter="{{ row.fighter.pk }}">Show all versions</button>
           </div>
-          <ul class="vh-list" id="vh-{{ row.fighter.pk }}-list" aria-live="polite"></ul>
+          <div class="vh-table-wrap">
+            <table class="vh-table" aria-label="Versions saved on the selected day">
+              <thead>
+                <tr><th scope="col">Version</th><th scope="col">Created</th><th scope="col">Skill ID</th><th scope="col">Action</th></tr>
+              </thead>
+              <tbody id="vh-{{ row.fighter.pk }}-list" aria-live="polite"></tbody>
+            </table>
+          </div>
         </div>
-
-        <template id="vh-{{ row.fighter.pk }}-restore-form">
-          <form method="post" action="">
-            {% csrf_token %}
-            <input type="hidden" name="return_to" value="profile">
-            <button type="submit" class="agl-btn agl-btn--card">Restore as new version</button>
-          </form>
-        </template>
       </section>
 
       <div class="sk-row-actions">
@@ -90,6 +93,7 @@
     {% empty %}
     <p class="text-sm text-gray-400">You have no {{ group.label }} built fighter yet. Build one from a few skills, it takes about a minute.</p>
     {% endfor %}
+    </div>
   </div>
   {% endfor %}
 </div>

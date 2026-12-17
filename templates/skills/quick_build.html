@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Build your fighter | Artificial Gladiator League{% endblock %}
+{% block meta_robots %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/skills.css' %}">{% endblock %}
+
+{% block content %}
+<div class="sk-wrap" id="sk-page" data-game-label="{{ game_label }}" data-max-skills="{{ max_skills }}">
+
+  <header class="sk-head sk-head--row">
+    <div>
+      <h1 class="sk-title">{% if role == 'friend' %}Build your fighter to accept{% else %}Build your fighter{% endif %}</h1>
+      <p class="agl-sub sk-sub">{{ game_label }}. Pick the skills your fighter has and how strongly it uses each one.</p>
+    </div>
+    <p class="qc-clock" role="timer" aria-label="Time left to build">
+      <span class="qc-clock-num" id="qc-clock" data-seconds-left="{{ seconds_left }}">{{ seconds_left }}</span>
+      <span class="qc-clock-note">left to build</span>
+    </p>
+  </header>
+
+  {% if errors %}
+  <div class="sk-alert sk-alert--error" role="alert">
+    <p class="sk-alert-title">{% if errors|length == 1 %}One thing needs fixing:{% else %}{{ errors|length }} things need fixing:{% endif %}</p>
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <form method="post" id="sk-form" class="sk-build" novalidate action="{{ action }}" data-auto-submit="qc-clock">
+    {% csrf_token %}
+    <input type="hidden" name="auto" id="qc-auto" value="">
+
+    <div class="sk-name">
+      <label for="sk-name-input">Fighter name</label>
+      <input class="sk-input" type="text" id="sk-name-input" name="name" value="{{ name }}" maxlength="{{ name_max }}" autocomplete="off" placeholder="{{ default_name }}">
+      <p class="sk-hint">Letters, numbers and spaces. Leave it empty to be called {{ default_name }}.</p>
+    </div>
+
+    <aside class="sk-summary" aria-labelledby="sk-sum-title">
+      <h2 class="sk-h2" id="sk-sum-title">Your fighter</h2>
+      <div id="sk-summary" aria-live="polite"></div>
+    </aside>
+
+    <div class="sk-skills">
+      <div class="sk-skills-head">
+        <h2 class="sk-h2" id="sk-skills-title">Skills</h2>
+        <p class="sk-count" id="sk-count" aria-live="polite"></p>
+      </div>
+      <p class="sk-hint">Choose from one to {{ max_skills }}. When the time runs out, your fighter is sent as it is. If it isn't ready, you play with a basic {{ game_label }} fighter.</p>
+{% include "skills/_builder_cards.html" %}
+    </div>
+
+    <div class="sk-actions">
+      <button type="submit" class="agl-btn agl-btn--main">{% if role == 'friend' %}Accept and fight{% else %}Get my link{% endif %}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/skills_builder.js' %}" defer></script><script src="{% static 'js/skills_quick.js' %}" defer></script>{% endblock %}
