@@ -1,0 +1,269 @@
+{# Ishkuka board, shared by the game and spectate pages. Same interface as the Israelis boards: #}
+{# var ui = IshkukaUI.create(rootEl, {myColor, orientation, send, readOnly}); ui.render(view); #}
+{# The server validates every move; this only draws the legal moves it was sent. #}
+{% load static %}
+<style>
+.ish { width: 100%; max-width: 640px; margin: 0 auto; color: #e5e7eb; }
+/* The game page's result overlay covers the board only, not the legend and rules below it. */
+.game-board-wrap:has(.ish) > .game-over-overlay { bottom: auto; aspect-ratio: 1 / 1; }
+.ish-status { min-height: 1.5rem; margin: 0 0 0.4rem; font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; justify-content: space-between; }
+.ish-warn { color: #fca5a5; font-weight: 600; }
+.ish-board { container-type: inline-size; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); border: 4px solid #8a641f; outline: 1px solid #d9b25a; outline-offset: -3px; border-radius: 4px; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.ish-sq { position: relative; aspect-ratio: 1 / 1; padding: 0; border: 0; margin: 0; display: flex; align-items: center; justify-content: center; cursor: default; touch-action: manipulation; min-width: 0; }
+.ish-sq.light { background: #efe1bd; }
+.ish-sq.dark { background: #6e9c92; }
+.ish-sq.can, .ish-sq.target { cursor: pointer; }
+.ish-sq.last::before { content: ''; position: absolute; inset: 0; background: rgba(246, 196, 69, 0.55); }
+.ish-sq.threat::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, rgba(220, 38, 38, 0.9) 35%, rgba(220, 38, 38, 0) 75%); }
+.ish-sq.selected { box-shadow: inset 0 0 0 3px #12314a; }
+.ish-sq:focus-visible { outline: 3px solid #12314a; outline-offset: -3px; z-index: 1; }
+.ish-sq.target::after { content: ''; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(18, 49, 74, 0.6); }
+.ish-sq.target.occupied::after { width: 100%; height: 100%; background: none; box-shadow: inset 0 0 0 3px rgba(18, 49, 74, 0.75); }
+.ish-coord { position: absolute; font-size: 1.9cqw; line-height: 1; color: #2f3b33; pointer-events: none; }
+.ish-coord.file { right: 2px; bottom: 1px; }
+.ish-coord.rank { left: 2px; top: 1px; }
+.ish-piece { position: relative; width: 94%; height: 94%; pointer-events: none; }
+.ish-caption { min-height: 1.4rem; margin: 0.4rem 0 0; font-size: 0.85rem; color: #cbd5e1; }
+.ish-actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+.ish-btn { min-height: 44px; padding: 0 1rem; border-radius: 0.6rem; font-weight: 600; font-size: 0.9rem; border: 1px solid #c9962c; background: transparent; color: #f3d68a; cursor: pointer; touch-action: manipulation; }
+.ish-btn:hover { background: rgba(201, 150, 44, 0.15); }
+.ish-picker { width: min(22rem, 94vw); max-height: 92vh; padding: 0; border: 0; background: transparent; color: #e5e7eb; }
+.ish-picker::backdrop { background: rgba(8, 12, 22, 0.72); }
+.ish-picker-box { background: #0b1220; border: 1px solid #8a641f; border-radius: 0.9rem; padding: 0.75rem; text-align: center; }
+.ish-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; margin: 0.6rem 0; }
+.ish-choice { min-height: 64px; border-radius: 0.6rem; border: 1px solid #1f2937; background: #16233a; color: #e5e7eb; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.72rem; touch-action: manipulation; }
+.ish-choice:hover, .ish-choice:focus-visible { border-color: #c9962c; }
+.ish-icon { position: relative; width: 34px; height: 34px; flex: none; }
+.ish [hidden] { display: none !important; }
+.ish-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.35rem; margin-top: 0.75rem; }
+.ish-legend button { display: flex; align-items: center; gap: 0.35rem; min-height: 44px; padding: 0 0.35rem; border-radius: 0.5rem; border: 1px solid #1f2937; background: transparent; color: inherit; font-size: 0.78rem; text-align: left; cursor: pointer; touch-action: manipulation; }
+.ish-legend button[aria-pressed="true"] { border-color: #c9962c; }
+.ish-rules { margin-top: 0.75rem; font-size: 0.85rem; line-height: 1.55; color: #cbd5e1; }
+.ish-rules summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: #f3d68a; }
+.ish-rules ul { list-style: disc; padding-left: 1.25rem; max-width: 65ch; }
+</style>
+<script>
+(function () {
+  if (window.IshkukaUI) return;
+  var FILES = 'abcdefghijkl';
+  var NAMES = {Q: 'Queen', K: 'King', O: 'Oracle', R: 'Rook', B: 'Bishop', N: 'Knight', S: 'Spy', J: 'Joker', P: 'Pawn'};
+  // Extra names shown in (), by colour and piece.
+  var ALIASES = {wQ: 'Malka', wK: 'Malik', wS: 'Kidon', wJ: 'Bahlul',
+                 bQ: 'Malika', bK: 'Melech', bS: 'Hashishiyun', bJ: 'Mukion'};
+  function pieceName(code) { return NAMES[code[1]] + (ALIASES[code] ? ' (' + ALIASES[code] + ')' : ''); }
+  var HELP = {
+    Q: 'One step in any direction. Royal: checkmate it to win. Castles from h to k.',
+    K: 'Slides any distance, like a chess queen. It is not royal.',
+    O: 'One step. May transform instead of moving. Castles from e to b.',
+    R: 'Slides along ranks and files.',
+    B: 'Slides diagonally.',
+    N: 'Leaps like a chess knight.',
+    S: 'Slides up to 3 squares in any direction, or leaps like a knight.',
+    J: 'Moves like the piece that moved last.',
+    P: 'One step forward or back, captures diagonally forward, longer first move.'
+  };
+  var PIECE_ART = {
+    {% for c in "wb" %}{% for p in "QKORBNSJP" %}{% with path="img/pieces/ishkuka/"|add:c|add:p|add:".svg" %}{{ c }}{{ p }}: '{% static path %}',
+    {% endwith %}{% endfor %}{% endfor %}
+  };
+
+  function pieceHtml(code) {
+    return '<img class="ish-piece" src="' + PIECE_ART[code] + '" alt="" draggable="false">';
+  }
+  function iconHtml(code) { return '<span class="ish-icon">' + pieceHtml(code) + '</span>'; }
+  function colorName(c) { return c === 'w' ? 'White' : 'Black'; }
+
+  var MOVE_RE = /^([a-l]\d+)([a-l]\d+)?(?:=([KRBNSJP]))?$/;
+  function parseMove(move) {
+    var m = MOVE_RE.exec(move) || [];
+    return {move: move, from: m[1], to: m[2] || null, piece: m[3] || null};
+  }
+
+  function formatEvents(events) {
+    return (events || []).map(function (ev, i) {
+      var p = parseMove(String(ev));
+      var name = p.piece ? pieceName((i % 2 ? 'b' : 'w') + p.piece) : '';  // White moves first
+      var text = p.to ? p.from + '\u2013' + p.to + (p.piece ? ' = ' + name : '')
+                      : 'Oracle ' + p.from + ' becomes ' + name;
+      return {text: (Math.floor(i / 2) + 1) + (i % 2 ? '\u2026 ' : '. ') + text};
+    });
+  }
+
+  function reasonText(reason) {
+    return {checkmate: 'checkmate', stalemate: 'draw, no legal move', repetition: 'draw, same position three times',
+            move_limit: 'draw, 100 moves each without progress', timeout: 'time out', resignation: 'resignation',
+            opponent_left: 'opponent left'}[reason] || (reason ? String(reason).replace(/_/g, ' ') : '');
+  }
+
+  function jokerText(joker, turn) {
+    if (joker === 'start') return 'Jokers move one step (nothing has moved yet).';
+    var name = pieceName((turn === 'w' ? 'b' : 'w') + joker);  // the other side moved it
+    if (joker === 'Q' || joker === 'O' || joker === 'J') return 'Jokers cannot move (a ' + name + ' moved last).';
+    return 'Jokers move like a ' + name + '.';
+  }
+
+  function create(root, opts) {
+    opts = opts || {};
+    var myColor = opts.myColor || null;
+    var orient = opts.orientation || myColor || 'w';
+    var send = opts.send || null;
+    var readOnly = !!opts.readOnly;
+    var view = null, selected = null, sent = false, resend = null;
+
+    root.innerHTML =
+      '<div class="ish">' +
+        '<p class="ish-status" aria-live="polite"><span class="ish-joker"></span><span class="ish-warn"></span></p>' +
+        '<div class="ish-board" role="group" aria-label="Ishkuka board"></div>' +
+        '<dialog class="ish-picker" aria-label="Choose a piece"><div class="ish-picker-box">' +
+          '<p class="ish-picker-title"></p><div class="ish-choices"></div>' +
+          '<button type="button" class="ish-btn ish-cancel">Cancel</button></div></dialog>' +
+        '<p class="ish-caption" aria-live="polite"></p>' +
+        '<div class="ish-actions"><button type="button" class="ish-btn ish-transform" hidden>Transform Oracle</button></div>' +
+        '<div class="ish-legend"></div>' +
+        '<details class="ish-rules"><summary>Rules</summary><ul>' +
+          '<li>White moves first. Checkmate the Queen to win. No legal move without check is a draw.</li>' +
+          '<li>Jokers copy the piece that moved last, whoever moved it. After a Queen, Oracle or Joker they cannot move.</li>' +
+          '<li>Pawns step forward or back and capture diagonally forward. The first move goes up to 4 squares from the 2nd rank, up to 2 from the 4th.</li>' +
+          '<li>A pawn reaching the last rank becomes a King, Rook, Bishop, Knight, Spy or Joker. Choices that would leave your Queen or Oracle attacked are not offered.</li>' +
+          '<li>Castling: Queen h to k with the rook l to j, or Oracle e to b with the rook a to c. Neither piece may have moved, and no square on the way may be attacked.</li>' +
+          '<li>Instead of moving, an Oracle that is not attacked may become a King, Rook, Bishop, Knight, Spy, Joker or Pawn, for good.</li>' +
+          '<li>If your Oracle is attacked and nothing can save it, move another piece. The Oracle is then removed.</li>' +
+          '<li>Draw: the same position three times, or 100 moves each with no capture, promotion, transform or Oracle removal. Checkmate comes first.</li>' +
+        '</ul></details>' +
+      '</div>';
+
+    function $(sel) { return root.querySelector(sel); }
+    var boardEl = $('.ish-board'), picker = $('.ish-picker'), captionEl = $('.ish-caption');
+    var transformBtn = $('.ish-transform'), legendEl = $('.ish-legend');
+
+    // One entry per piece; pieces named differently by colour get a white and a black entry.
+    legendEl.innerHTML = Object.keys(NAMES).reduce(function (codes, p) {
+      return codes.concat(ALIASES['b' + p] ? ['w' + p, 'b' + p] : ['w' + p]);
+    }, []).map(function (code) {
+      return '<button type="button" data-legend="' + code + '" aria-pressed="false">' + iconHtml(code) + pieceName(code) + '</button>';
+    }).join('');
+    legendEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-legend]');
+      if (!btn) return;
+      legendEl.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === btn)); });
+      captionEl.textContent = pieceName(btn.dataset.legend) + ': ' + HELP[btn.dataset.legend[1]];
+    });
+
+    function canPlay() {
+      return !readOnly && !!send && !sent && view && view.turn === myColor && view.moves.length > 0;
+    }
+
+    function movesFrom(square) {
+      return view.moves.map(parseMove).filter(function (m) { return m.from === square && m.to; });
+    }
+
+    function submit(move) {
+      sent = true;
+      selected = null;
+      send({type: 'ishkuka_move', move: move});
+      // An error reply re-sends the board; if nothing at all arrives, let the player try again.
+      clearTimeout(resend);
+      resend = setTimeout(function () { sent = false; draw(); }, 5000);
+      draw();
+    }
+
+    function openPicker(title, moves) {
+      var order = 'KRBNSJP';
+      moves.sort(function (a, b) { return order.indexOf(a.piece) - order.indexOf(b.piece); });
+      $('.ish-picker-title').textContent = title;
+      $('.ish-choices').innerHTML = moves.map(function (m) {
+        return '<button type="button" class="ish-choice" data-move="' + m.move + '">' +
+          iconHtml(myColor + m.piece) + pieceName(myColor + m.piece) + '</button>';
+      }).join('');
+      picker.showModal();
+    }
+
+    function dismiss() {
+      picker.close();
+      selected = null;
+      draw();
+    }
+
+    picker.addEventListener('click', function (e) {
+      var choice = e.target.closest('[data-move]');
+      if (choice) { picker.close(); submit(choice.dataset.move); }
+      else if (e.target === picker || e.target.closest('.ish-cancel')) dismiss();
+    });
+    picker.addEventListener('cancel', function (e) { e.preventDefault(); dismiss(); });  // Esc / back gesture
+    picker.addEventListener('keydown', function (e) {  // some embedded browsers never fire "cancel"
+      if (e.key === 'Escape') { e.preventDefault(); dismiss(); }
+    });
+
+    transformBtn.addEventListener('click', function () {
+      var choices = view.moves.map(parseMove).filter(function (m) { return !m.to; });
+      if (choices.length) openPicker('Turn your Oracle into', choices);
+    });
+
+    boardEl.addEventListener('click', function (e) {
+      var el = e.target.closest('[data-square]');
+      if (!el || !view) return;
+      var square = el.dataset.square, code = view.pieces[square];
+      captionEl.textContent = code ? colorName(code[0]) + ' ' + pieceName(code) + ' on ' + square : '';
+      if (!canPlay()) return;
+      if (selected) {
+        var hits = movesFrom(selected).filter(function (m) { return m.to === square; });
+        if (hits.length === 1 && !hits[0].piece) { submit(hits[0].move); return; }
+        if (hits.length) { openPicker('Promote your pawn to', hits); return; }
+      }
+      selected = code && code[0] === myColor && movesFrom(square).length && square !== selected ? square : null;
+      draw();
+    });
+
+    function draw() {
+      if (!view) return;
+      var active = document.activeElement, refocus = active && boardEl.contains(active) ? active.dataset.square : null;
+      var last = view.last_move || [], targets = {};
+      if (selected) movesFrom(selected).forEach(function (m) { targets[m.to] = true; });
+      var playable = canPlay();
+      var html = '';
+      for (var row = 0; row < 12; row++) {
+        for (var col = 0; col < 12; col++) {
+          var rank = orient === 'w' ? 12 - row : row + 1;
+          var file = orient === 'w' ? col : 11 - col;
+          var square = FILES[file] + rank, code = view.pieces[square];
+          var can = playable && code && code[0] === myColor && movesFrom(square).length;
+          var cls = 'ish-sq ' + ((file + rank) % 2 ? 'dark' : 'light') +
+            (last.indexOf(square) >= 0 ? ' last' : '') + (view.threatened.indexOf(square) >= 0 ? ' threat' : '') +
+            (square === selected ? ' selected' : '') + (targets[square] ? ' target' : '') +
+            (code ? ' occupied' : '') + (can ? ' can' : '');
+          html += '<button type="button" class="' + cls + '" data-square="' + square + '" tabindex="' +
+            (can || targets[square] ? '0' : '-1') + '" aria-label="' + square +
+            (code ? ', ' + colorName(code[0]) + ' ' + pieceName(code) : '') + (targets[square] ? ', legal move' : '') + '">' +
+            (col === 0 ? '<span class="ish-coord rank">' + rank + '</span>' : '') +
+            (row === 11 ? '<span class="ish-coord file">' + FILES[file] + '</span>' : '') +
+            (code ? pieceHtml(code) : '') + '</button>';
+        }
+      }
+      boardEl.innerHTML = html;
+      if (refocus) { var again = boardEl.querySelector('[data-square="' + refocus + '"]'); if (again) again.focus(); }
+      transformBtn.hidden = !(playable && view.moves.some(function (m) { return !parseMove(m).to; }));
+      $('.ish-joker').textContent = view.result ? '' : jokerText(view.joker, view.turn);
+      $('.ish-warn').textContent = playable && view.oracle_lost
+        ? 'Your Oracle cannot be saved. Move another piece and the Oracle is removed.'
+        : (!view.result && view.threatened.length ? colorName(view.turn) + ' is under attack.' : '');
+    }
+
+    return {
+      render: function (v) {
+        if (!v) return;
+        view = v;
+        sent = false;
+        selected = null;
+        clearTimeout(resend);
+        if (picker.open) picker.close();
+        draw();
+      },
+      setNames: function () {},
+      setMyColor: function (c) { myColor = c; if (c) orient = c; draw(); },
+      destroy: function () { clearTimeout(resend); root.innerHTML = ''; }
+    };
+  }
+
+  window.IshkukaUI = {create: create, formatEvents: formatEvents, reasonText: reasonText};
+})();
+</script>

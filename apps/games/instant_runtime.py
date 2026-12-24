@@ -80,7 +80,11 @@ def start_if_ready(game_id: int) -> bool:
         ):
             return False
         game.status = Game.Status.ONGOING
-        game.save(update_fields=["status"])
+        fields = ["status"]
+        if game.game_type == Game.GameType.ISHKUKA:
+            game.last_move_at = timezone.now()  # nothing is dealt: White's clock starts now
+            fields.append("last_move_at")
+        game.save(update_fields=fields)
     return True
 
 
@@ -125,8 +129,12 @@ def _flag_if_expired(game_id: int, now) -> bool:
         )
         if game is None or game.status != Game.Status.ONGOING or game.is_finished:
             return False
-        state = fam.engine(game.game_type).load(game)
-        if not GameConsumer._israelis_flag_if_expired(game, state, now):
+        if game.game_type == Game.GameType.ISHKUKA:
+            expired = GameConsumer._ishkuka_flag_if_expired(game, now)
+        else:
+            state = fam.engine(game.game_type).load(game)
+            expired = GameConsumer._israelis_flag_if_expired(game, state, now)
+        if not expired:
             return False
         game.save()  # a guest game: no rating, stats or counters
     # Public view only: a Hold'em hand never goes through the channel layer.

@@ -500,7 +500,20 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         data = json.loads(text_data)
         msg_type = data.get("type", "")
 
-        if msg_type in ISRAELIS_ACTIONS and await self._is_israelis():
+        if await self._is_ishkuka():
+            # Only these three: the chess "move" / "start" paths must never touch an Ishkuka position.
+            if msg_type == "ishkuka_move":
+                await self._handle_ishkuka(data.get("move"))
+            elif msg_type == "resign":
+                await self._handle_resign()
+            elif msg_type == "request_state":
+                await self._ishkuka_check_clock()
+                await self.send(text_data=json.dumps(await self._get_game_state()))
+            else:
+                await self.send(text_data=json.dumps({
+                    "type": "error", "message": f"Unknown message type: {msg_type}",
+                }))
+        elif msg_type in ISRAELIS_ACTIONS and await self._is_israelis():
             await self._handle_israelis(msg_type, data)
         elif msg_type == "move":
             await self._handle_move(data)
@@ -762,6 +775,10 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             self._game_type_cache = await self._get_game_type()
         return self._game_type_cache in ISRAELIS_FAMILY
 
+    async def _is_ishkuka(self) -> bool:
+        await self._is_israelis()  # fills the game type cache
+        return self._game_type_cache == "ishkuka"
+
     async def _needs_model(self) -> bool:
         """False only for Israelis / Hold'em human tables; every other game is played by fighters."""
         if getattr(self, "_needs_model_cache", None) is None:
@@ -775,7 +792,10 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
         return self._needs_model_cache
 
     async def _handle_israelis(self, action, data):
-        result = await self._process_israelis(action, data)
+        await self._deliver(await self._process_israelis(action, data))
+
+    async def _deliver(self, result):
+        """Send the outcome of a player action: errors to the player, new state to the group."""
         if result.get("error"):
             await self.send(text_data=json.dumps({"type": "error", "message": result["error"]}))
             if result.get("my_state"):
@@ -906,6 +926,85 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
                     if not game.is_finished:
                         isr.apply_increment(game, color)
                 game.last_move_at = clock_start
+            game.save()
+            result = {"state": self._build_state(game)}
+            if game.is_finished:
+                result["game_over"] = self._build_game_over(game)
+            return result
+
+    # ── Ishkuka (human vs human) ───────────────
+    async def _handle_ishkuka(self, move):
+        if not isinstance(move, str) or not move:
+            await self.send(text_data=json.dumps({"type": "error", "message": "Illegal move."}))
+            return
+        await self._deliver(await self._process_ishkuka(move))
+
+    async def _ishkuka_check_clock(self):
+        result = await self._process_ishkuka(None)
+        if result.get("game_over"):
+            await self._deliver(result)
+
+    @staticmethod
+    def _ishkuka_flag_if_expired(game, now) -> bool:
+        """Charge the running clock; True if the side to move has run out of time."""
+        from . import ishkuka_engine as engine
+
+        if game.last_move_at is None:
+            return False
+        color = engine.WHITE if game.turn_color == "white" else engine.BLACK
+        left = game.white_time if color == engine.WHITE else game.black_time
+        elapsed = (now - game.last_move_at).total_seconds()
+        if elapsed < left:
+            return False
+        engine.apply_time_spent(game, color, elapsed)
+        return True
+
+    @database_sync_to_async
+    def _process_ishkuka(self, move: str | None) -> dict:
+        """Validate and apply one Ishkuka move under a row lock (``None``: only check the clock)."""
+        from django.utils import timezone
+        from .models import Game
+        from . import ishkuka_engine as engine
+
+        checking = move is None
+        with transaction.atomic():
+            game = Game.objects.select_related("white", "black", "winner").select_for_update().filter(
+                pk=self.game_id, game_type=Game.GameType.ISHKUKA).first()
+            if game is None:
+                return {"error": "Game not found."}
+            if game.is_finished:
+                return {"error": "Game is already finished.", "quiet": checking}
+            if game.status != Game.Status.ONGOING:
+                return {"quiet": True} if checking else {"error": "The game has not started yet."}
+            now = timezone.now()
+            if self._ishkuka_flag_if_expired(game, now):
+                game.save()
+                return {"state": self._build_state(game), "game_over": self._build_game_over(game)}
+            if checking:
+                return {"quiet": True}
+            if not self.user or self.user.is_anonymous:
+                return {"error": "Authentication required."}
+            colors = {game.white_id: "white", game.black_id: "black"}
+            if self.user.pk not in colors:
+                return {"error": "Only the players can play in this game."}
+            if colors[self.user.pk] != game.turn_color:
+                return {"error": "It is not your turn.", "my_state": self._build_state(game)}
+            color = game.turn_color[0]
+            elapsed = max(0.0, (now - game.last_move_at).total_seconds()) if game.last_move_at else 0.0
+            ok, err = engine.make_move(game, move)
+            if not ok:
+                return {"error": err, "my_state": self._build_state(game)}
+            if game.is_finished:
+                # Stop the clock without re-deciding the game.
+                if color == engine.WHITE:
+                    game.white_time = max(0.0, game.white_time - elapsed)
+                else:
+                    game.black_time = max(0.0, game.black_time - elapsed)
+            else:
+                engine.apply_time_spent(game, color, elapsed)
+                if not game.is_finished:
+                    engine.apply_increment(game, color)
+            game.last_move_at = now
             game.save()
             result = {"state": self._build_state(game)}
             if game.is_finished:
@@ -1746,7 +1845,7 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
     # ── Payload builders ───────────────────────
     @staticmethod
     def _build_san_move_list(game) -> list[str]:
-        if game.game_type in ('breakthrough', 'israelis'):
+        if game.game_type in ('breakthrough', 'israelis', 'ishkuka'):
             return list(game.move_list)
         if game.game_type == 'israelis_holdem':
             from . import israelis_family as fam
@@ -1807,6 +1906,27 @@ class GameConsumer(_GameAccessMixin, AsyncWebsocketConsumer):
             "is_armageddon": game.armageddon_of_id is not None,
             "game_type": game.game_type,
             **GameConsumer._israelis_payload(game, viewer),
+            **GameConsumer._ishkuka_payload(game),
+        }
+
+    @staticmethod
+    def _ishkuka_payload(game) -> dict:
+        """Board view and the running clock for Ishkuka (nothing is hidden)."""
+        if game.game_type != "ishkuka":
+            return {}
+        from django.utils import timezone
+        from . import ishkuka_engine as engine
+
+        view = engine.client_view(engine.load(game))
+        running = game.status == "ongoing" and game.last_move_at is not None
+        if game.status != "ongoing":
+            view["moves"] = []
+        elapsed = (timezone.now() - game.last_move_at).total_seconds() if running else 0
+        return {
+            "ishkuka": view,
+            "clock_active": game.turn_color if running else None,
+            "turn_elapsed": round(max(0.0, elapsed), 3),
+            "clock_delay": 0,
         }
 
     @staticmethod

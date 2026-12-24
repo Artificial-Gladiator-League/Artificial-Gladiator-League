@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Black Knight">
+<style>@media (max-width: 44px) { .fine { display: none } .ink { stroke-width: 4.4px } }</style>
+<g class="ink" stroke="#0A0A1F" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M33 84 C36 70 47 64 48 55 C42 56 36 58 31 63 C28 70 19 70 16 63 C14 57 19 52 23 47 C28 39 31 31 39 24 L38 8 C43 11 47 15 49 19 L55 7 C58 13 59 18 58 23 C73 29 79 46 75 61 C73 70 73 77 76 84 Z" fill="#2B2F78"/>
+<path d="M58 23 C70 24 84 33 83 46 C80 42 77 42 76 43 C85 50 84 61 79 67 C79 62 77 60 75 60 C79 46 73 30 58 23 Z" fill="#1B1E52"/>
+<path d="M45 30 Q50 27 54 31 Q49 36 45 30 Z" fill="#0A0A1F" stroke="none"/>
+<circle cx="20" cy="61" r="2.4" fill="#0A0A1F" stroke="none"/>
+<path d="M41 22 C40 35 34 46 33 60 M23 49 C30 52 34 53 38 55 M33 60 C45 55 55 46 57 25" fill="none" stroke="#C98B4B" stroke-width="3.6"/>
+<circle cx="34" cy="54" r="3.6" fill="#35B8AE" stroke-width="2"/>
+<path d="M33 61 L28 74 H38 Z" fill="#C98B4B" stroke-width="2.4"/>
+<path class="fine" d="M50 72 Q60 78 72 73 M63 31 Q70 40 70 52" fill="none" stroke="#C98B4B" stroke-width="2"/>
+
+<path d="M22 95 H78 V89 H73 L71 83 H29 L27 89 H22 Z" fill="#2B2F78"/>
+<path d="M28 89 H72" stroke="#C98B4B" stroke-width="3" fill="none"/>
+</g>
+</svg>

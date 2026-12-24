@@ -57,7 +57,7 @@
         </div>
 
         <!-- Chessboard -->
-        {% if game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}
+        {% if custom_board %}
         <div id="israelisRoot" class="w-full"></div>
         {% else %}
         <div id="spectateBoard" class="w-full aspect-square rounded-lg overflow-hidden bg-gray-900" style="min-height:300px;"></div>
@@ -99,7 +99,8 @@
         <p class="text-xs text-gray-500 mt-3 uppercase tracking-wider" id="gameOverNextAction"></p>
         {% if instant_game %}
         <div class="grid grid-cols-2 gap-2 mt-4">
-          <a href="{% url 'games:lobby' %}?quick={{ game.game_type }}" class="btn-brand instant-btn text-center py-2">Play again</a>
+          {# Ishkuka is paired from the Experimental games page only. #}
+          <a href="{% if game.game_type == 'ishkuka' %}{% url 'games:experimental' %}{% else %}{% url 'games:lobby' %}?quick={{ game.game_type }}{% endif %}" class="btn-brand instant-btn text-center py-2">{% if game.game_type == 'ishkuka' %}Experimental games{% else %}Play again{% endif %}</a>
           <a href="{% url 'games:lobby' %}" class="btn-outline instant-btn text-center py-2">Back to lobby</a>
         </div>
         {% endif %}
@@ -128,6 +129,8 @@
 {% include "games/partials/israelis_board.html" %}
 {% elif game.game_type == 'israelis_holdem' %}
 {% include "games/partials/israelis_holdem_board.html" %}
+{% elif game.game_type == 'ishkuka' %}
+{% include "games/partials/ishkuka_board.html" %}
 {% endif %}
 <script>
 (function () {
@@ -160,9 +163,12 @@
   let toolPlayTimer = null;
   let replayMode = false;
 
-  /* ── Israelis: read-only backgammon board, live state + snapshot replay ── */
-  if ((gameType === 'israelis' && window.IsraelisUI) || (gameType === 'israelis_holdem' && window.IsraelisHoldemUI)) {
-    const IsrUI = gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI;
+  /* ── Board-component games (Israelis, Ishkuka): read-only board, live state + snapshot replay ── */
+  const boardUI = {israelis: window.IsraelisUI, israelis_holdem: window.IsraelisHoldemUI, ishkuka: window.IshkukaUI}[gameType];
+  if (boardUI) {
+    const IsrUI = boardUI;
+    const viewKey = gameType === 'ishkuka' ? 'ishkuka' : 'israelis';
+    const replayUrl = gameType === 'ishkuka' ? '{% url "games:ishkuka_replay" game.pk %}' : '{% url "games:israelis_replay" game.pk %}';
     const names = {w: '{% if instant_game %}{{ white_display|escapejs }}{% else %}{{ game.white.username|default:"White"|escapejs }}{% endif %}', b: '{% if instant_game %}{{ black_display|escapejs }}{% else %}{{ game.black.username|default:"Black"|escapejs }}{% endif %}'};
     const ui = IsrUI.create(document.getElementById('israelisRoot'), {readOnly: true, names: names});
     let snaps = null, snapIdx = 0, liveView = null;
@@ -184,7 +190,7 @@
     }, 200);
 
     const loadSnaps = () => (snaps ? Promise.resolve(snaps) :
-      fetch('{% url "games:israelis_replay" game.pk %}').then((r) => r.json()).then((d) => { snaps = d.snapshots || []; return snaps; }));
+      fetch(replayUrl).then((r) => r.json()).then((d) => { snaps = d.snapshots || []; return snaps; }));
     const showSnap = (i) => loadSnaps().then((s) => {
       if (!s.length) return;
       snapIdx = Math.max(0, Math.min(i, s.length - 1));
@@ -221,7 +227,7 @@
           times.black = data.black_time - (running === 'black' ? (data.turn_elapsed || 0) : 0);
           lastTick = Date.now();
           renderIsrMoveList(data.move_list || []);
-          liveView = data.israelis;
+          liveView = data[viewKey];
           if (!replayMode && liveView) ui.render(liveView);
         } else if (data.type === 'game_over') {
           running = null;

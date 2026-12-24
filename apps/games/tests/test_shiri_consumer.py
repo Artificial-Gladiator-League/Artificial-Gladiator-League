@@ -538,6 +538,44 @@ class InstantShiriResumeTests(SimpleTestCase):
         asyncio.run(run())
 
 
+class InstantShiriIshkukaTests(SimpleTestCase):
+    def setUp(self):
+        _INSTANT_SHIRI.clear()
+        self.addCleanup(_INSTANT_SHIRI.clear)
+
+    def test_instant_guest_plays_ishkuka_against_shiri(self):
+        async def run():
+            user = _InstantUser()
+            comm = _comm(user=user)
+            await comm.connect()
+            await _start(comm, "ishkuka", "black")
+            state = await _until(comm, _is_state(game_type="ishkuka", status="ongoing", turn="white"))
+            self.assertEqual((state["clock_active"], state["human_color"]), ("white", "white"))
+            self.assertIn("d4d6", state["ishkuka"]["moves"])
+            await comm.send_json_to({"type": "ishkuka_move", "move": "a1a12"})
+            self.assertEqual((await _until(comm, lambda m: m["type"] == "error"))["message"], "Illegal move.")
+            await comm.send_json_to({"type": "ishkuka_move", "move": "d4d6"})
+            reply = await _until(comm, lambda m: m["type"] == "game_state" and len(m["moves"]) == 2)
+            self.assertEqual((reply["moves"][0], reply["turn"]), ("d4d6", "white"))
+            self.assertEqual(running_instant_shiri_game(88), "ishkuka")  # survives leaving, like the others
+            await comm.send_json_to({"type": "stop"})
+            await _until(comm, _is_state(status="stopped"))
+            await comm.disconnect()
+
+        asyncio.run(run())
+
+    def test_registered_users_cannot_start_ishkuka(self):
+        async def run():
+            with _Patches():
+                comm = _comm()
+                await comm.connect()
+                await _start(comm, "ishkuka", "black")
+                self.assertEqual((await _first_state(comm))["game_type"], "chess")
+                await comm.disconnect()
+
+        asyncio.run(run())
+
+
 class IsraelisDealClockTests(SimpleTestCase):
     def _consumer(self, game_type):
         from apps.games import israelis_engine as isr_engine

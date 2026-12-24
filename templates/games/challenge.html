@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% block body_theme %} agl-theme{% endblock %}
+{% block title %}Challenge a friend | agladiator.com{% endblock %}
+{# The address of an invite is a secret: the page shows only the game and the time control, never a board or a hand. #}
+
+{% block extra_head %}{% include "games/partials/instant_style.html" with wait_only=True %}{% endblock %}
+
+{% block content %}
+<div class="animate-fade-in space-y-6 max-w-md mx-auto">
+  <div>
+    <h1 class="text-3xl font-bold">Challenge a friend</h1>
+    {% if game_label %}<p class="text-gray-400 text-sm mt-0.5">{{ game_label }} · {% if time_control %}{{ time_control }} · {% endif %}unrated · no sign-up</p>{% endif %}
+  </div>
+
+  <section class="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
+    {% if mode == "create" %}
+    <div id="createBox" class="space-y-4">
+      <fieldset>
+        <legend class="text-sm font-semibold mb-2">Time control</legend>
+        <div class="flex flex-wrap gap-2">
+          {% for tc in time_controls %}
+          <button type="button" class="tc-btn{% if tc.value == default_time_control %} active{% endif %}" data-tc="{{ tc.value }}" aria-pressed="{% if tc.value == default_time_control %}true{% else %}false{% endif %}" title="{{ tc.desc }}" style="min-height: 44px; min-width: 4rem;">{{ tc.value }}</button>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <button type="button" id="createBtn" class="btn-brand xp-btn w-full">Create invite link</button>
+    </div>
+    {% endif %}
+
+    <div id="waitBox" class="space-y-3 hidden">
+      <p id="ownNote" class="hidden text-sm text-amber-300">This is your own link, so you can't accept it. Send it to a friend.</p>
+      <label for="inviteLink" class="block text-sm font-semibold">Send this link to one friend</label>
+      <input id="inviteLink" type="text" readonly class="w-full rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-gray-200" style="min-height: 44px;">
+      <div class="flex gap-2">
+        <button type="button" id="copyBtn" class="btn-brand xp-btn flex-1">Copy link</button>
+        <button type="button" id="shareBtn" class="btn-outline xp-btn flex-1 hidden">Share</button>
+      </div>
+      <div class="text-center pt-2">
+        <div class="live-dot mx-auto"></div>
+        <p class="text-base font-semibold mt-2">Waiting for your friend…</p>
+        <p class="text-xs text-gray-400 mt-1"><span id="waitTc"></span>Keep this page open. The link works once and expires in <span id="expiresIn">10:00</span>.</p>
+      </div>
+      <button type="button" id="cancelBtn" class="btn-outline xp-btn w-full">Cancel</button>
+    </div>
+
+    <div id="joinBox" class="text-center hidden" role="status">
+      <div class="live-dot mx-auto"></div>
+      <p class="text-base font-semibold mt-2">Joining your friend's game…</p>
+    </div>
+
+    <div id="closedBox" class="text-center space-y-3{% if mode != 'closed' %} hidden{% endif %}" role="alert">
+      <h2 id="closedTitle" class="text-lg font-semibold">{{ closed_title }}</h2>
+      <p id="closedDetail" class="text-sm text-gray-400">{{ closed_detail }}</p>
+      <button type="button" id="retryBtn" class="btn-brand xp-btn w-full hidden">Try again</button>
+      {% if user.is_authenticated and not user.is_instant_guest %}
+      <a href="{% url 'games:lobby' %}" class="btn-outline xp-btn">Lobby</a>
+      {% else %}
+      {% if game_type %}<a id="newLink" href="{% url 'games:challenge_new' %}?game={{ game_type }}" class="btn-outline xp-btn">New invite link</a>{% endif %}
+      <a href="{% url 'games:experimental' %}" class="btn-outline xp-btn">Experimental games</a>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if mode != "closed" %}
+{% include "games/partials/instant_client.html" %}
+{{ closed_messages|json_script:"closedMessages" }}
+<script>
+(function () {
+  var MODE = '{{ mode|escapejs }}', GAME = '{{ game_type|escapejs }}';
+  var token = '{{ token|escapejs }}', timeControl = '{{ default_time_control|escapejs }}';
+  var messages = JSON.parse(document.getElementById('closedMessages').textContent);
+  messages.cancelled = ['Invite cancelled', 'The link no longer works.'];
+  messages.away = ["Your friend isn't on the waiting page", 'Ask them to open it again, then try again. The link has not been used.'];
+  messages.busy = ['Your friend is in another game', 'Try again when it is over. The link has not been used.'];
+  messages.own = ['This is your own link', "You can't accept it. Send it to a friend."];
+
+  function $(id) { return document.getElementById(id); }
+  var sock = null, deadline = 0, done = false, cancelling = false, retryTimer = null;
+
+  function show(boxId) {
+    ['createBox', 'waitBox', 'joinBox', 'closedBox'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.classList.toggle('hidden', id !== boxId);
+    });
+  }
+  function close(title, detail, canRetry) {
+    done = !canRetry;
+    $('closedTitle').textContent = title;
+    $('closedDetail').textContent = detail;
+    $('retryBtn').classList.toggle('hidden', !canRetry);
+    show('closedBox');
+  }
+
+  // What to tell the server whenever a socket opens.
+  function hello() {
+    if (cancelling) return { action: 'cancel_invite', token: token };
+    if (MODE === 'join') return { action: 'accept', token: token };
+    if (token) return { action: 'watch_invite', token: token };
+    return { action: 'invite', game_type: GAME, time_control: timeControl };
+  }
+  function send(msg) { sock.send(JSON.stringify(msg)); }
+
+  function connect() {
+    clearTimeout(retryTimer);
+    if (sock) { if (sock.readyState === WebSocket.OPEN) send(hello()); return; }
+    AGLInstant.ensureGuest().then(function () {
+      if (sock) return;
+      sock = new WebSocket(AGLInstant.socketUrl());
+      sock.onopen = function () { send(hello()); };
+      sock.onmessage = onMessage;
+      sock.onclose = function () {
+        sock = null;
+        if (done) return;
+        // The creator's page reconnects by itself: the link stays valid while it is gone.
+        if (MODE !== 'join' && token) retryTimer = setTimeout(connect, 2000);
+        else close('Connection lost', 'Check your connection and try again.', true);
+      };
+    }).catch(function (err) {
+      close('Could not start', err && err.message ? err.message : 'Please try again.', true);
+    });
+  }
+
+  function showWaiting(path) {
+    var link = location.origin + path;
+    $('inviteLink').value = link;
+    $('ownNote').classList.toggle('hidden', MODE !== 'host');
+    $('shareBtn').classList.toggle('hidden', !navigator.share);
+    show('waitBox');
+  }
+
+  function onMessage(e) {
+    var d; try { d = JSON.parse(e.data); } catch (err) { return; }
+    if (d.type === 'invited') {
+      token = d.token;
+      deadline = Date.now() + d.seconds_left * 1000;
+      history.replaceState(null, '', d.url);  // a refresh comes back to this waiting page
+      $('waitTc').textContent = d.time_control + ' game. ';
+      showWaiting(d.url);
+      tick();
+    } else if (d.type === 'matched' || d.type === 'in_game') {
+      done = true;
+      window.location.href = d.url;
+    } else if (d.type === 'invite_closed') {
+      var text = messages[d.reason] || messages.expired;
+      close(text[0], text[1], d.reason === 'away' || d.reason === 'busy');
+    } else if (d.type === 'error') {
+      close('Something went wrong', d.message || 'Please try again.', true);
+    }
+  }
+
+  function tick() {
+    var left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+    $('expiresIn').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  }
+  setInterval(function () { if (deadline) tick(); }, 1000);
+
+  document.querySelectorAll('[data-tc]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('[data-tc]').forEach(function (x) {
+        x.classList.toggle('active', x === b);
+        x.setAttribute('aria-pressed', String(x === b));
+      });
+      timeControl = b.dataset.tc;
+    });
+  });
+  if ($('createBtn')) $('createBtn').addEventListener('click', function () {
+    this.disabled = true;
+    connect();
+  });
+  $('cancelBtn').addEventListener('click', function () {
+    cancelling = true;
+    connect();
+  });
+  $('retryBtn').addEventListener('click', function () {
+    done = false;
+    if (MODE === 'join') show('joinBox');
+    else if ($('createBtn') && !token) { $('createBtn').disabled = false; show('createBox'); return; }
+    connect();
+  });
+  $('copyBtn').addEventListener('click', function () {
+    var input = $('inviteLink'), button = this;
+    function copied() {
+      button.textContent = 'Copied';
+      setTimeout(function () { button.textContent = 'Copy link'; }, 2000);
+    }
+    function fallback() { input.select(); if (document.execCommand('copy')) copied(); }
+    if (navigator.clipboard) navigator.clipboard.writeText(input.value).then(copied, fallback);
+    else fallback();
+  });
+  $('shareBtn').addEventListener('click', function () {
+    navigator.share({ title: 'Play me on agladiator.com', url: $('inviteLink').value }).catch(function () {});
+  });
+
+  if (MODE === 'join') { show('joinBox'); connect(); }
+  else if (MODE === 'host') { showWaiting(location.pathname); connect(); }
+})();
+</script>
+{% endif %}
+{% endblock %}

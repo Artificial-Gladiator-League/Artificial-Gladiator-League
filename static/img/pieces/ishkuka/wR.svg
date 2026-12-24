@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="White Rook">
+<style>@media (max-width: 44px) { .fine { display: none } .ink { stroke-width: 4.4px } }</style>
+<g class="ink" stroke="#3B2710" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M30 84 L33 42 H67 L70 84 Z" fill="#F7ECCB"/>
+<path d="M25 42 V18 H35 V26 H45 V18 H55 V26 H65 V18 H75 V42 Z" fill="#F7ECCB"/>
+<path d="M25 35 H75 V44 H25 Z" fill="#E3CD96"/>
+<path d="M42 84 V70 C38 65 39 53 50 50 C61 53 62 65 58 70 V84 Z" fill="#5A3D17"/>
+<path d="M39 70 C34 61 37 50 50 46 C63 50 66 61 61 70" fill="none" stroke="#C8901F" stroke-width="3.2"/>
+<path class="fine" d="M29 39.5 H71" fill="none" stroke="#C8901F" stroke-width="2" stroke-dasharray="3 3"/>
+<circle class="fine" cx="30" cy="30" r="2.2" fill="#12807A" stroke="none"/>
+<circle class="fine" cx="50" cy="30" r="2.2" fill="#12807A" stroke="none"/>
+<circle class="fine" cx="70" cy="30" r="2.2" fill="#12807A" stroke="none"/>
+
+<path d="M22 95 H78 V89 H73 L71 83 H29 L27 89 H22 Z" fill="#F7ECCB"/>
+<path d="M28 89 H72" stroke="#C8901F" stroke-width="3" fill="none"/>
+</g>
+</svg>

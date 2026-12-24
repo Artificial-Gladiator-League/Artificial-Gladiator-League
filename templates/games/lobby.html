@@ -156,8 +156,9 @@
                   <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold
                     {% if game.game_type == 'chess' %}bg-purple-500/15 text-purple-300 border border-purple-400/30
                     {% elif game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}isr-badge
+                    {% elif game.game_type == 'ishkuka' %}bg-amber-500/15 text-amber-200 border border-amber-300/40
                     {% else %}bg-orange-500/15 text-orange-300 border border-orange-400/30{% endif %}"{% if game.israelis_human %} data-human="1"{% endif %}>
-                    {% if game.game_type == 'chess' %}♟{% elif game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}🁣{% else %}♙<span style="display:inline-block;transform:rotate(180deg);line-height:1;">♟</span>{% endif %} {{ game.game_type_label }}
+                    {% if game.game_type == 'chess' %}♟{% elif game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}🁣{% elif game.game_type == 'breakthrough' %}♙<span style="display:inline-block;transform:rotate(180deg);line-height:1;">♟</span>{% endif %} {{ game.game_type_label }}
                   </span>
                 </div>
                 <div>
@@ -176,7 +177,7 @@
                     {% elif game.uid == instant_uid %}
                       <span class="text-sm text-gray-400">Waiting…</span>
                     {% elif instant_can_pair %}
-                      <a href="{{ game.quick_url }}" class="btn-outline text-sm py-2 px-5 inline-block">Quick Pairing</a>
+                      <a href="{{ game.quick_url }}" class="btn-outline text-sm py-2 px-5 inline-block">{{ game.quick_label }}</a>
                     {% else %}
                       <span class="text-xs text-gray-500">Guests only</span>
                     {% endif %}
@@ -311,7 +312,11 @@
         <!-- Animated board (square via padding-bottom aspect-ratio trick) -->
         {% if item.instant %}
         <div class="flex flex-col items-center justify-center gap-2 px-3 py-8 text-center">
+          {% if item.game_type == 'ishkuka' %}
+          <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold bg-amber-500/15 text-amber-200 border border-amber-300/40">{{ item.game_type_label }}</span>
+          {% else %}
           <span class="isr-badge inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold">🁣 {{ item.game_type_label }}</span>
+          {% endif %}
           <span class="text-xs text-gray-400">{{ item.move_count }} moves · Unrated</span>
         </div>
         {% else %}
@@ -1057,7 +1062,7 @@
           : game.uid === INSTANT_VIEWER.uid
             ? '<span class="text-sm text-gray-400">Waiting\u2026</span>'
             : INSTANT_VIEWER.canPair
-              ? '<a href="' + esc(game.quick_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block">Quick Pairing</a>'
+              ? '<a href="' + esc(game.quick_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block">' + esc(game.quick_label || 'Quick Pairing') + '</a>'
               : '<span class="text-xs text-gray-500">Guests only</span>')
       : game.is_host
       ? '<a href="' + esc(game.game_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block">Return to Game</a>'
@@ -1065,12 +1070,14 @@
         ? '<a href="' + esc(game.game_url || '#') + '" class="btn-outline text-sm py-2 px-5 inline-block text-amber-300 border-amber-600/50 hover:border-amber-400">Waiting\u2026</a>'
         : '<a href="' + esc(game.join_url || '#') + '" data-game-type="' + esc(game.game_type || '') + '" class="btn-outline text-sm py-2 px-5 inline-block">Join Game</a>';
     const isIsrType = game.game_type === 'israelis' || game.game_type === 'israelis_holdem';
-    const gameTypeIcon = game.game_type === 'chess' ? '\u265f' : isIsrType ? '\ud83c\udc63' : '\u2659';
+    const gameTypeIcon = game.game_type === 'chess' ? '\u265f' : isIsrType ? '\ud83c\udc63' : game.game_type === 'ishkuka' ? '' : '\u2659';
     const gameTypeLabel = esc(game.game_type_label || game.game_type || '');
     const gameTypeCss = game.game_type === 'chess'
       ? 'bg-purple-500/15 text-purple-300 border border-purple-400/30'
       : isIsrType
         ? 'isr-badge'
+        : game.game_type === 'ishkuka'
+        ? 'bg-amber-500/15 text-amber-200 border border-amber-300/40'
         : 'bg-orange-500/15 text-orange-300 border border-orange-400/30';
 
     return (
@@ -1625,7 +1632,7 @@
 <script>
 (function () {
   var SHIRI_URL = '{% url "games:shiri" %}';
-  var LABELS = { israelis: 'Israelis', israelis_holdem: "Israelis Hold'em" };
+  var LABELS = { israelis: 'Israelis', israelis_holdem: "Israelis Hold'em", ishkuka: 'Ishkuka' };
   var wait = document.getElementById('instantWait');
   var waitText = document.getElementById('instantWaitText');
   var waitGame = document.getElementById('instantWaitGame');
@@ -1665,6 +1672,9 @@
         var d; try { d = JSON.parse(e.data); } catch (err) { return; }
         if (d.type === 'queued') {
           waitText.textContent = 'Looking for an opponent…';
+          // Another tab may already hold the queue spot for a different game: name that one.
+          current = d.game_type;
+          waitGame.textContent = (LABELS[d.game_type] || d.game_type) + ' · 10+0 · unrated';
         } else if (d.type === 'matched' || d.type === 'in_game') {
           waitText.textContent = d.type === 'matched' ? 'Opponent found!' : 'Returning to your game…';
           closeSock();

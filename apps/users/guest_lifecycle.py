@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 
 
 def delete_abandoned_guest_israelis_games() -> int:
-    """Delete finished (or aborted) guest Israelis / Israelis Hold'em games once BOTH players have
+    """Delete finished (or aborted) guest Israelis / Israelis Hold'em / Ishkuka games once BOTH players have
     logged out of the site (only registered accounts keep their games). A game still running or
     waiting for the start is kept, and so is a game with a registered or never-logged-out player.
     Never raises; returns how many games were deleted."""
@@ -21,7 +21,7 @@ def delete_abandoned_guest_israelis_games() -> int:
 
         deleted, _ = Game.objects.filter(
             is_guest_game=True,
-            game_type__in=[Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM],
+            game_type__in=[Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM, Game.GameType.ISHKUKA],
             status__in=list(Game.TERMINAL_STATUSES),
             white__guest_logged_out_at__isnull=False,
             black__guest_logged_out_at__isnull=False,

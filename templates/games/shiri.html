@@ -86,6 +86,7 @@
             {% endif %}
             <button type="button" class="shiri-type-btn tc-btn" data-val="israelis">🁣 Israelis</button>
             <button type="button" class="shiri-type-btn tc-btn" data-val="israelis_holdem">🁣 Israelis Hold'em</button>
+            {% if instant_visitor %}<button type="button" class="shiri-type-btn tc-btn" data-val="ishkuka">♛ Ishkuka</button>{% endif %}
           </div>
           <p id="israelisModeHint" class="hidden text-xs text-gray-500 mt-2">Israelis: <strong>you</strong> play ShiRi in person (Human vs ShiRi). No fighter is used. In Israelis Hold'em you see only your own 8 tiles.</p>
           {% if not instant_visitor %}
@@ -207,7 +208,11 @@
 {% include "games/partials/israelis_holdem_board.html" %}
 {{ israelis_preview|json_script:"israelisPreview" }}
 {{ israelis_holdem_preview|json_script:"israelisHoldemPreview" }}
-{% if instant_visitor %}{% include "games/partials/instant_client.html" %}{% endif %}
+{% if instant_visitor %}
+{% include "games/partials/ishkuka_board.html" %}
+{{ ishkuka_preview|json_script:"ishkukaPreview" }}
+{% include "games/partials/instant_client.html" %}
+{% endif %}
 <script>
 (function () {
   var authed = {{ user.is_authenticated|yesno:"true,false" }};
@@ -237,7 +242,8 @@
     fifty_moves: 'fifty-move rule', repetition: 'repetition', breakthrough: 'breakthrough',
     elimination: 'all pieces captured', no_moves: 'no legal moves', max_length: 'maximum game length',
     timeout: 'time out', bear_off: 'bore off all 15 checkers',
-    no_progress: 'a whole round without a single step', round_cap: '300 rounds played'
+    no_progress: 'a whole round without a single step', round_cap: '300 rounds played',
+    move_limit: '100 moves each without progress'
   };
 
   // ── Setup selections (same tc-btn pattern as the lobby modal) ──
@@ -276,8 +282,9 @@
   }
   function syncTypeControls() {
     var on = sel.type === 'israelis' || sel.type === 'israelis_holdem', human = on && sel.player !== 'model';
+    human = human || sel.type === 'ishkuka';
     document.getElementById('modelThinkingWrap').classList.toggle('hidden', human);
-    document.getElementById('israelisModeHint').classList.toggle('hidden', !human);
+    document.getElementById('israelisModeHint').classList.toggle('hidden', !human || !on);
     var playerWrap = document.getElementById('israelisPlayerWrap');
     if (playerWrap) playerWrap.classList.toggle('hidden', !on);
     renderFighters(human);
@@ -429,9 +436,11 @@
   // ── Israelis (human vs ShiRi): shared board component, actions go over this socket ──
   var isrRoot = document.getElementById('israelisRoot');
   var isrUi = null, isrColor = null, isrNames = null;
-  var GAME_LABELS = { chess: 'Chess', breakthrough: 'Breakthrough', israelis: 'Israelis', israelis_holdem: 'Israelis Hold\'em' };
+  var GAME_LABELS = { chess: 'Chess', breakthrough: 'Breakthrough', israelis: 'Israelis', israelis_holdem: 'Israelis Hold\'em', ishkuka: 'Ishkuka' };
   function isIsr(t) { return t === 'israelis' || t === 'israelis_holdem'; }
-  function isrLib() { return gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI; }
+  // Ishkuka shares the custom-board container with the Israelis games (same create / render interface).
+  function isBoard(t) { return isIsr(t) || t === 'ishkuka'; }
+  function isrLib() { return gameType === 'ishkuka' ? window.IshkukaUI : gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI; }
   function isrSend(msg) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
   function setIsraelisMode(on, modelPlays) {
     var human = on && !modelPlays;  // Israelis played by the user in person
@@ -455,15 +464,16 @@
     isrNames = names;
     return isrUi;
   }
-  overlayEl.addEventListener('click', function () { if (isIsr(gameType)) overlayEl.classList.add('hidden'); });
+  overlayEl.addEventListener('click', function () { if (isBoard(gameType)) overlayEl.classList.add('hidden'); });
 
   function showPreview() {
     destroyGround();
     gameType = sel.type;
     document.getElementById('infoType').textContent = GAME_LABELS[gameType] || gameType;
-    setIsraelisMode(isIsr(gameType), sel.player === 'model');
-    if (isIsr(gameType)) {
-      var preview = JSON.parse(document.getElementById(gameType === 'israelis_holdem' ? 'israelisHoldemPreview' : 'israelisPreview').textContent);
+    setIsraelisMode(isBoard(gameType), sel.player === 'model' && gameType !== 'ishkuka');
+    if (isBoard(gameType)) {
+      var previewIds = { israelis: 'israelisPreview', israelis_holdem: 'israelisHoldemPreview', ishkuka: 'ishkukaPreview' };
+      var preview = JSON.parse(document.getElementById(previewIds[gameType]).textContent);
       ensureIsr('w', { w: 'You', b: 'ShiRi' }, false).render(preview);
     }
     else if (gameType === 'breakthrough') renderBtBoard(BT_START, null, 'white');
@@ -475,7 +485,7 @@
   // ── Move list ──
   function renderMoves(moves) {
     moveListEl.innerHTML = '';
-    if (isIsr(gameType)) {
+    if (isBoard(gameType)) {
       var lines = isrLib().formatEvents(moves, isrNames || { w: 'White', b: 'Black' });
       moveListEl.innerHTML = lines.length ? lines.map(function (l, i) {
         return '<div class="move-row' + (i === lines.length - 1 ? ' last-move' : '') + '" style="display:block;padding:2px 8px;">' +
@@ -538,12 +548,12 @@
     document.getElementById('infoTc').textContent = s.base_minutes + '+' + s.increment;
     clock = { white: s.white_time, black: s.black_time, active: s.clock_active, at: Date.now() + ((s.clock_delay || 0) - (s.turn_elapsed || 0)) * 1000 };
     renderClocks();
-    setIsraelisMode(isIsr(gameType), s.israelis_player === 'model');
-    if (isIsr(gameType)) {
+    setIsraelisMode(isBoard(gameType), s.israelis_player === 'model');
+    if (isBoard(gameType)) {
       var hc = s.human_color[0];
       var nm = hc === 'w' ? { w: s.model_name, b: 'ShiRi' } : { w: 'ShiRi', b: s.model_name };
       // Your fighter plays: the board is read-only (the platform presses Done for the fighter).
-      ensureIsr(hc, nm, s.israelis_player !== 'model').render(s.israelis);
+      ensureIsr(hc, nm, s.israelis_player !== 'model').render(gameType === 'ishkuka' ? s.ishkuka : s.israelis);
     }
     else if (gameType === 'breakthrough') renderBtBoard(s.fen, s.last_move, modelColor);
     else renderChess(s);
@@ -595,7 +605,7 @@
       var data;
       try { data = JSON.parse(e.data); } catch (err) { return; }
       if (data.type === 'game_state') applyState(data);
-      else if (data.type === 'error' && isIsr(gameType)) setBanner(data.message, 'error');
+      else if (data.type === 'error' && isBoard(gameType)) setBanner(data.message, 'error');
       else if (data.type === 'gladiate_intro') {
         try { window.showGladiateIntro(); } catch (err) { console.error(err); }
       }

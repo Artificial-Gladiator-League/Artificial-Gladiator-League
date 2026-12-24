@@ -9,6 +9,8 @@ urlpatterns = [
     path("lobby/", views.lobby, name="lobby"),
     path("shiri/", views.shiri_page, name="shiri"),
     path("experimental/", views.experimental_games, name="experimental"),
+    path("challenge/", views.challenge, name="challenge_new"),
+    path("challenge/<str:token>/", views.challenge, name="challenge_link"),
     path("create/", views.create_game, name="create_game"),
     path("create-lobby/", views.create_lobby_game, name="create_lobby_game"),
     path("fighters/", views.my_fighter_choices, name="fighter_choices"),
@@ -21,5 +23,6 @@ urlpatterns = [
     path("<int:game_id>/comments/", views.game_comments, name="game_comments"),
     path("<int:game_id>/comments/add/", views.add_comment, name="add_comment"),
     path("<int:game_id>/israelis-replay/", views.israelis_replay, name="israelis_replay"),
+    path("<int:game_id>/ishkuka-replay/", views.ishkuka_replay, name="ishkuka_replay"),
     path("history/", views.game_history, name="history"),
 ]

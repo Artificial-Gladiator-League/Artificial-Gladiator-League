@@ -41,6 +41,8 @@ def _variant(time_control: str) -> str:
 
 def queued_item(user_id: int, game_type: str) -> dict:
     """Open Tables row for a guest waiting for an opponent (Quick Pairing)."""
+    # Ishkuka is paired from the Experimental games page only, so its row links there.
+    experimental = game_type == Game.GameType.ISHKUKA
     return {
         "pk": queue_pk(user_id),
         "instant": True,
@@ -56,7 +58,9 @@ def queued_item(user_id: int, game_type: str) -> dict:
         "variant": _variant(TIME_CONTROL),
         "table_full": False,
         "is_host": False,
-        "quick_url": reverse("games:lobby") + "?quick=" + game_type,
+        "quick_url": (reverse("games:experimental") if experimental
+                      else reverse("games:lobby") + "?quick=" + game_type),
+        "quick_label": "Experimental games" if experimental else "Quick Pairing",
     }
 
 

@@ -29,6 +29,8 @@ def engine(game_type):
 
 
 def uses_models(game) -> bool:
+    if getattr(game, "game_type", None) == "ishkuka":
+        return False  # Human vs Human only: there is no Ishkuka AI
     return _holdem.uses_models(game)  # dispatches by game_type
 
 

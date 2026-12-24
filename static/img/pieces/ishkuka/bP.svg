@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Black Pawn">
+<style>@media (max-width: 44px) { .fine { display: none } .ink { stroke-width: 4.4px } }</style>
+<g class="ink" stroke="#0A0A1F" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M76 84 V30" fill="none" stroke="#0A0A1F" stroke-width="7"/>
+<path d="M76 83 V30" fill="none" stroke="#C98B4B" stroke-width="3"/>
+<path d="M76 9 C83 18 85 24 76 33 C67 24 69 18 76 9 Z" fill="#E9EEF2"/>
+<path d="M27 84 C27 68 34 56 45 52 C56 56 66 68 66 84 Z" fill="#1B1E52"/>
+<path d="M35 41 C35 51 40 54 45 54 C50 54 55 51 55 41 Z" fill="#565CB0"/>
+<path d="M31 42 C31 28 40 27 45 17 C50 27 59 28 59 42 Z" fill="#C98B4B"/>
+<path d="M45 17 V11" fill="none" stroke-width="3"/>
+<circle cx="42" cy="65" r="20" fill="#2B2F78"/>
+<circle class="fine" cx="42" cy="65" r="14" fill="none" stroke="#C98B4B" stroke-width="2.4"/>
+<path d="M42 54 L45 62 L53 65 L45 68 L42 76 L39 68 L31 65 L39 62 Z" fill="#C98B4B" stroke-width="1.8"/>
+
+<path d="M22 95 H78 V89 H73 L71 83 H29 L27 89 H22 Z" fill="#2B2F78"/>
+<path d="M28 89 H72" stroke="#C98B4B" stroke-width="3" fill="none"/>
+</g>
+</svg>

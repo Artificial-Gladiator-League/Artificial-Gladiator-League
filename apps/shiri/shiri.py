@@ -39,7 +39,8 @@ class ShiRi:
         self.rules = make_rules(game)
         self.game = self.rules.name
         self.config = config or SearchConfig()
-        self.background = background
+        # Rules may opt out of background self-play; the database then stays cold and the search is plain UCT.
+        self.background = background and getattr(self.rules, "self_play", True)
         self._seed = seed
         # Static board geometry only; it carries no information between games.
         self.embedding = BoardEmbedding(self.rules, connected=True)

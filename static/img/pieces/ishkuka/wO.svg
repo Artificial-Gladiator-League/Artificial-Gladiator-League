@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="White Oracle">
+<style>@media (max-width: 44px) { .fine { display: none } .ink { stroke-width: 4.4px } }</style>
+<g class="ink" stroke="#3B2710" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M50 1 L53.2 8 L60.5 5 L57.5 12.3 L64.5 15.5 L57.5 18.7 L60.5 26 L53.2 23 L50 30 L46.8 23 L39.5 26 L42.5 18.7 L35.5 15.5 L42.5 12.3 L39.5 5 L46.8 8 Z" fill="#C8901F" stroke-width="2.6"/>
+<circle class="fine" cx="50" cy="15.5" r="3" fill="#12807A" stroke="none"/>
+<path d="M27 84 C28 62 34 56 39 49 C37 37 42 32 50 32 C58 32 63 37 61 49 C66 56 72 62 73 84 Z" fill="#E3CD96"/>
+<path d="M43 42 C43 51 46 53 50 53 C54 53 57 51 57 42 C53 39 47 39 43 42 Z" fill="#FCF5E1"/>
+<path d="M43 48 C42 60 47 64 50 70 C53 64 58 60 57 48 C54 53 46 53 43 48 Z" fill="#F7ECCB"/>
+<circle cx="50" cy="69" r="13.5" fill="#C8901F"/>
+<circle cx="50" cy="69" r="8" fill="#F7ECCB" stroke-width="2"/>
+<circle cx="50" cy="53.5" r="3" fill="none" stroke="#3B2710" stroke-width="2.2"/>
+<path d="M42.5 75 L57.5 63" fill="none" stroke="#3B2710" stroke-width="2.6"/>
+<path class="fine" d="M50 61 V77 M42 69 H58" fill="none" stroke="#12807A" stroke-width="1.5"/>
+
+<path d="M22 95 H78 V89 H73 L71 83 H29 L27 89 H22 Z" fill="#F7ECCB"/>
+<path d="M28 89 H72" stroke="#C8901F" stroke-width="3" fill="none"/>
+</g>
+</svg>

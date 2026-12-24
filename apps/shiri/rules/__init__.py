@@ -1,9 +1,10 @@
 from apps.shiri.constants import (
-    GAME_BREAKTHROUGH, GAME_CHESS, GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM, SUPPORTED_GAMES,
+    GAME_BREAKTHROUGH, GAME_CHESS, GAME_ISHKUKA, GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM, SUPPORTED_GAMES,
 )
 from apps.shiri.rules.base import GameRules, GameState
 from apps.shiri.rules.breakthrough_rules import BreakthroughRules
 from apps.shiri.rules.chess_rules import ChessRules
+from apps.shiri.rules.ishkuka_rules import IshkukaRules
 from apps.shiri.rules.israelis_holdem_rules import IsraelisHoldemRules
 from apps.shiri.rules.israelis_rules import IsraelisRules
 
@@ -18,8 +19,10 @@ def make_rules(game: str) -> GameRules:
         return IsraelisRules()
     if g == GAME_ISRAELIS_HOLDEM:
         return IsraelisHoldemRules()
+    if g == GAME_ISHKUKA:
+        return IshkukaRules()
     raise ValueError(f"Unsupported game {game!r}; expected one of {SUPPORTED_GAMES}")
 
 
 __all__ = ["GameRules", "GameState", "ChessRules", "BreakthroughRules", "IsraelisRules",
-           "IsraelisHoldemRules", "make_rules"]
+           "IsraelisHoldemRules", "IshkukaRules", "make_rules"]

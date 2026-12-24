@@ -44,8 +44,8 @@
       </div>
 
       <!-- Board -->
-      <div class="game-board-wrap relative{% if game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %} isr-board-wrap{% endif %}" id="boardContainer">
-        {% if game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}
+      <div class="game-board-wrap relative{% if custom_board %} isr-board-wrap{% endif %}" id="boardContainer">
+        {% if custom_board %}
         <div id="israelisRoot" class="w-full"></div>
         {% else %}
         <div id="gameBoard" class="cg-wrap w-full h-full chessground-container"></div>
@@ -54,13 +54,13 @@
           <div class="text-center">
             <p class="result-text" id="resultText"></p>
             <p class="text-sm text-gray-300 mt-1" id="resultDetail"></p>
-            {% if game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}<p class="text-xs text-gray-500 mt-2">Click to view the board</p>{% endif %}
+            {% if custom_board %}<p class="text-xs text-gray-500 mt-2">Click to view the board</p>{% endif %}
           </div>
         </div>
       </div>
 
-      {% if game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}
-      <!-- Replay toolbar (finished Israelis games) -->
+      {% if custom_board %}
+      <!-- Replay toolbar (finished board-component games) -->
       <div id="isrReplayBar" class="hidden w-full max-w-[760px] flex items-center gap-2">
         <button id="isrFirst" type="button" class="btn-outline text-xs py-1.5 px-3">|&lt;</button>
         <button id="isrPrev" type="button" class="btn-outline text-xs py-1.5 px-3">&lt;</button>
@@ -92,7 +92,8 @@
       {% if instant_game %}
       <!-- After the game: instant games only -->
       <div id="instantAfter" class="hidden w-full max-w-[560px] grid grid-cols-2 gap-2">
-        <a id="playAgainBtn" href="{% url 'games:lobby' %}?quick={{ game.game_type }}" class="btn-brand instant-btn text-center py-2">Play again</a>
+        {# Ishkuka is paired from the Experimental games page only. #}
+        <a id="playAgainBtn" href="{% if game.game_type == 'ishkuka' %}{% url 'games:experimental' %}{% else %}{% url 'games:lobby' %}?quick={{ game.game_type }}{% endif %}" class="btn-brand instant-btn text-center py-2">{% if game.game_type == 'ishkuka' %}Experimental games{% else %}Play again{% endif %}</a>
         <a href="{% url 'games:lobby' %}" class="btn-outline instant-btn text-center py-2">Back to lobby</a>
       </div>
       {% endif %}
@@ -147,7 +148,7 @@
             <tr>
               <td class="text-gray-500 py-0.5 pr-3">Type</td>
               <td class="font-medium">
-                {% if game.game_type == 'breakthrough' %}Breakthrough{% elif game.game_type == 'israelis' %}Israelis · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% elif game.game_type == 'israelis_holdem' %}Israelis Hold'em · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% else %}Chess{% endif %} · {% if instant_game %}Unrated{% else %}Casual Rated{% endif %}
+                {% if game.game_type == 'ishkuka' %}Ishkuka · Human vs Human{% elif game.game_type == 'breakthrough' %}Breakthrough{% elif game.game_type == 'israelis' %}Israelis · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% elif game.game_type == 'israelis_holdem' %}Israelis Hold'em · {% if israelis_ai %}AI vs AI{% else %}Human vs Human{% endif %}{% else %}Chess{% endif %} · {% if instant_game %}Unrated{% else %}Casual Rated{% endif %}
               </td>
             </tr>
             {% if game.result != '*' %}
@@ -223,8 +224,13 @@
 {% include "games/partials/israelis_board.html" %}
 {% elif game.game_type == 'israelis_holdem' %}
 {% include "games/partials/israelis_holdem_board.html" %}
+{% elif game.game_type == 'ishkuka' %}
+{% include "games/partials/ishkuka_board.html" %}
 {% endif %}
-{% if game.game_type == 'israelis' or game.game_type == 'israelis_holdem' %}
+{% if game.game_type == 'ishkuka' %}
+{{ ishkuka_view|json_script:"israelisInitial" }}
+{{ ishkuka_events|json_script:"israelisEvents" }}
+{% elif custom_board %}
 {{ israelis_view|json_script:"israelisInitial" }}
 {{ israelis_events|json_script:"israelisEvents" }}
 {% endif %}
@@ -285,8 +291,11 @@
   var currentResult = '{{ game.result }}';
   var currentStatus = '{{ game.status }}';
   var gameType    = '{{ game.game_type }}';
-  var isrFamily   = gameType === 'israelis' || gameType === 'israelis_holdem';
-  var IsrUI       = gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI;
+  // Games drawn by their own board component (Israelis, Hold'em, Ishkuka) instead of Chessground.
+  var isrFamily   = {{ custom_board|yesno:"true,false" }};
+  var IsrUI       = gameType === 'ishkuka' ? window.IshkukaUI
+                  : gameType === 'israelis_holdem' ? window.IsraelisHoldemUI : window.IsraelisUI;
+  var viewKey     = gameType === 'ishkuka' ? 'ishkuka' : 'israelis';
   var isFinished  = currentResult !== '*';
   var isWaiting   = currentStatus === 'waiting';
   var instantGame = {{ instant_game|yesno:"true,false" }};  // unrated Human vs Human between instant guests
@@ -452,7 +461,7 @@
     var bar = document.getElementById('isrReplayBar');
     if (!bar || !isr || isrReplayStarted) return;
     isrReplayStarted = true;
-    fetch('{% url "games:israelis_replay" game.pk %}').then(function (r) { return r.json(); }).then(function (data) {
+    fetch(gameType === 'ishkuka' ? '{% url "games:ishkuka_replay" game.pk %}' : '{% url "games:israelis_replay" game.pk %}').then(function (r) { return r.json(); }).then(function (data) {
       var snaps = data.snapshots || [], idx = snaps.length - 1;
       if (!snaps.length) return;
       var viewer = IsrUI.create(document.getElementById('israelisRoot'), {
@@ -570,7 +579,7 @@
         var nm = instantGame ? isrNames : {w: (isrAi && state.white_model) || ((state.white && state.white !== '?') ? state.white : 'White'),
                   b: (isrAi && state.black_model) || ((state.black && state.black !== '?') ? state.black : 'Black')};
         if (nm.w !== isrNames.w || nm.b !== isrNames.b) { isrNames = nm; isr.setNames(nm); }
-        if (state.israelis) isr.render(state.israelis);
+        if (state[viewKey]) isr.render(state[viewKey]);
       }
       lastTurn = state.turn;
       return;

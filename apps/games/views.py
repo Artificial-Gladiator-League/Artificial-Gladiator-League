@@ -22,7 +22,7 @@ from apps.users.guests import (
 from apps.users.instant import is_instant_guest
 from apps.tournaments.models import Tournament
 
-from . import instant_lobby
+from . import instant_lobby, instant_queue
 
 log = logging.getLogger(__name__)
 
@@ -596,7 +596,7 @@ def lobby(request):
         "instant_screen": instant_viewer,
         "instant_quick": instant_viewer or (
             not request.user.is_authenticated
-            and request.GET.get("quick") in (Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM)
+            and request.GET.get("quick") in (*ISRAELIS_TYPES, Game.GameType.ISHKUKA)
         ),
     }
 
@@ -632,8 +632,61 @@ def experimental_games(request):
         "games": [
             {"type": Game.GameType.ISRAELIS, "label": "Israelis"},
             {"type": Game.GameType.ISRAELIS_HOLDEM, "label": "Israelis Hold'em"},
+            {"type": Game.GameType.ISHKUKA, "label": "Ishkuka"},
         ],
     })
+
+
+_CLOSED_INVITES = {
+    "expired": ("This invite link has expired", "Ask your friend for a new link."),
+    "used": ("This invite link was already used", "Each link works once, for one friend."),
+    "cancelled": ("This invite was cancelled", "Ask your friend for a new link."),
+    "signed_in": ("You're signed in", "Friend games are for guest play, so you can't join while signed in. "
+                                      "The link has not been used."),
+}
+
+
+def challenge(request, token=None):
+    """Friend invite page: the creator (no token, or their own link) waits here; a friend opening the
+    link joins from here. Viewing changes nothing, so a chat app's link preview cannot use a link:
+    the page's script does that over ws/instant/."""
+    registered = request.user.is_authenticated and not is_instant_guest(request.user)
+    context = {"token": token or "", "time_controls": TIME_CONTROLS, "default_time_control": "10+0"}
+    status = 200
+    game_type = request.GET.get("game", "")
+    if token is None:
+        if registered:
+            return redirect("games:lobby")
+        if game_type not in instant_queue.GAME_TYPES:
+            return redirect("games:experimental")
+        context["mode"] = "create"
+    else:
+        invite = instant_queue.get_invite(token)
+        state = "expired" if invite is None else invite["status"]
+        if invite is not None:
+            game_type = invite["game_type"]
+            context["time_control"] = invite["time_control"]
+        if registered:
+            context["mode"], state = "closed", "signed_in"
+        elif invite is not None and invite["host"] == request.user.pk and state == "open":
+            context["mode"] = "host"
+        elif state == "open":
+            context["mode"] = "join"
+        else:
+            if state == "used":
+                game = Game.objects.filter(pk=invite["game_id"]).first()
+                if game is not None and not game.is_finished and request.user.pk in (game.white_id, game.black_id):
+                    return redirect("games:game_detail", game.pk)
+            context["mode"], status = "closed", 410
+        if context["mode"] == "closed":
+            context["closed_title"], context["closed_detail"] = _CLOSED_INVITES[state]
+    context["game_type"] = game_type
+    context["game_label"] = Game.GameType(game_type).label if game_type else ""
+    context["closed_messages"] = _CLOSED_INVITES
+    response = render(request, "games/challenge.html", context, status=status)
+    response["Cache-Control"] = "no-store"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    return response
 
 
 def shiri_page(request):
@@ -646,14 +699,19 @@ def shiri_page(request):
     initial_game = request.GET.get("game", "chess")
     from . import israelis_engine as isr
     from . import israelis_holdem_engine as holdem
+    from . import ishkuka_engine as ishkuka
     # Instant guests, and a logged-out visitor opening "Play ShiRi" from the Experimental games menu
-    # (?game=<Israelis type>&start=1): Israelis against ShiRi in person only. Any other visit is unchanged.
-    israelis_types = (Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM)
+    # (?game=<experimental type>&start=1): that game against ShiRi in person only. Any other visit is
+    # unchanged; Ishkuka is offered to these instant visitors only.
+    experimental_types = (Game.GameType.ISRAELIS, Game.GameType.ISRAELIS_HOLDEM, Game.GameType.ISHKUKA)
     instant_visitor = is_instant_guest(request.user) or (
-        not request.user.is_authenticated and request.GET.get("start") == "1" and initial_game in israelis_types
+        not request.user.is_authenticated and request.GET.get("start") == "1" and initial_game in experimental_types
     )
-    if instant_visitor and initial_game not in israelis_types:
-        initial_game = Game.GameType.ISRAELIS
+    if instant_visitor:
+        if initial_game not in experimental_types:
+            initial_game = Game.GameType.ISRAELIS
+    elif initial_game not in SUPPORTED_GAMES:
+        initial_game = "chess"
     return render(request, "games/shiri.html", {
         "instant_visitor": instant_visitor,
         "instant_screen": instant_visitor,
@@ -662,9 +720,10 @@ def shiri_page(request):
         "increment_choices": INCREMENT_CHOICES,
         "default_base_minutes": DEFAULT_BASE_MINUTES,
         "default_increment": DEFAULT_INCREMENT,
-        "initial_game": initial_game if initial_game in SUPPORTED_GAMES else "chess",
+        "initial_game": initial_game,
         "israelis_preview": isr.client_view(isr.new_state()),
         "israelis_holdem_preview": holdem.view_for(holdem.new_state(), None),
+        "ishkuka_preview": ishkuka.client_view(ishkuka.new_state()) if instant_visitor else None,
     })
 
 
@@ -701,6 +760,19 @@ def israelis_replay(request, game_id):
         snapshots.append(snap())
         labels.append(event)
     return JsonResponse({"snapshots": snapshots, "events": labels})
+
+
+def ishkuka_replay(request, game_id):
+    """Board snapshots of an Ishkuka game for the replay toolbar (the client has no rules engine)."""
+    from . import ishkuka_engine
+
+    game = get_object_or_404(Game, pk=game_id, game_type=Game.GameType.ISHKUKA)
+    if not can_view_game(request.user, game):
+        raise Http404
+    views = ishkuka_engine.replay_views(game.move_list)
+    for view in views:
+        view["moves"] = []  # read-only
+    return JsonResponse({"snapshots": views, "events": ["Start"] + list(game.move_list or [])})
 
 
 @login_required
@@ -974,6 +1046,11 @@ def game_detail(request, game_id):
 
     israelis_view = None
     israelis_events = []
+    ishkuka_view = None
+    if game.game_type == Game.GameType.ISHKUKA:
+        from . import ishkuka_engine
+        ishkuka_view = ishkuka_engine.client_view(ishkuka_engine.load(game))
+        ishkuka_view["moves"] = []  # moves arrive with the socket state, once the game is live
     if fam.is_family(game.game_type):
         # Hold'em: the viewer is the seated player (never the owner of a bot, a spectator or a
         # third party); events never contain the deal.
@@ -990,7 +1067,11 @@ def game_detail(request, game_id):
         "black_ai_name": _ai_name(game.black),
         "israelis_view": israelis_view,
         "israelis_events": israelis_events,
-        "page_fen": "" if game.game_type == Game.GameType.ISRAELIS_HOLDEM else game.current_fen,
+        "ishkuka_view": ishkuka_view,
+        "ishkuka_events": list(game.move_list or []) if ishkuka_view else [],
+        # Games drawn by their own board component instead of Chessground.
+        "custom_board": fam.is_family(game.game_type) or game.game_type == Game.GameType.ISHKUKA,
+        "page_fen": "" if game.game_type in (Game.GameType.ISRAELIS_HOLDEM, Game.GameType.ISHKUKA) else game.current_fen,
         "israelis_ai": fam.is_family(game.game_type) and fam.uses_models(game),
         "instant_game": game.is_instant_game,
         "instant_screen": game.is_instant_game,
@@ -1030,7 +1111,8 @@ def spectate_game(request, game_id):
 
     return render(request, "games/spectate.html", {
         "game": game,
-            "page_fen": "" if game.game_type == Game.GameType.ISRAELIS_HOLDEM else game.current_fen,
+            "page_fen": "" if game.game_type in (Game.GameType.ISRAELIS_HOLDEM, Game.GameType.ISHKUKA) else game.current_fen,
+        "custom_board": game.game_type in (*ISRAELIS_TYPES, Game.GameType.ISHKUKA),
         "base_seconds": base_sec,
         "increment": increment,
         "white_rank": white_rank,

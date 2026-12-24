@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Black King">
+<style>@media (max-width: 44px) { .fine { display: none } .ink { stroke-width: 4.4px } }</style>
+<g class="ink" stroke="#0A0A1F" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M28 84 C28 70 34 64 41 61 L59 61 C66 64 72 70 72 84 Z" fill="#2B2F78"/>
+<path d="M50 63 V83" fill="none" stroke="#0A0A1F" stroke-width="2.5"/>
+<path d="M39 47 C39 57 43 60 50 60 C57 60 61 57 61 47 Z" fill="#565CB0"/>
+<path d="M39 53 C39 66 46 69 50 73 C54 69 61 66 61 53 C55 58 45 58 39 53 Z" fill="#1B1E52"/>
+<path class="fine" d="M44 51 H47 M53 51 H56" fill="none" stroke-width="2"/>
+<path d="M31 48 C24 33 35 24 50 24 C65 24 76 33 69 48 C58 43 42 43 31 48 Z" fill="#2B2F78"/>
+<path d="M33 40 Q49 28 67 42 M38 30 Q55 30 66 46" fill="none" stroke-width="2.2"/>
+<path d="M52 27 C49 16 57 8 73 9 C66 13 66 22 57 29 Z" fill="#C98B4B"/>
+<circle cx="53" cy="30" r="3.4" fill="#35B8AE" stroke-width="1.8"/>
+
+<path d="M22 95 H78 V89 H73 L71 83 H29 L27 89 H22 Z" fill="#2B2F78"/>
+<path d="M28 89 H72" stroke="#C98B4B" stroke-width="3" fill="none"/>
+</g>
+</svg>

@@ -4,6 +4,7 @@ Chess / Breakthrough: the logged-in user's own FIGHTER (their built fighter or t
 the game starts) plays ShiRi through ``apps.skills.live``; the user only watches.
 Israelis: the user plays ShiRi in person, or their fighter plays her (same turn actions as a lobby game); ShiRi
 plays her tile and presses Done automatically.
+Ishkuka (from Experimental games): the instant visitor plays ShiRi in person.
 Games are ephemeral: nothing is written to the Game table, so ratings, the lobby and
 tournaments are untouched.  One connection == one game at a time == one ShiRi instance;
 a new game resets ShiRi's per-game VectorDatabase and closing the socket stops it.
@@ -20,6 +21,8 @@ Client -> server
     Israelis only (the human's turn): {"type": "draft_auto"}, {"type": "select_tile", "tile"},
     {"type": "play_tile", "tile"}, {"type": "move", "from", "to"}, {"type": "done"},
     {"type": "undo"} (Back: take back the turn's last tile / step before Done)
+    Ishkuka (instant visitors only, in person): new_game with "game_type": "ishkuka", then
+    {"type": "ishkuka_move", "move"}; game_state carries "ishkuka", the engine's client_view
 Server -> client
     {"type": "start_refused", "code", "message"}
     {"type": "game_state", "game_type", "fen", "last_move", "turn", "moves", "status",
@@ -52,13 +55,14 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
 
 from apps.games import breakthrough_engine as bt_engine
+from apps.games import ishkuka_engine
 from apps.games import israelis_engine as isr_engine
 from apps.games import israelis_family
 from apps.games import israelis_holdem_engine as holdem_engine
 from apps.games.chess_engine import is_legal_move as chess_is_legal_move
 from apps.shiri import ShiRi
 from apps.shiri.constants import (
-    BASE_MINUTES_CHOICES, BLACK, DEFAULT_BASE_MINUTES, DEFAULT_INCREMENT, DRAW, GAME_ISRAELIS,
+    BASE_MINUTES_CHOICES, BLACK, DEFAULT_BASE_MINUTES, DEFAULT_INCREMENT, DRAW, GAME_ISHKUKA, GAME_ISRAELIS,
     GAME_ISRAELIS_HOLDEM,
     INCREMENT_CHOICES, SUPPORTED_GAMES, THINKING_CHOICES, WHITE,
 )
@@ -67,10 +71,10 @@ from apps.users.instant import is_instant_guest
 
 log = logging.getLogger(__name__)
 
-# Instant guests (no sign-up): Israelis games against ShiRi in person only, ShiRi thinks at most
-# this many seconds, and only a few such games run at once so registered users are not starved.
+# Instant guests (no sign-up): Israelis games and Ishkuka against ShiRi in person only, ShiRi thinks at
+# most this many seconds, and only a few such games run at once so registered users are not starved.
 INSTANT_SHIRI_MAX_THINKING = 5
-_INSTANT_SHIRI_TYPES = (GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM)
+_INSTANT_SHIRI_TYPES = (GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM, GAME_ISHKUKA)
 _INSTANT_SHIRI: dict[int, "ShiRiConsumer"] = {}   # user id -> the one connection holding their game
 
 
@@ -79,7 +83,7 @@ def running_instant_shiri_game(user_id: int) -> str | None:
     game = _INSTANT_SHIRI.get(user_id)
     return game.game_type if game is not None and game._resumable() else None
 _INSTANT_REFUSALS = {
-    "instant_game_type": "Instant guests can play Israelis and Israelis Hold'em against ShiRi.",
+    "instant_game_type": "Instant guests can play Israelis, Israelis Hold'em and Ishkuka against ShiRi.",
     "instant_player": "Instant guests play ShiRi in person. Playing with a fighter needs a registered account.",
     "instant_other_tab": "You already have a ShiRi game open in another tab or window. Finish or stop it there first.",
     "instant_busy": "ShiRi is busy playing other guests right now. Please try again in a minute, "
@@ -102,6 +106,7 @@ _COLOR_NAME = {WHITE: "white", BLACK: "black"}
 _GAME_LABEL = {"chess": "Chess", "breakthrough": "Breakthrough", "israelis": "Israelis",
                "israelis_holdem": "Israelis Hold'em"}
 _ISR_TYPES = (GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM)
+_IN_PERSON_TYPES = (*_ISR_TYPES, GAME_ISHKUKA)  # games the person may play against ShiRi
 _ISRAELIS_ACTIONS = {"draft_auto", "select_tile", "play_tile", "move", "done", "undo"}
 _ISR_COLOR = {WHITE: isr_engine.WHITE, BLACK: isr_engine.BLACK}
 _ISR_REASON_TEXT = {
@@ -261,12 +266,13 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         self._isr_draft_asked = False
         self._isr_dealt_round = 0   # the deal whose showing the clock has already waited for
         self.isr_model = False      # Israelis: the user's model (not the user) plays ShiRi
+        self.ishk = None            # Ishkuka: the engine state dict
 
     def _resumable(self) -> bool:
-        """An instant guest's running Israelis game (in person): it survives its socket closing."""
+        """An instant guest's running game in person: it survives its socket closing."""
         return (
             getattr(self, "status", None) == "ongoing"
-            and self.game_type in _ISR_TYPES
+            and self.game_type in _IN_PERSON_TYPES
             and not self.isr_model
             and is_instant_guest(self.scope.get("user"))
         )
@@ -323,6 +329,8 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             await target._stop()
         elif kind in _ISRAELIS_ACTIONS:
             await target._israelis_human_action(kind, data)
+        elif kind == "ishkuka_move":
+            await target._ishkuka_human_move(data.get("move"))
 
     # ------------------------------------------------------------------ actions
     def _halt(self):
@@ -340,7 +348,7 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
     def _instant_reserve(self, data):
         """Instant guests only. Returns (refusal code, None) or (None, sanitised data).
 
-        Server-side rules: Israelis / Hold'em only, the human plays (never "model"), ShiRi thinks at
+        Server-side rules: Israelis / Hold'em / Ishkuka only, the human plays (never "model"), ShiRi thinks at
         most INSTANT_SHIRI_MAX_THINKING seconds, one game per guest (all tabs) and at most
         INSTANT_SHIRI_MAX_CONCURRENT instant-guest games at once. The check and the reservation
         happen with no await in between, so two starts can never both take the last slot.
@@ -378,7 +386,8 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
 
     async def _new_game_inner(self, data):
         game_type = data.get("game_type")
-        if game_type not in SUPPORTED_GAMES:
+        ishkuka = game_type == GAME_ISHKUKA and is_instant_guest(self.scope["user"])
+        if game_type not in SUPPORTED_GAMES and not ishkuka:
             game_type = "chess"
         color = data.get("color") if data.get("color") in ("white", "black", "random") else "random"
         thinking = self._choice(data.get("thinking"), THINKING_CHOICES, 5)
@@ -388,7 +397,7 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         self._halt()  # one active game per connection
         self.status = "idle"
         isr_model = game_type in _ISR_TYPES and data.get("player") == "model"
-        if game_type in _ISR_TYPES and not isr_model:
+        if game_type in _IN_PERSON_TYPES and not isr_model:
             # The user plays in person: no model, so none of the model gates apply.
             user = self.scope["user"]
             pre = {"ok": True, "ctx": _ModelCtx(
@@ -426,6 +435,9 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             self.isr = self._eng().new_state()
             self.isr_model = isr_model
             self.task = asyncio.ensure_future(self._israelis_loop(self.token))
+        elif game_type == GAME_ISHKUKA:
+            self.ishk = ishkuka_engine.new_state()
+            self.task = asyncio.ensure_future(self._ishkuka_loop(self.token))
         else:
             self.task = asyncio.ensure_future(self._game_loop(self.token))
 
@@ -617,6 +629,9 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
         if self.game_type in _ISR_TYPES and self.isr is not None:
             await self._send_israelis_state(phase)
             return
+        if self.game_type == GAME_ISHKUKA and self.ishk is not None:
+            await self._send_ishkuka_state()
+            return
         ongoing = self.status == "ongoing"
         running = self.clock_color if ongoing else None   # the one clock that is ticking right now
         await self._send_json({
@@ -657,6 +672,135 @@ class ShiRiConsumer(AsyncWebsocketConsumer):
             except Exception:
                 log.debug("ShiRi: the connection holding the game is gone")
         # sink is None: the guest has left; the game keeps running and is resumed on return
+
+    # ------------------------------------------------------------------- Ishkuka (human vs ShiRi)
+    def _ishk_mover(self) -> int:
+        return WHITE if self.ishk["turn"] == ishkuka_engine.WHITE else BLACK
+
+    async def _ishkuka_loop(self, token):
+        try:
+            self._start_clock(WHITE)  # nothing is dealt: White's clock runs at once
+            await self._send_state()
+            while token == self.token and self.status == "ongoing":
+                if self._ishk_mover() == self.shiri_color:
+                    await self._ishkuka_shiri_turn(token)
+                else:
+                    await self._ishkuka_human_turn(token)
+                if token != self.token:
+                    return
+                await self._send_state()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("ShiRi Ishkuka game loop crashed")
+            if token == self.token:
+                self._settle()
+                self._finish("cancelled", None, "platform_problem",
+                             "Cancelled because of an unexpected platform problem. No result was recorded.")
+                await self._send_state()
+        finally:
+            if token == self.token:
+                await self._release_if_idle()  # a detached game that has ended frees its resources
+
+    async def _ishkuka_human_turn(self, token):
+        color = 1 - self.shiri_color
+        while token == self.token and self.status == "ongoing" and self._ishk_mover() == color:
+            self.isr_wake.clear()
+            try:
+                await asyncio.wait_for(self.isr_wake.wait(), max(0.0, self.clocks[color] - self._spent()))
+            except asyncio.TimeoutError:
+                if token == self.token and self.status == "ongoing":
+                    self._flag(color)
+                return
+
+    async def _ishkuka_shiri_turn(self, token):
+        color = self.shiri_color
+        budget = min(self.budget_override if self.budget_override is not None else self.thinking,
+                     max(0.2, self.clocks[color] / 2))
+        board = ishkuka_engine.loads(ishkuka_engine.dumps(self.ishk))  # private copy for the worker thread
+        call = functools.partial(_search, self.bot, board, budget, len(self.moves))
+        uci = await asyncio.get_running_loop().run_in_executor(_SEARCH_EXECUTOR, call)
+        if token != self.token:
+            return
+        if not await self._hold_and_charge(color, token, self.move_pause):
+            return
+        self.clocks[color] += self.increment
+        ok, err = ishkuka_engine.apply_move(self.ishk, uci)
+        if not ok:
+            raise RuntimeError(f"ShiRi returned an illegal Ishkuka move {uci!r}: {err}")
+        self._ishkuka_moved(uci)
+
+    async def _ishkuka_human_move(self, move):
+        if self.game_type != GAME_ISHKUKA or self.status != "ongoing" or self.ishk is None:
+            return
+        color = 1 - self.shiri_color
+        if self._ishk_mover() != color:
+            await self._send_json({"type": "error", "message": "It is not your turn."})
+            return
+        if self._spent() >= self.clocks[color]:
+            self._flag(color)
+            self.isr_wake.set()
+            return
+        ok, err = ishkuka_engine.apply_move(self.ishk, move) if isinstance(move, str) else (False, "Illegal move.")
+        if not ok:
+            await self._send_json({"type": "error", "message": err})
+            await self._send_state()
+            return
+        now = time.monotonic()
+        self.clocks[color] = max(0.0, self.clocks[color] - self._spent()) + self.increment
+        self.clock_color = None
+        self.turn_ended = now   # ShiRi's clock starts at exactly this instant
+        self._ishkuka_moved(move)
+        self.isr_wake.set()
+        await self._send_state()
+
+    def _ishkuka_moved(self, move):
+        """After an applied move: end the game, or start the next side's clock."""
+        self.moves.append(move)
+        self.last_move = move
+        res = self.ishk["result"]
+        if res:
+            winner = res["winner"]
+            outcome = DRAW if winner is None else (WHITE if winner == ishkuka_engine.WHITE else BLACK)
+            self._finish("finished", outcome, res["reason"])
+        elif len(self.moves) >= self.max_plies:
+            self._finish("finished", DRAW, "max_length",
+                         f"Draw: the game reached the maximum length of {self.max_plies} moves.")
+        else:
+            self._start_clock(self._ishk_mover(), at=self.turn_ended)
+
+    async def _send_ishkuka_state(self):
+        running = self.clock_color if self.status == "ongoing" else None
+        human = 1 - self.shiri_color
+        view = ishkuka_engine.client_view(self.ishk)
+        if self.status != "ongoing":
+            view["moves"] = []
+        await self._send_json({
+            "type": "game_state",
+            "game_type": self.game_type,
+            "ishkuka": view,
+            "last_move": self.last_move,
+            "turn": _COLOR_NAME[self._ishk_mover()],
+            "moves": self.moves,
+            "status": self.status,
+            "result": None if self.result is None else _RESULT_TEXT[self.result],
+            "reason": self.reason,
+            "message": self.message,
+            "model_name": self.ctx.name,
+            "model_color": _COLOR_NAME[human],
+            "human_color": _COLOR_NAME[human],
+            "shiri_color": _COLOR_NAME[self.shiri_color],
+            "thinking": self.thinking,
+            "model_thinking": self.model_thinking,
+            "base_minutes": self.base_minutes,
+            "increment": self.increment,
+            "white_time": round(self.clocks[WHITE], 3),
+            "black_time": round(self.clocks[BLACK], 3),
+            "clock_active": None if running is None else _COLOR_NAME[running],
+            "turn_elapsed": round(self._spent(), 3) if running is not None else 0,
+            "thinking_side": None if running is None else ("shiri" if running == self.shiri_color else "human"),
+            "phase": None,
+        })
 
     # ------------------------------------------------------------------- Israelis (human vs ShiRi)
     def _eng(self):

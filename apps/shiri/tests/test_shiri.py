@@ -7,6 +7,7 @@ import chess
 import numpy as np
 
 from apps.games import breakthrough_engine as bt
+from apps.games import ishkuka_engine as ishkuka
 from apps.shiri import ShiRi
 from apps.shiri.abc import BoardEmbedding, TokenizedVector
 from apps.shiri.constants import BLACK, DRAW, WHITE
@@ -65,6 +66,41 @@ class RulesParityTests(unittest.TestCase):
         bot.get_move(chess.STARTING_FEN, thinking_time=10)
         timer.cancel()
         self.assertLess(time.perf_counter() - t, 2)
+
+
+class IshkukaRulesTests(unittest.TestCase):
+    def test_matches_the_site_engine_through_random_games(self):
+        rules = make_rules("ishkuka")
+        rng = random.Random(3)
+        winners = {"w": WHITE, "b": BLACK, None: DRAW}
+        for _ in range(2):
+            st, site = rules.initial_state(), ishkuka.new_state()
+            for _ in range(80):
+                self.assertEqual(st.legal_moves(), [] if site["result"] else sorted(ishkuka.legal_moves(site)))
+                self.assertEqual(st.result(), winners[site["result"]["winner"]] if site["result"] else None)
+                if site["result"]:
+                    break
+                move = st.playout_move(rng)
+                self.assertTrue(ishkuka.apply_move(site, move)[0], move)
+                st.push(move)
+                self.assertEqual((st.s["board"], st.s["seen"]), (site["board"], site["seen"]))
+
+    def test_checkmate_and_stalemate_are_told_apart(self):
+        rules = make_rules("ishkuka")
+        mate = ishkuka.make_state({"a12": "bQ", "a1": "wK", "b1": "wK", "l1": "wQ"}, turn="b")
+        stale = ishkuka.make_state({"a12": "bQ", "b1": "wK", "l11": "wK", "l1": "wQ"}, turn="b")
+        self.assertEqual((rules.state_from(mate).result(), rules.state_from(stale).result()), (WHITE, DRAW))
+
+    def test_shiri_takes_a_free_piece(self):
+        position = ishkuka.make_state({
+            "a1": "wQ", "l12": "bQ", "d4": "wR", "d9": "bS", "h3": "wN", "i8": "bB",
+            "b2": "wP", "c3": "wP", "k11": "bP", "j10": "bP", "f6": "wO", "h11": "bO"})
+        bot = ShiRi("ishkuka", seed=1)
+        bot.start_new_game("black", 3)
+        self.assertIsNone(bot.runner._thread)  # no background self-play: plain UCT
+        started = time.perf_counter()
+        self.assertEqual(bot.get_move(ishkuka.dumps(position), thinking_time=2), "d4d9")
+        self.assertLess(time.perf_counter() - started, 2.2)
 
 
 class MatrixTests(unittest.TestCase):

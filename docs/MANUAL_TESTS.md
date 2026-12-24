@@ -336,6 +336,88 @@ Part A: a challenge between two accounts. Part B: a game against ShiRi with your
 
 ---
 
+## I. Experimental games: quick pairing and Ishkuka (two browsers)
+
+No accounts needed. Use two browsers that are **logged out** (one on a phone if you can). Before testing a new
+deploy, run `python manage.py migrate` and `python manage.py collectstatic`.
+
+### E1. Quick pairing for each game (do it for Israelis, Israelis Hold'em and Ishkuka)
+
+1. **Do this:** In browser 1 open `/games/experimental/` and press **Quick Pairing** under the game.
+   **You should see:** A waiting screen with the game name, "10+0 · unrated" and **Cancel**.
+2. **Do this:** Press **Cancel**. Then in browser 2 press **Quick Pairing** for the same game.
+   **You should see:** Browser 2 waits; nobody is paired with the player who cancelled.
+3. **Do this:** In browser 1 press **Quick Pairing** for the same game.
+   **You should see:** Both browsers go to the same game, one as White and one as Black, and it starts by itself.
+4. **Do this:** Start again, but open the waiting screen in **two tabs** of browser 1.
+   **You should see:** The tabs are never paired with each other. When browser 2 joins, one game is made.
+5. **Do this:** Wait in browser 1 for one game and in browser 2 for a different game.
+   **You should see:** They are never paired.
+6. **Do this:** While waiting in browser 1, close the tab. Then queue in browser 2.
+   **You should see:** Browser 2 keeps waiting.
+7. **Do this:** Wait 30 seconds on the Ishkuka waiting screen.
+   **You should see:** No "Play ShiRi instead" button (Israelis and Hold'em do offer it).
+8. **Do this:** In Hold'em, open the same game in a third browser through **Spectate**.
+   **You should see:** No hand tiles for either player.
+
+- [ ] Passed
+
+### E2. An Ishkuka game
+
+1. **Do this:** Pair two browsers. On White's side press a pawn on d4 to i4.
+   **You should see:** Dots on the squares it may go to. After the move, both boards highlight it and the line
+   above the board says "Jokers move like a Pawn".
+2. **Do this:** Press a few pieces and the icons under the board.
+   **You should see:** The piece's name (and, under the board, how it moves). **Rules** opens the rules.
+3. **Do this:** Press **Transform Oracle**, then **Cancel**. Press it again and choose a piece.
+   **You should see:** Seven choices. The Oracle changes for both players and it is the other side's turn.
+4. **Do this:** Get a pawn to the last rank.
+   **You should see:** A choice of pieces. A choice that would leave your Queen or Oracle attacked is missing.
+5. **Do this:** Reload the page on your turn.
+   **You should see:** The same position, the same legal moves and the running clock.
+6. **Do this:** Press **Resign** (or close one browser and wait 20 seconds).
+   **You should see:** The result, **Experimental games** and **Back to lobby** buttons, and a working replay.
+7. **Do this:** Repeat step 1 on a phone.
+   **You should see:** The whole 12×12 board without sideways scrolling, and every piece recognisable.
+
+- [ ] Passed
+
+### E3. Challenge a friend (do it for Israelis, Israelis Hold'em and Ishkuka)
+
+Use two logged-out browsers that do not share cookies (for example Chrome and Firefox, or a normal and a private window).
+
+1. **Do this:** In browser 1 open `/games/experimental/`, press **Challenge a friend**, pick **5+1** and press **Create invite link**.
+   **You should see:** The link, **Copy link**, **Cancel** and a 10 minute countdown. No board and no tiles. No new row in the lobby.
+2. **Do this:** In browser 1 open the link yourself (paste it in the same tab).
+   **You should see:** "This is your own link" and the same waiting screen.
+3. **Do this:** Open the link in browser 2.
+   **You should see:** Both browsers go to the same 5+1 game, one as White and one as Black. In Hold'em each sees only their own tiles.
+4. **Do this:** Open the same link in a third browser.
+   **You should see:** "This invite link was already used".
+5. **Do this:** Make another link, press **Cancel**, then open it in browser 2.
+   **You should see:** "This invite was cancelled".
+6. **Do this:** Make another link, close browser 1's tab, then open the link in browser 2.
+   **You should see:** "Your friend isn't on the waiting page". Open the link again in browser 1, then press **Try again** in browser 2: the game starts.
+7. **Do this:** Make another link and wait 10 minutes. Open it in browser 2.
+   **You should see:** "This invite link has expired".
+8. **Do this:** Open a fresh link while signed in to an account.
+   **You should see:** "You're signed in". The link still works for a guest afterwards.
+
+- [ ] Passed
+
+### E4. Ishkuka against ShiRi
+
+1. **Do this:** Logged out, press **Gladiating with ShiRi** under Ishkuka, then **Start Game**.
+   **You should see:** The 12×12 board, and ShiRi answering each of your moves within about 5 seconds.
+2. **Do this:** Reload the page during the game.
+   **You should see:** The same game continues.
+3. **Do this:** Sign in and open `/games/shiri/?game=ishkuka`.
+   **You should see:** No Ishkuka button. The page offers the usual games.
+
+- [ ] Passed
+
+---
+
 ## Production-like setup
 
 - Staging copy of the site with **MySQL** (same version as live), **Redis**, **Celery worker** (`celery -A agladiator worker -l info -c 2`), Nginx and Gunicorn/Daphne as in `DEPLOY.md`.

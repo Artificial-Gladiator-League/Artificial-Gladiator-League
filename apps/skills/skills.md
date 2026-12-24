@@ -1,6 +1,6 @@
 # SYLBOL: how to write a fighter in English
 
-**SYLBOL** is short for *Shahar Yuval Liri Battle Oriented Language*. It is named after Shahar, Yuval and Liri.
+**SYLBOL** is short for *Shahar Yuval Liri Battle Oriented Language*. It is named after My children Shahar and Yuval and my nephew Liri.
 You write your fighter's strategy as plain, COBOL-style English sentences. The site compiles the script into
 the same fighter the Builder tab makes, so it plays, saves and keeps its version history in exactly the same way.
 

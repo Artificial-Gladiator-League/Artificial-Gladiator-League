@@ -28,3 +28,5 @@ SUPPORTED_GAMES = (GAME_CHESS, GAME_BREAKTHROUGH, GAME_ISRAELIS, GAME_ISRAELIS_H
 # Games in which ShiRi can face the user's own AI model / the user in person.
 MODEL_GAMES = (GAME_CHESS, GAME_BREAKTHROUGH, GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM)
 HUMAN_GAMES = (GAME_ISRAELIS, GAME_ISRAELIS_HOLDEM)
+# Offered from the Experimental games page only (instant visitors, in person), so not in SUPPORTED_GAMES.
+GAME_ISHKUKA = "ishkuka"

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Black Bishop">
+<style>@media (max-width: 44px) { .fine { display: none } .ink { stroke-width: 4.4px } }</style>
+<g class="ink" stroke="#0A0A1F" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M54 36 V25 C54 17 61 15 65 10 C69 15 76 17 76 25 V36 Z" fill="#C98B4B"/>
+<path d="M60 36 V27 Q65 20 70 27 V36 Z" fill="#0A0A1F" stroke-width="2"/>
+<path d="M65 10 V5" fill="none" stroke-width="3"/>
+<path d="M40 37 C56 31 80 33 86 46 C91 54 88 66 87 72 L87 84 H74 L73 71 C66 74 57 74 51 72 L50 84 H37 L36 65 C32 63 30 60 29 57 C25 65 26 74 22 79 C18 85 8 83 9 75 C10 71 14 72 14 75 C19 76 18 68 18 61 C17 46 20 33 32 28 C40 25 44 31 40 37 Z" fill="#2B2F78"/>
+<path d="M51 35 H76 L79 56 C70 63 57 63 48 56 Z" fill="#1B1E52"/>
+<path d="M49 55 C58 62 69 62 78 55" fill="none" stroke="#C98B4B" stroke-width="3"/>
+<path d="M36 33 C48 33 52 43 48 52 C45 59 37 57 35 51 Z" fill="#1B1E52"/>
+<path d="M29 56 C30 66 22 69 17 66 C22 65 24 61 23 55 Z" fill="#FFF8E6" stroke-width="2.4"/>
+<circle cx="27" cy="42" r="2.6" fill="#0A0A1F" stroke="none"/>
+<path d="M63.5 40 L65.5 45 L70.5 47 L65.5 49 L63.5 54 L61.5 49 L56.5 47 L61.5 45 Z" fill="#35B8AE" stroke-width="1.6"/>
+<path class="fine" d="M87 50 Q95 55 92 68 M20 36 Q26 33 34 35" fill="none" stroke="#C98B4B" stroke-width="2.2"/>
+
+<path d="M22 95 H78 V89 H73 L71 83 H29 L27 89 H22 Z" fill="#2B2F78"/>
+<path d="M28 89 H72" stroke="#C98B4B" stroke-width="3" fill="none"/>
+</g>
+</svg>

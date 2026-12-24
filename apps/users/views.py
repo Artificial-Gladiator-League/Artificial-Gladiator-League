@@ -1414,8 +1414,9 @@ def game_moves(request, game_id):
             "replay_data_url": reverse("games:israelis_replay", args=[game.pk]),
         })
 
-    if game.game_type == Game.GameType.ISRAELIS:
-        # Backgammon board: replayed on the game page, not on the profile's chess board.
+    if game.game_type in (Game.GameType.ISRAELIS, Game.GameType.ISHKUKA):
+        # Own board: replayed on the game page, not on the profile's chess board.
+        replay = "games:ishkuka_replay" if game.game_type == Game.GameType.ISHKUKA else "games:israelis_replay"
         return JsonResponse({
             "moves": list(game.move_list or []),
             "fens": [],
@@ -1426,7 +1427,7 @@ def game_moves(request, game_id):
             "date": game.timestamp.strftime("%Y-%m-%d %H:%M") if game.timestamp else "",
             "game_type": game.game_type,
             "replay_url": reverse("games:game_detail", args=[game.pk]),
-            "replay_data_url": reverse("games:israelis_replay", args=[game.pk]),
+            "replay_data_url": reverse(replay, args=[game.pk]),
         })
 
     is_bt = game.game_type == Game.GameType.BREAKTHROUGH

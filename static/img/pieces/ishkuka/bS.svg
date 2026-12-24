@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Black Spy">
+<style>@media (max-width: 44px) { .fine { display: none } .ink { stroke-width: 4.4px } }</style>
+<g class="ink" stroke="#0A0A1F" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M46 7 C36 20 23 30 23 50 C23 66 20 74 17 84 H71 C69 74 69 66 69 50 C69 30 56 20 46 7 Z" fill="#2B2F78"/>
+<path d="M46 24 C39 31 33 37 33 47 C33 58 39 63 46 63 C53 63 59 58 59 47 C59 37 53 31 46 24 Z" fill="#0A0A1F"/>
+<path d="M36 41 H56 V49 C50 47 42 47 36 49 Z" fill="#565CB0" stroke="none"/>
+<path d="M39 44 L44 45.5 M53 44 L48 45.5" fill="none" stroke="#0A0A1F" stroke-width="3"/>
+<path d="M34 50 C42 47 50 47 58 50 C56 60 51 64 46 70 C41 64 36 60 34 50 Z" fill="#1B1E52"/>
+<path class="fine" d="M28 76 Q45 68 64 76" fill="none" stroke="#C98B4B" stroke-width="2.5"/>
+<path d="M75 65 C74 51 79 39 93 31 C87 42 85 52 85 65 Z" fill="#E9EEF2"/>
+<path d="M70 65 H90 V70 H70 Z" fill="#C98B4B"/>
+<path d="M76 70 H84 L83 80 H77 Z" fill="#0A0A1F"/>
+<circle cx="80" cy="82" r="3.2" fill="#C98B4B" stroke-width="2"/>
+
+<path d="M22 95 H78 V89 H73 L71 83 H29 L27 89 H22 Z" fill="#2B2F78"/>
+<path d="M28 89 H72" stroke="#C98B4B" stroke-width="3" fill="none"/>
+</g>
+</svg>
