@@ -364,13 +364,13 @@ deploy, run `python manage.py migrate` and `python manage.py collectstatic`.
 
 ### E2. An Ishkuka game
 
-1. **Do this:** Pair two browsers. On White's side press a pawn on d4 to i4.
+1. **Do this:** Pair two browsers. On White's side press a pawn on e4 to h4.
    **You should see:** Dots on the squares it may go to. After the move, both boards highlight it and the line
    above the board says "Jokers move like a Pawn".
 2. **Do this:** Press a few pieces and the icons under the board.
    **You should see:** The piece's name (and, under the board, how it moves). **Rules** opens the rules.
-3. **Do this:** Press **Transform Oracle**, then **Cancel**. Press it again and choose a piece.
-   **You should see:** Seven choices. The Oracle changes for both players and it is the other side's turn.
+3. **Do this:** Before any of your pieces is captured, look for **Transform Oracle**. After the opponent captures a pawn of yours, press it, then **Cancel**. Press it again.
+   **You should see:** No button at first. Then a single choice, Pawn (with two kinds of piece lost, both are offered). The Oracle changes for both players and it is the other side's turn.
 4. **Do this:** Get a pawn to the last rank.
    **You should see:** A choice of pieces. A choice that would leave your Queen or Oracle attacked is missing.
 5. **Do this:** Reload the page on your turn.

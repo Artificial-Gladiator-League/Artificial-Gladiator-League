@@ -1,7 +1,7 @@
 """Ishkuka rules for ShiRi, built on apps/games/ishkuka_engine.py (the site's rules).
 
 Board state: the site's Ishkuka state dict, or its ``"ishkuka w {...}"`` FEN string.
-Moves: the site's move strings ("d4d6", "d11d12=S", "e1=N").
+Moves: the site's move strings ("e4e6", "d11d12=S", "e1=N").
 
 Legality always comes from the engine. Generating every legal move is expensive on this board, so
 the end of the game and playout moves stop at the first legal move found instead.
@@ -91,6 +91,7 @@ class IshkukaState(GameState):
             self.legal_moves()
             position = self._known[move]
         s = self.s
+        E.record_capture(s, position)
         s["board"] = "".join(position.board)
         s["unmoved"] = sorted(position.unmoved)
         s["last"] = position.to

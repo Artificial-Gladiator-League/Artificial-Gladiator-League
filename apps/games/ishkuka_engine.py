@@ -8,7 +8,8 @@
 #   • Queen: one step. Royal: checkmating it wins.
 #   • King: slides like an orthodox queen (not royal).
 #   • Oracle: one step. May transform instead of moving
-#     (K R B N S J P) while not attacked. If it is
+#     (K R B N S J P) while not attacked, once one of its
+#     owner's pieces has been captured. If it is
 #     attacked and no legal move saves it, the player
 #     moves another piece and the Oracle is removed.
 #   • Spy: slides 1-3 squares, or leaps like a knight.
@@ -29,7 +30,7 @@
 # Storage: Game.current_fen = "ishkuka <w|b> <json>"
 #   (parts[1] is the side to move, so Game.turn_color works).
 #   Game.move_list = move strings:
-#     "d4d6"       move (castling is the Queen / Oracle move)
+#     "e4e6"       move (castling is the Queen / Oracle move)
 #     "d11d12=S"   pawn move with promotion
 #     "e1=N"       the Oracle on e1 transforms into a Knight
 #
@@ -61,6 +62,7 @@ MOVE_LIMIT_PLIES = 200
 REPETITION_COUNT = 3
 
 _BACK_RANK = "RNBSOKJQSBNR"
+_ARMY = {**{piece: _BACK_RANK.count(piece) for piece in set(_BACK_RANK)}, "P": 12}  # pieces each side starts with
 _ORTHOGONAL = ((1, 0), (-1, 0), (0, 1), (0, -1))
 _DIAGONAL = ((1, 1), (1, -1), (-1, 1), (-1, -1))
 _ALL_DIRS = _ORTHOGONAL + _DIAGONAL
@@ -72,8 +74,8 @@ _SLIDES = {
 }
 # (piece, from file, to file, rook file, rook target file, files that must be empty, files not attacked)
 _CASTLES = (
-    ("Q", 7, 10, 11, 9, (8, 9, 10), (7, 8, 9)),
-    ("O", 4, 1, 0, 2, (1, 2, 3), (4, 3, 2)),
+    ("Q", 7, 10, 11, 8, (8, 9, 10), (7, 8, 9)),
+    ("O", 4, 1, 0, 3, (1, 2, 3), (4, 3, 2)),
 )
 
 
@@ -85,6 +87,7 @@ class Position(NamedTuple):
     to: int
     irreversible: bool       # capture, promotion, transform or Oracle removal
     removes_oracle: bool = False
+    captured: str = ""       # type of the enemy piece taken, if any
 
 
 # ── Squares and pieces ─────────────────────────
@@ -250,21 +253,35 @@ def _add_piece_move(moves: dict, board, unmoved, color: str, frm: int, to: int, 
     flags = unmoved - gone
     irreversible = board[to] != EMPTY or oracle is not None
     removes = oracle is not None
+    taken = board[to].upper() if board[to] != EMPTY else ""
     if piece.upper() == "P" and _relative_rank(color, to) == SIZE - 1:
         for choice in PROMOTION_TYPES:
             promoted = list(new)
             promoted[to] = code(color, choice)
             # Site rule, stricter than the .lud: Jokers already copy the new type here.
             if _is_safe(promoted, color, choice):
-                moves[f"{name}={choice}"] = Position(promoted, flags, frm, to, True, removes)
+                moves[f"{name}={choice}"] = Position(promoted, flags, frm, to, True, removes, taken)
         return
-    moves[name] = Position(new, flags, frm, to, irreversible, removes)
+    moves[name] = Position(new, flags, frm, to, irreversible, removes, taken)
 
 
 def _type_at(board, index: int | None) -> str | None:
     if index is None or board[index] == EMPTY:
         return None
     return board[index].upper()
+
+
+def _missing(board, color: str) -> str:
+    """The piece types ``color`` has fewer of than at the start (stand-in for a record of captures)."""
+    return "".join(
+        piece for piece, count in _ARMY.items()
+        if sum(char == code(color, piece) for char in board) < count
+    )
+
+
+def _captured(state: dict, color: str) -> str:
+    captured = state.get("captured")
+    return _missing(state["board"], color) if captured is None else captured[color]
 
 
 def legal_moves(state: dict) -> dict[str, Position]:
@@ -300,7 +317,10 @@ def legal_moves(state: dict) -> dict[str, Position]:
             moves[square_name(frm) + square_name(to)] = Position(new, unmoved - {frm, rook}, frm, to, False)
 
     if oracle is not None and not oracle_attacked:
+        captured = _captured(state, color)
         for choice in TRANSFORM_TYPES:
+            if choice not in captured:
+                continue
             new = list(board)
             new[oracle] = code(color, choice)
             if _is_safe(new, color, choice):
@@ -321,9 +341,10 @@ def _position_key(state: dict) -> str:
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 
-def make_state(pieces: dict, turn: str = WHITE, *, unmoved=(), last: str | None = None) -> dict:
+def make_state(pieces: dict, turn: str = WHITE, *, unmoved=(), last: str | None = None,
+               captured: dict | None = None) -> dict:
     """A position from ``{"e1": "wO", ...}``. ``unmoved``: square names; ``last``: the square of the
-    piece that moved last."""
+    piece that moved last; ``captured``: ``{"w": "PN", "b": ""}``, by default every type the board lacks."""
     board = [EMPTY] * (SIZE * SIZE)
     for name, piece in pieces.items():
         board[square_index(name)] = code(piece[0], piece[1])
@@ -332,6 +353,7 @@ def make_state(pieces: dict, turn: str = WHITE, *, unmoved=(), last: str | None 
         "unmoved": sorted(square_index(n) for n in unmoved),
         "last": None if last is None else square_index(last),
         "last_move": None, "quiet": 0, "seen": {}, "result": None,
+        "captured": captured or {c: _missing(board, c) for c in COLORS},
     }
     state["seen"][_position_key(state)] = 1
     return state
@@ -344,7 +366,7 @@ def new_state() -> dict:
             pieces[f"{f}{back}"] = color + piece
             if piece in "QOR":
                 unmoved.append(f"{f}{back}")
-        for f, rank in [(f, pawns) for f in "abcjkl"] + [(f, inner) for f in "defghi"]:
+        for f, rank in [(f, pawns) for f in "abcdijkl"] + [(f, inner) for f in "efgh"]:
             pieces[f"{f}{rank}"] = color + "P"
             unmoved.append(f"{f}{rank}")
     return make_state(pieces, unmoved=unmoved)
@@ -359,7 +381,10 @@ def loads(fen: str) -> dict:
     prefix, turn, body = fen.split(" ", 2)
     if prefix != FEN_PREFIX:
         raise ValueError("not an Ishkuka position")
-    return {**json.loads(body), "turn": turn}
+    body = json.loads(body)
+    if "captured" not in body:  # a game saved before captures were recorded
+        body["captured"] = {c: _missing(body["board"], c) for c in COLORS}
+    return {**body, "turn": turn}
 
 
 STARTING_FEN = dumps(new_state())
@@ -370,6 +395,13 @@ def load(game: Game) -> dict:
 
 
 # ── Playing ────────────────────────────────────
+def record_capture(state: dict, position: Position) -> None:
+    """Remember the type of the piece ``position`` takes from the opponent of the side to move."""
+    if position.captured:
+        victim = opponent(state["turn"])
+        state["captured"] = {**state["captured"], victim: state["captured"][victim] + position.captured}
+
+
 def apply_move(state: dict, move: str) -> tuple[bool, str]:
     """Validate ``move`` and apply it to ``state``, including the end of the game."""
     if state["result"]:
@@ -378,6 +410,7 @@ def apply_move(state: dict, move: str) -> tuple[bool, str]:
     if position is None:
         return False, "Illegal move."
     mover = state["turn"]
+    record_capture(state, position)
     state["board"] = "".join(position.board)
     state["unmoved"] = sorted(position.unmoved)
     state["last"] = position.to

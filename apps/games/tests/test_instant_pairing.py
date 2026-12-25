@@ -221,13 +221,13 @@ class IshkukaTableTests(_PairingCase):
             watcher = await _table(self.game.pk, await database_sync_to_async(_guest)())
             states = [m for m in await _drain(white) if m["type"] == "game_state"]
             self.assertEqual((states[-1]["status"], states[-1]["clock_active"]), ("ongoing", "white"))
-            self.assertIn("d4d6", states[-1]["ishkuka"]["moves"])
+            self.assertIn("e4e6", states[-1]["ishkuka"]["moves"])
             await _drain(black)
             await _drain(watcher)
 
             for comm, message in (
-                (black, {"type": "ishkuka_move", "move": "d9d7"}),   # not Black's turn
-                (watcher, {"type": "ishkuka_move", "move": "d4d6"}),  # not a player
+                (black, {"type": "ishkuka_move", "move": "e9e7"}),   # not Black's turn
+                (watcher, {"type": "ishkuka_move", "move": "e4e6"}),  # not a player
                 (white, {"type": "ishkuka_move", "move": "a1a12"}),   # illegal
                 (white, {"type": "move", "uci": "a2a3"}),             # the chess path is closed
                 (white, {"type": "start"}),
@@ -238,10 +238,10 @@ class IshkukaTableTests(_PairingCase):
             game = await database_sync_to_async(Game.objects.get)(pk=self.game.pk)
             self.assertEqual((game.current_fen, game.move_list), (ishkuka_engine.STARTING_FEN, []))
 
-            await white.send_json_to({"type": "ishkuka_move", "move": "d4d6"})
+            await white.send_json_to({"type": "ishkuka_move", "move": "e4e6"})
             for comm in (white, black, watcher):
                 state = (await _drain(comm))[-1]
-                self.assertEqual((state["move_list"], state["turn"]), (["d4d6"], "black"))
+                self.assertEqual((state["move_list"], state["turn"]), (["e4e6"], "black"))
             await black.send_json_to({"type": "resign"})
             over = [m for m in await _drain(white) if m["type"] == "game_over"]
             self.assertEqual((over[0]["result"], over[0]["reason"]), ("1-0", "resignation"))
@@ -261,7 +261,7 @@ class IshkukaTableTests(_PairingCase):
 
     def test_pages_and_replay(self):
         Game.objects.filter(pk=self.game.pk).update(
-            status=Game.Status.WHITE_WINS, result="1-0", move_list=["d4d6", "d9d7"])
+            status=Game.Status.WHITE_WINS, result="1-0", move_list=["e4e6", "e9e7"])
         for user in (self.a, None):
             client = Client()
             if user:
@@ -274,7 +274,7 @@ class IshkukaTableTests(_PairingCase):
                 self.assertIn(reverse("games:experimental"), html)
                 self.assertNotIn("?quick=ishkuka", html)  # pairing is offered on the Experimental page only
             data = client.get(reverse("games:ishkuka_replay", args=[self.game.pk])).json()
-            self.assertEqual((data["events"], len(data["snapshots"])), (["Start", "d4d6", "d9d7"], 3))
+            self.assertEqual((data["events"], len(data["snapshots"])), (["Start", "e4e6", "e9e7"], 3))
         self.assertIn("?quick=ishkuka", Client().get(reverse("games:experimental")).content.decode())
 
 

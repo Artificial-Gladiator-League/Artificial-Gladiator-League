@@ -38,16 +38,18 @@ class SetupTests(SimpleTestCase):
         self.assertEqual(len(pieces), 48)
         for f, piece in zip("abcdefghijkl", "RNBSOKJQSBNR"):
             self.assertEqual((pieces[f"{f}1"], pieces[f"{f}12"]), ("w" + piece, "b" + piece))
-        for square in ("a2", "b2", "c2", "j2", "k2", "l2", "d4", "e4", "f4", "g4", "h4", "i4"):
+        for square in ("a2", "b2", "c2", "d2", "i2", "j2", "k2", "l2", "e4", "f4", "g4", "h4"):
             self.assertEqual(pieces[square], "wP")
-        for square in ("a11", "c11", "l11", "d9", "i9"):
+        for square in ("a11", "c11", "d11", "i11", "l11", "e9", "h9"):
             self.assertEqual(pieces[square], "bP")
+        for square in ("d4", "i4"):
+            self.assertNotIn(square, pieces)
         self.assertEqual(state["turn"], "w")
 
     def test_first_pawn_moves_from_second_and_fourth_rank(self):
         state = E.new_state()
         self.assertEqual(_from(state, "a2"), {"a3", "a4", "a5", "a6"})
-        self.assertEqual(_from(state, "d4"), {"d5", "d6", "d3"})
+        self.assertEqual(_from(state, "e4"), {"e5", "e6", "e3"})
         _play(self, state, "a2a6")
         self.assertEqual(_from(state, "a11"), {"a10", "a9", "a8", "a7"})
 
@@ -155,7 +157,7 @@ class CastlingTests(SimpleTestCase):
         state = self._queen()
         _play(self, state, "h1k1")
         pieces = E.client_view(state)["pieces"]
-        self.assertEqual((pieces.get("k1"), pieces.get("j1"), pieces.get("l1")), ("wQ", "wR", None))
+        self.assertEqual((pieces.get("k1"), pieces.get("i1"), pieces.get("l1")), ("wQ", "wR", None))
         self.assertEqual(state["unmoved"], [])
 
     def test_queen_castle_needs_unmoved_pieces_empty_and_safe_squares(self):
@@ -181,7 +183,7 @@ class CastlingTests(SimpleTestCase):
             self.assertNotIn("e1b1", _moves(_state({**pieces, f"{file}8": "bR"}, unmoved=["e1", "a1"])), file)
         _play(self, state, "e1b1")
         view = E.client_view(state)["pieces"]
-        self.assertEqual((view.get("b1"), view.get("c1"), view.get("a1")), ("wO", "wR", None))
+        self.assertEqual((view.get("b1"), view.get("d1"), view.get("a1")), ("wO", "wR", None))
 
     def test_black_castles_both_ways(self):
         state = _state({"h12": "bQ", "l12": "bR", "e12": "bO", "a12": "bR", "h3": "wQ"}, turn="b",
@@ -197,6 +199,34 @@ class TransformTests(SimpleTestCase):
     def test_not_allowed_while_attacked(self):
         state = _state({**QUEENS, "e5": "wO", "e9": "bR"}, last="e9")
         self.assertFalse([m for m in _moves(state) if m.startswith("e5=")])
+
+    def test_only_into_types_captured_from_its_own_side(self):
+        def choices(state):
+            return {m[3:] for m in _moves(state) if m.startswith("e1=")}
+
+        start = E.new_state()
+        self.assertEqual(choices(start), set())
+        enemy_lost = E.make_state({"e1": "wO", "h1": "wQ", "j10": "bQ"}, captured={"w": "", "b": "N"})
+        self.assertEqual(choices(enemy_lost), set())  # only an enemy piece was taken
+        self.assertEqual(choices({**start, "captured": {"w": "P", "b": ""}}), {"P"})
+        self.assertEqual(choices({**start, "captured": {"w": "PN", "b": "R"}}), {"P", "N"})
+
+    def test_captures_are_recorded_and_promotions_do_not_count(self):
+        state = _state({**QUEENS, "e1": "wO", "a5": "wR", "a8": "bP", "d9": "bN"}, captured={"w": "", "b": ""})
+        _play(self, state, "a5a8")
+        self.assertEqual(state["captured"], {"w": "", "b": "P"})
+        _play(self, state, "d9b8")  # Black lost a pawn, not White
+        self.assertEqual({m for m in _moves(state) if m.startswith("e1=")}, set())
+        state = E.loads(E.dumps(state))
+        self.assertEqual(state["captured"], {"w": "", "b": "P"})
+
+    def test_a_game_saved_without_captures_works_them_out_from_the_board(self):
+        state = E.new_state()
+        board = list(state["board"])
+        board[E.square_index("a2")] = E.EMPTY
+        del state["captured"]
+        loaded = E.loads(E.dumps({**state, "board": "".join(board)}))
+        self.assertEqual(loaded["captured"], {"w": "P", "b": ""})
 
     def test_pawn_made_on_the_last_rank_is_not_promoted_and_can_only_step_back(self):
         state = _state({"h1": "wQ", "j10": "bQ", "c12": "wO"})
@@ -299,9 +329,9 @@ class GameEndTests(SimpleTestCase):
 
     def test_reload_gives_the_same_moves(self):
         game = SimpleNamespace(current_fen=E.STARTING_FEN, move_list=[])
-        for move in ("d4d6", "d9d7", "h4h5"):
+        for move in ("e4e6", "e9e7", "h4h5"):
             self.assertTrue(E.make_move(game, move)[0])
-        self.assertEqual(game.move_list, ["d4d6", "d9d7", "h4h5"])
+        self.assertEqual(game.move_list, ["e4e6", "e9e7", "h4h5"])
         self.assertEqual(game.current_fen.split()[1], "b")
         replayed = E.replay_views(game.move_list)
         self.assertEqual(len(replayed), 4)
