@@ -61,8 +61,12 @@ TRANSFORM_TYPES = "KRBNSJP"
 MOVE_LIMIT_PLIES = 200
 REPETITION_COUNT = 3
 
-_BACK_RANK = "RNBSOKJQSBNR"
-_ARMY = {**{piece: _BACK_RANK.count(piece) for piece in set(_BACK_RANK)}, "P": 12}  # pieces each side starts with
+_BACK_RANK = "R.B.OKJQ.B.R"    # rank 1 / 12
+_KNIGHT_RANK = ".N.S....S.N."  # rank 3 / 10: Knights on b and k, Spies on d and i
+_ARMY = {
+    **{piece: (_BACK_RANK + _KNIGHT_RANK).count(piece) for piece in set(_BACK_RANK + _KNIGHT_RANK) - {"."}},
+    "P": 12,
+}  # pieces each side starts with
 _ORTHOGONAL = ((1, 0), (-1, 0), (0, 1), (0, -1))
 _DIAGONAL = ((1, 1), (1, -1), (-1, 1), (-1, -1))
 _ALL_DIRS = _ORTHOGONAL + _DIAGONAL
@@ -361,11 +365,15 @@ def make_state(pieces: dict, turn: str = WHITE, *, unmoved=(), last: str | None 
 
 def new_state() -> dict:
     pieces, unmoved = {}, []
-    for color, back, pawns, inner in ((WHITE, 1, 2, 4), (BLACK, 12, 11, 9)):
+    for color, back, minor, pawns, inner in ((WHITE, 1, 3, 2, 4), (BLACK, 12, 10, 11, 9)):
         for f, piece in zip(FILES, _BACK_RANK):
-            pieces[f"{f}{back}"] = color + piece
-            if piece in "QOR":
-                unmoved.append(f"{f}{back}")
+            if piece != ".":
+                pieces[f"{f}{back}"] = color + piece
+                if piece in "QOR":
+                    unmoved.append(f"{f}{back}")
+        for f, piece in zip(FILES, _KNIGHT_RANK):
+            if piece != ".":
+                pieces[f"{f}{minor}"] = color + piece
         for f, rank in [(f, pawns) for f in "abcdijkl"] + [(f, inner) for f in "efgh"]:
             pieces[f"{f}{rank}"] = color + "P"
             unmoved.append(f"{f}{rank}")

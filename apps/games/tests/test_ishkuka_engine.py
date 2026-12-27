@@ -36,8 +36,14 @@ class SetupTests(SimpleTestCase):
         state = E.new_state()
         pieces = E.client_view(state)["pieces"]
         self.assertEqual(len(pieces), 48)
-        for f, piece in zip("abcdefghijkl", "RNBSOKJQSBNR"):
-            self.assertEqual((pieces[f"{f}1"], pieces[f"{f}12"]), ("w" + piece, "b" + piece))
+        for f, piece in zip("abcdefghijkl", "R.B.OKJQ.B.R"):
+            if piece != ".":
+                self.assertEqual((pieces[f"{f}1"], pieces[f"{f}12"]), ("w" + piece, "b" + piece))
+        for f, piece in zip("abcdefghijkl", ".N.S....S.N."):
+            if piece != ".":
+                self.assertEqual((pieces[f"{f}3"], pieces[f"{f}10"]), ("w" + piece, "b" + piece))
+        for square in ("b1", "d1", "i1", "k1", "b12", "d12", "i12", "k12"):
+            self.assertNotIn(square, pieces)
         for square in ("a2", "b2", "c2", "d2", "i2", "j2", "k2", "l2", "e4", "f4", "g4", "h4"):
             self.assertEqual(pieces[square], "wP")
         for square in ("a11", "c11", "d11", "i11", "l11", "e9", "h9"):
