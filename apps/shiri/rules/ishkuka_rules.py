@@ -67,13 +67,13 @@ class IshkukaState(GameState):
         board, color, unmoved, last_type = self._context()
         for frm, char in enumerate(board):
             if E.color_of(char) == color:
-                for to in E._targets(board, frm, unmoved, last_type):
+                for to in E._targets(board, frm, unmoved, last_type, self.s.get("en_passant")):
                     yield frm, to
 
     def _try(self, frm: int, to: int) -> dict:
         board, color, unmoved, _ = self._context()
         moves: dict = {}
-        E._add_piece_move(moves, board, unmoved, color, frm, to)
+        E._add_piece_move(moves, board, unmoved, color, frm, to, en_passant=self.s.get("en_passant"))
         return moves
 
     def legal_moves(self) -> list:
@@ -95,6 +95,7 @@ class IshkukaState(GameState):
         s["board"] = "".join(position.board)
         s["unmoved"] = sorted(position.unmoved)
         s["last"] = position.to
+        s["en_passant"] = E.en_passant_after(position)
         s["turn"] = E.opponent(s["turn"])
         if position.irreversible:
             s["quiet"], s["seen"] = 0, {}
@@ -121,7 +122,8 @@ class IshkukaState(GameState):
             if not self._has_move():
                 mover = BLACK if self.turn() == WHITE else WHITE
                 self._result = mover if E.queen_attacked(self.s) else DRAW
-            elif (self.s["seen"].get(E._position_key(self.s), 0) >= E.REPETITION_COUNT
+            elif (E.insufficient_material(self.s["board"])
+                  or self.s["seen"].get(E._position_key(self.s), 0) >= E.REPETITION_COUNT
                   or self.s["quiet"] >= E.MOVE_LIMIT_PLIES):
                 self._result = DRAW
         return self._result
@@ -157,7 +159,7 @@ class IshkukaState(GameState):
 
     def fen(self) -> str:
         s = self.s
-        return f"{s['board']} {s['turn']} {sorted(s['unmoved'])} {s['last']}"
+        return f"{s['board']} {s['turn']} {sorted(s['unmoved'])} {s['last']} {s.get('en_passant')}"
 
     def material_score(self, perspective: int) -> float:
         me = _SITE[perspective]

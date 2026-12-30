@@ -294,9 +294,136 @@ class PromotionSafetyTests(SimpleTestCase):
             self.assertFalse([m for m in _moves(state) if m.startswith("e11e12")])
 
 
+class EnPassantTests(SimpleTestCase):
+    def test_every_skipped_square_after_2_3_and_4_squares(self):
+        for to in (4, 5, 6):
+            # A Black pawn next to each skipped square a3 .. a{to - 1}, one rank above it.
+            captures = [(f"b{rank + 1}", f"a{rank}") for rank in range(3, to)]
+            pieces = {**QUEENS, "a2": "wP", **{pawn: "bP" for pawn, _ in captures}}
+            for pawn, target in captures:
+                with self.subTest(to=to, target=target):
+                    state = _play(self, _state(pieces, unmoved=["a2"], captured={"w": "", "b": ""}), f"a2a{to}")
+                    state["quiet"] = 10
+                    _play(self, state, pawn + target)
+                    board = E.client_view(state)["pieces"]
+                    self.assertEqual((board[target], board.get(f"a{to}"), board.get(pawn)), ("bP", None, None))
+                    self.assertEqual(state["captured"], {"w": "P", "b": ""})
+                    self.assertEqual((state["quiet"], len(state["seen"]), state["en_passant"]), (0, 1, None))
+
+    def test_two_squares_from_the_4th_rank_and_a_black_jumper(self):
+        state = _play(self, _state({**QUEENS, "e4": "wP", "d6": "bP"}, unmoved=["e4"]), "e4e6", "d6e5")
+        self.assertNotIn("e6", E.client_view(state)["pieces"])
+        state = _play(self, _state({**QUEENS, "c11": "bP", "d7": "wP"}, "b", unmoved=["c11"]), "c11c7", "d7c8")
+        self.assertNotIn("c7", E.client_view(state)["pieces"])
+
+    def test_expires_after_one_turn(self):
+        state = _state({**QUEENS, "a2": "wP", "b4": "bP"}, unmoved=["a2"])
+        _play(self, state, "a2a4")
+        self.assertIn("b4a3", _moves(state))
+        _play(self, state, "j10j9", "h1h2")
+        self.assertNotIn("b4a3", _moves(state))
+
+    def test_jokers_cannot_capture_en_passant(self):
+        state = _state({**QUEENS, "a2": "wP", "b4": "bJ"}, unmoved=["a2"])
+        _play(self, state, "a2a4")
+        self.assertIn("b4b3", _moves(state))  # it does move like the pawn
+        self.assertNotIn("b4a3", _moves(state))
+
+    def test_a_transformed_pawn_may_capture_en_passant(self):
+        state = _state({**QUEENS, "a2": "wP", "b4": "bO"}, unmoved=["a2"], captured={"w": "", "b": "P"})
+        _play(self, state, "h1h2", "b4=P", "a2a4")
+        self.assertIn("b4a3", _moves(state))
+
+    def test_may_not_leave_the_queen_or_oracle_attacked(self):
+        for royal in ("bQ", "bO"):
+            # Both pawns leave rank 4; and the captured pawn alone opens a diagonal.
+            for pieces in (
+                {"h4": royal, "a4": "wR"},
+                {"e6": royal, "a2": "wB"},
+            ):
+                with self.subTest(royal=royal, pieces=pieces):
+                    others = {"h1": "wQ", "c2": "wP", "d4": "bP"}
+                    if royal == "bO":
+                        others["j10"] = "bQ"
+                    state = _play(self, _state({**others, **pieces}, unmoved=["c2"]), "c2c4")
+                    self.assertNotIn("d4c3", _moves(state))
+                    safe = _play(self, _state({**others, **{s: p for s, p in pieces.items() if p == royal}},
+                                              unmoved=["c2"]), "c2c4")
+                    self.assertIn("d4c3", _moves(safe))
+
+    def test_capturing_the_attacker_saves_the_oracle(self):
+        state = _play(self, _state({**QUEENS, "d5": "bO", "c2": "wP", "d4": "bP"}, unmoved=["c2"]), "c2c4", "d4c3")
+        self.assertEqual(E.client_view(state)["pieces"]["d5"], "bO")
+
+    def test_allowed_under_the_oracle_removal_rule(self):
+        state = _state({"h1": "wQ", "l9": "bQ", "a12": "bO", "a5": "wR", "b5": "wR", "j2": "wP", "k4": "bP"},
+                       unmoved=["j2"])
+        _play(self, state, "j2j4")
+        self.assertTrue(E.client_view(state)["oracle_lost"])
+        _play(self, state, "k4j3")
+        self.assertFalse({"a12", "j4"} & set(E.client_view(state)["pieces"]))
+
+    def test_kept_in_the_game_and_the_repetition_key(self):
+        state = _play(self, _state({**QUEENS, "a2": "wP", "b4": "bP"}, unmoved=["a2"]), "a2a4")
+        self.assertNotEqual(E._position_key(state), E._position_key({**state, "en_passant": None}))
+        loaded = E.loads(E.dumps(state))
+        self.assertEqual(E.client_view(loaded)["en_passant"], {"b4a3": "a4"})
+
+    def test_a_game_saved_before_en_passant_still_loads(self):
+        state = _play(self, _state({**QUEENS, "a2": "wP", "b4": "bP"}, unmoved=["a2"]), "a2a4")
+        key = E._position_key({**state, "en_passant": None})
+        del state["en_passant"]
+        loaded = E.loads(E.dumps(state))
+        self.assertIsNone(loaded["en_passant"])
+        self.assertEqual(E._position_key(loaded), key)
+        self.assertNotIn("b4a3", _moves(loaded))
+
+
+class InsufficientMaterialTests(SimpleTestCase):
+    DRAW = {"winner": None, "reason": "insufficient_material"}
+
+    def _after_a_queen_move(self, extra):
+        return _play(self, _state({**QUEENS, **extra}), "h1h2")["result"]
+
+    def test_drawn_sets(self):
+        for extra in (
+            {},
+            {"c3": "wJ"}, {"c3": "wJ", "d8": "bJ", "f5": "wJ"},
+            {"c3": "wN"}, {"c3": "bN"},
+            {"c3": "wB"}, {"c4": "bB"},
+            {"c3": "wB", "e5": "wB", "d8": "bB"}, {"c4": "wB", "d7": "bB"},
+        ):
+            with self.subTest(extra=extra):
+                self.assertEqual(self._after_a_queen_move(extra), self.DRAW)
+
+    def test_any_other_piece_keeps_the_game_going(self):
+        for extra in (
+            *({"c3": "w" + piece} for piece in "OKRSP"),
+            {"c3": "wB", "c4": "bB"}, {"c3": "wN", "d8": "bN"}, {"c3": "wN", "d8": "bB"},
+            {"c3": "wN", "d8": "bJ"}, {"c3": "wB", "d8": "bJ"}, {"c3": "wJ", "d8": "bP"},
+            *({"c3": "wN", "d8": "b" + piece} for piece in "OP"),
+            *({"c3": "wB", "e5": "wB", "d8": "b" + piece} for piece in "OP"),
+        ):
+            with self.subTest(extra=extra):
+                self.assertIsNone(self._after_a_queen_move(extra))
+
+    def test_reached_by_a_capture_or_a_promotion(self):
+        self.assertEqual(self._after_a_queen_move({"h2": "bR"}), self.DRAW)
+        state = _play(self, _state({**QUEENS, "a11": "wP"}), "a11a12=N")
+        self.assertEqual(state["result"], self.DRAW)
+
+    def test_stalemate_is_checked_first(self):
+        state = _play(self, _state({"a12": "bQ", "c11": "wQ", "e11": "wN"}), "e11c12")
+        self.assertEqual(state["result"], {"winner": None, "reason": "stalemate"})
+
+    def test_replay_of_an_older_game_that_played_on(self):
+        with mock.patch.object(E, "new_state", lambda: _state(QUEENS)):
+            self.assertEqual(len(E.replay_views(["h1h2", "j10j9", "h2h1"])), 4)
+
+
 class GameEndTests(SimpleTestCase):
     MATE = {"a12": "bQ", "l11": "wR", "k1": "wR", "h1": "wQ"}
-    REPEAT = {"a1": "wQ", "l12": "bQ"}
+    REPEAT = {"a1": "wQ", "l12": "bQ", "f6": "wR"}  # the Rook keeps it from being a material draw
     CYCLE = ("a1a2", "l12l11", "a2a1", "l11l12")
 
     def test_checkmate(self):

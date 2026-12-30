@@ -18,7 +18,8 @@
 .ish-sq.selected { box-shadow: inset 0 0 0 3px #12314a; }
 .ish-sq:focus-visible { outline: 3px solid #12314a; outline-offset: -3px; z-index: 1; }
 .ish-sq.target::after { content: ''; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(18, 49, 74, 0.6); }
-.ish-sq.target.occupied::after { width: 100%; height: 100%; background: none; box-shadow: inset 0 0 0 3px rgba(18, 49, 74, 0.75); }
+.ish-sq.target.occupied::after, .ish-sq.target.en-passant::after { width: 100%; height: 100%; background: none; box-shadow: inset 0 0 0 3px rgba(18, 49, 74, 0.75); }
+.ish-sq.victim::after { content: ''; position: absolute; inset: 4%; border: 3px dashed #7f1d1d; border-radius: 50%; }
 .ish-coord { position: absolute; font-size: 1.9cqw; line-height: 1; color: #2f3b33; pointer-events: none; }
 .ish-coord.file { right: 2px; bottom: 1px; }
 .ish-coord.rank { left: 2px; top: 1px; }
@@ -60,7 +61,7 @@
     N: 'Leaps like a chess knight.',
     S: 'Slides up to 3 squares in any direction, or leaps like a knight.',
     J: 'Moves like the piece that moved last.',
-    P: 'One step forward or back, captures diagonally forward, longer first move.'
+    P: 'One step forward or back, captures diagonally forward, longer first move. May capture en passant.'
   };
   var PIECE_ART = {
     {% for c in "wb" %}{% for p in "QKORBNSJP" %}{% with path="img/pieces/ishkuka/"|add:c|add:p|add:".svg" %}{{ c }}{{ p }}: '{% static path %}',
@@ -91,7 +92,8 @@
 
   function reasonText(reason) {
     return {checkmate: 'checkmate', stalemate: 'draw, no legal move', repetition: 'draw, same position three times',
-            move_limit: 'draw, 100 moves each without progress', timeout: 'time out', resignation: 'resignation',
+            move_limit: 'draw, 100 moves each without progress', insufficient_material: 'draw, insufficient material',
+            timeout: 'time out', resignation: 'resignation',
             opponent_left: 'opponent left'}[reason] || (reason ? String(reason).replace(/_/g, ' ') : '');
   }
 
@@ -124,11 +126,13 @@
           '<li>White moves first. Checkmate the Queen to win. No legal move without check is a draw.</li>' +
           '<li>Jokers copy the piece that moved last, whoever moved it. After a Queen, Oracle or Joker they cannot move.</li>' +
           '<li>Pawns step forward or back and capture diagonally forward. The first move goes up to 4 squares from the 2nd rank, up to 2 from the 4th.</li>' +
+          '<li>En passant: when a pawn makes a long first move of 2, 3 or 4 squares, an enemy pawn may, on the very next turn only, move diagonally forward onto any square it skipped and capture it. Jokers cannot do this.</li>' +
           '<li>A pawn reaching the last rank becomes a King, Rook, Bishop, Knight, Spy or Joker. Choices that would leave your Queen or Oracle attacked are not offered.</li>' +
           '<li>Castling: Queen h to k with the rook l to i, or Oracle e to b with the rook a to d. Neither piece may have moved, and no square on the way may be attacked.</li>' +
           '<li>Instead of moving, an Oracle that is not attacked may become a King, Rook, Bishop, Knight, Spy, Joker or Pawn, for good, but only a kind of piece you have lost to a capture. After losing a pawn it can become a Pawn only.</li>' +
           '<li>If your Oracle is attacked and nothing can save it, move another piece. The Oracle is then removed.</li>' +
           '<li>Draw: the same position three times, or 100 moves each with no capture, promotion, transform or Oracle removal. Checkmate comes first.</li>' +
+          '<li>Draw for insufficient material: only the two Queens are left, alone or with any number of Jokers, with one Knight, or with Bishops that are all on the same square colour (one Bishop included). Checkmate and stalemate come first.</li>' +
         '</ul></details>' +
       '</div>';
 
@@ -212,13 +216,21 @@
       }
       selected = code && code[0] === myColor && movesFrom(square).length && square !== selected ? square : null;
       draw();
+      if (selected) movesFrom(selected).forEach(function (m) {
+        var victim = (view.en_passant || {})[m.move];
+        if (victim) captionEl.textContent = 'En passant: move to ' + m.to + ' to take the pawn on ' + victim + '.';
+      });
     });
 
     function draw() {
       if (!view) return;
       var active = document.activeElement, refocus = active && boardEl.contains(active) ? active.dataset.square : null;
-      var last = view.last_move || [], targets = {};
-      if (selected) movesFrom(selected).forEach(function (m) { targets[m.to] = true; });
+      var last = view.last_move || [], targets = {}, passing = {}, victims = {};
+      if (selected) movesFrom(selected).forEach(function (m) {
+        targets[m.to] = true;
+        var victim = (view.en_passant || {})[m.move];
+        if (victim) { passing[m.to] = true; victims[victim] = true; }
+      });
       var playable = canPlay();
       var html = '';
       for (var row = 0; row < 12; row++) {
@@ -230,10 +242,12 @@
           var cls = 'ish-sq ' + ((file + rank) % 2 ? 'dark' : 'light') +
             (last.indexOf(square) >= 0 ? ' last' : '') + (view.threatened.indexOf(square) >= 0 ? ' threat' : '') +
             (square === selected ? ' selected' : '') + (targets[square] ? ' target' : '') +
+            (passing[square] ? ' en-passant' : '') + (victims[square] ? ' victim' : '') +
             (code ? ' occupied' : '') + (can ? ' can' : '');
           html += '<button type="button" class="' + cls + '" data-square="' + square + '" tabindex="' +
             (can || targets[square] ? '0' : '-1') + '" aria-label="' + square +
-            (code ? ', ' + colorName(code[0]) + ' ' + pieceName(code) : '') + (targets[square] ? ', legal move' : '') + '">' +
+            (code ? ', ' + colorName(code[0]) + ' ' + pieceName(code) : '') + (targets[square] ? ', legal move' : '') +
+            (passing[square] ? ', en passant capture' : '') + (victims[square] ? ', would be captured en passant' : '') + '">' +
             (col === 0 ? '<span class="ish-coord rank">' + rank + '</span>' : '') +
             (row === 11 ? '<span class="ish-coord file">' + FILES[file] + '</span>' : '') +
             (code ? pieceHtml(code) : '') + '</button>';

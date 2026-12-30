@@ -91,6 +91,20 @@ class IshkukaRulesTests(unittest.TestCase):
         stale = ishkuka.make_state({"a12": "bQ", "b1": "wK", "l11": "wK", "l1": "wQ"}, turn="b")
         self.assertEqual((rules.state_from(mate).result(), rules.state_from(stale).result()), (WHITE, DRAW))
 
+    def test_en_passant_and_material_draw_match_the_site_engine(self):
+        site = ishkuka.make_state({"b1": "wQ", "j10": "bQ", "a2": "wP", "b4": "bP"}, unmoved=["a2"])
+        st = make_rules("ishkuka").state_from(site)
+        st.push("a2a4")
+        self.assertTrue(ishkuka.apply_move(site, "a2a4")[0])
+        self.assertIn("b4a3", st.legal_moves())
+        self.assertIn((st.s["board"].index("p"), ishkuka.square_index("a3")), list(st._candidates()))
+        self.assertIn("b4a3", st._try(ishkuka.square_index("b4"), ishkuka.square_index("a3")))
+        for move in ("b4a3", "b1a2", "j10j9", "a2a3"):  # the last move takes the final pawn
+            st.push(move)
+            self.assertTrue(ishkuka.apply_move(site, move)[0], move)
+        self.assertEqual(site["result"]["reason"], "insufficient_material")
+        self.assertEqual(st.result(), DRAW)
+
     def test_shiri_takes_a_free_piece(self):
         position = ishkuka.make_state({
             "a1": "wQ", "l12": "bQ", "d4": "wR", "d9": "bS", "h3": "wN", "i8": "bB",

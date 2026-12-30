@@ -17,8 +17,14 @@
 #   • Pawn: one step forward or back, captures diagonally
 #     forward, long first move from its 2nd (up to 4) or
 #     4th (up to 2) rank, promotes on the last rank.
+#   • En passant: on the very next turn only, a pawn (not
+#     a Joker) may move diagonally forward onto any square
+#     a long first move skipped, taking that pawn.
 #   • No legal move: a loss if the Queen is attacked,
 #     otherwise a draw.
+#   • Insufficient material, a draw: only the Queens plus
+#     Jokers, or one Knight, or Bishops all on one square
+#     colour. Checkmate and stalemate come first.
 #
 # Beyond the .lud (site rules):
 #   • A promotion may not leave the own Queen or Oracle
@@ -191,7 +197,21 @@ def _is_safe(board, color: str, last_type: str | None) -> bool:
 
 
 # ── Move generation ────────────────────────────
-def _targets(board, frm: int, unmoved, last_type: str | None) -> set:
+def _skipped(en_passant) -> range:
+    """The squares a long pawn move ``[from, to]`` jumped over."""
+    frm, to = en_passant
+    step = SIZE if to > frm else -SIZE
+    return range(frm + step, to, step)
+
+
+def en_passant_after(position: Position) -> list | None:
+    """``[from, to]`` if ``position`` was reached by a long pawn move, else ``None``."""
+    if position.board[position.to].upper() == "P" and abs(position.to // SIZE - position.frm // SIZE) > 1:
+        return [position.frm, position.to]
+    return None
+
+
+def _targets(board, frm: int, unmoved, last_type: str | None, en_passant=None) -> set:
     """Destinations of the piece on ``frm``, before the Queen / Oracle safety check."""
     color = color_of(board[frm])
     piece = board[frm].upper()
@@ -206,9 +226,12 @@ def _targets(board, frm: int, unmoved, last_type: str | None) -> set:
         ahead = _offset(frm, 0, fwd)
         if ahead is not None and board[ahead] == EMPTY:
             out.add(ahead)
+        jumped = ()
+        if en_passant and not mimicking and board[en_passant[1]] == code(opponent(color), "P"):
+            jumped = _skipped(en_passant)
         for df in (-1, 1):
             at = _offset(frm, df, fwd)
-            if at is not None and color_of(board[at]) == opponent(color):
+            if at is not None and (color_of(board[at]) == opponent(color) or (at in jumped and board[at] == EMPTY)):
                 out.add(at)
         if mimicking:  # a Joker never steps back or jumps
             return out
@@ -242,12 +265,17 @@ def _targets(board, frm: int, unmoved, last_type: str | None) -> set:
     return out
 
 
-def _add_piece_move(moves: dict, board, unmoved, color: str, frm: int, to: int, oracle: int | None = None) -> None:
+def _add_piece_move(moves: dict, board, unmoved, color: str, frm: int, to: int, oracle: int | None = None,
+                    en_passant=None) -> None:
     """Add ``frm`` -> ``to`` if it is legal. ``oracle``: the square of an Oracle removed by this move."""
     piece = board[frm]
+    taken_at = to
+    if piece.upper() == "P" and board[to] == EMPTY and to % SIZE != frm % SIZE:  # en passant
+        taken_at = en_passant[1]
     new = list(board)
+    new[taken_at] = EMPTY
     new[to], new[frm] = piece, EMPTY
-    gone = {frm, to}
+    gone = {frm, to, taken_at}
     if oracle is not None:
         new[oracle] = EMPTY
         gone.add(oracle)
@@ -255,9 +283,9 @@ def _add_piece_move(moves: dict, board, unmoved, color: str, frm: int, to: int, 
         return
     name = square_name(frm) + square_name(to)
     flags = unmoved - gone
-    irreversible = board[to] != EMPTY or oracle is not None
+    irreversible = board[taken_at] != EMPTY or oracle is not None
     removes = oracle is not None
-    taken = board[to].upper() if board[to] != EMPTY else ""
+    taken = board[taken_at].upper() if board[taken_at] != EMPTY else ""
     if piece.upper() == "P" and _relative_rank(color, to) == SIZE - 1:
         for choice in PROMOTION_TYPES:
             promoted = list(new)
@@ -293,6 +321,7 @@ def legal_moves(state: dict) -> dict[str, Position]:
     board, color = list(state["board"]), state["turn"]
     unmoved = frozenset(state["unmoved"])
     last_type = _type_at(board, state["last"])
+    en_passant = state.get("en_passant")
     enemy = opponent(color)
     own = [i for i, char in enumerate(board) if color_of(char) == color]
     oracle = _find(board, color, "O")
@@ -300,8 +329,8 @@ def legal_moves(state: dict) -> dict[str, Position]:
     moves: dict[str, Position] = {}
 
     for frm in own:
-        for to in _targets(board, frm, unmoved, last_type):
-            _add_piece_move(moves, board, unmoved, color, frm, to)
+        for to in _targets(board, frm, unmoved, last_type, en_passant):
+            _add_piece_move(moves, board, unmoved, color, frm, to, en_passant=en_passant)
 
     base = 0 if color == WHITE else (SIZE - 1) * SIZE
     for piece, from_file, to_file, rook_file, rook_to_file, empty, safe in _CASTLES:
@@ -333,15 +362,28 @@ def legal_moves(state: dict) -> dict[str, Position]:
     if oracle_attacked and not moves:
         for frm in own:
             if frm != oracle:
-                for to in _targets(board, frm, unmoved, last_type):
-                    _add_piece_move(moves, board, unmoved, color, frm, to, oracle=oracle)
+                for to in _targets(board, frm, unmoved, last_type, en_passant):
+                    _add_piece_move(moves, board, unmoved, color, frm, to, oracle=oracle, en_passant=en_passant)
     return moves
+
+
+def insufficient_material(board) -> bool:
+    """Only the two Queens and: Jokers, or one Knight, or Bishops all on the same square colour."""
+    others = [(i, char.upper()) for i, char in enumerate(board) if char not in (EMPTY, "Q", "q")]
+    types = {piece for _, piece in others}
+    if types <= {"J"}:
+        return True
+    if types == {"N"}:
+        return len(others) == 1
+    return types == {"B"} and len({(i % SIZE + i // SIZE) % 2 for i, _ in others}) == 1
 
 
 # ── State ──────────────────────────────────────
 def _position_key(state: dict) -> str:
     last_type = _type_at(state["board"], state["last"]) or "-"
     text = f"{state['board']} {state['turn']} {sorted(state['unmoved'])} {last_type}"
+    if state.get("en_passant"):  # appended only when set, so keys in older saved games still match
+        text += f" {state['en_passant']}"
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 
@@ -356,7 +398,7 @@ def make_state(pieces: dict, turn: str = WHITE, *, unmoved=(), last: str | None 
         "board": "".join(board), "turn": turn,
         "unmoved": sorted(square_index(n) for n in unmoved),
         "last": None if last is None else square_index(last),
-        "last_move": None, "quiet": 0, "seen": {}, "result": None,
+        "last_move": None, "quiet": 0, "seen": {}, "result": None, "en_passant": None,
         "captured": captured or {c: _missing(board, c) for c in COLORS},
     }
     state["seen"][_position_key(state)] = 1
@@ -392,6 +434,7 @@ def loads(fen: str) -> dict:
     body = json.loads(body)
     if "captured" not in body:  # a game saved before captures were recorded
         body["captured"] = {c: _missing(body["board"], c) for c in COLORS}
+    body.setdefault("en_passant", None)  # a game saved before en passant
     return {**body, "turn": turn}
 
 
@@ -423,6 +466,7 @@ def apply_move(state: dict, move: str) -> tuple[bool, str]:
     state["unmoved"] = sorted(position.unmoved)
     state["last"] = position.to
     state["last_move"] = [square_name(position.frm), square_name(position.to)]
+    state["en_passant"] = en_passant_after(position)
     state["turn"] = opponent(mover)
     if position.irreversible:
         state["quiet"], state["seen"] = 0, {}  # no earlier position can come back
@@ -436,6 +480,8 @@ def apply_move(state: dict, move: str) -> tuple[bool, str]:
             state["result"] = {"winner": mover, "reason": "checkmate"}
         else:
             state["result"] = {"winner": None, "reason": "stalemate"}
+    elif insufficient_material(state["board"]):
+        state["result"] = {"winner": None, "reason": "insufficient_material"}
     elif state["seen"][key] >= REPETITION_COUNT:
         state["result"] = {"winner": None, "reason": "repetition"}
     elif state["quiet"] >= MOVE_LIMIT_PLIES:
@@ -482,6 +528,11 @@ def client_view(state: dict) -> dict:
         "turn": color,
         "last_move": state["last_move"],
         "moves": sorted(moves),
+        # En passant moves, each with the square of the pawn it takes (the only captures onto an empty square).
+        "en_passant": {
+            move: square_name(state["en_passant"][1])
+            for move, p in moves.items() if p.captured and board[p.to] == EMPTY
+        },
         "threatened": threatened,
         "joker": "start" if last_type is None else last_type,
         "oracle_lost": bool(moves) and all(p.removes_oracle for p in moves.values()),
@@ -494,8 +545,12 @@ def replay_views(moves) -> list[dict]:
     state = new_state()
     views = [client_view(state)]
     for move in moves or []:
-        ok, _ = apply_move(state, move)
-        if not ok:
-            break
+        # Games saved before the material draw and en passant may have played on past them.
+        if state["result"] and state["result"]["reason"] == "insufficient_material":
+            state["result"] = None
+        if not apply_move(state, move)[0]:
+            state["en_passant"] = None
+            if not apply_move(state, move)[0]:
+                break
         views.append(client_view(state))
     return views
